@@ -10,7 +10,10 @@ open Fuaran.Compute.Solvers
 //  and the polygamma functions (DECISIONS.md D78). Phase 636 — the incomplete
 //  beta function's complement and that complement's inverse, and the function's
 //  continued fraction in its contracted form from a parameter sum of 128
-//  (DECISIONS.md D81).
+//  (DECISIONS.md D81). Phase 655 — below that sum too, the small member of
+//  the pair `(I, 1 − I)` is the function's own series from one wherever a
+//  parameter below one is the fraction's own (docs/decisions/D0655.1.md,
+//  cited D655.1).
 //
 //  Every function is written with `+ − × ÷`, comparisons, the correctly
 //  rounded square root and this package's own `exp`, `ln` and `pow`, in one
@@ -24,12 +27,12 @@ open Fuaran.Compute.Solvers
 //  fifty digits by `tests/Fuaran.Core.Compute.Tests/SpecialReference/
 //  special_reference.py`, which also computes every reference the vectors
 //  carry. The accuracy stated for each function is measured against that
-//  reference (D78, D81 and benchmarks/results/), not proved.
+//  reference (D78, D81, D655.1 and benchmarks/results/), not proved.
 //
 //  FSharp.Core and the solvers only; Fable-clean.
 // ============================================================================
 
-/// The pinned special functions (DECISIONS.md D78, D81). A NaN argument answers NaN everywhere; what each
+/// The pinned special functions (DECISIONS.md D78, D81; D655.1). A NaN argument answers NaN everywhere; what each
 /// function answers outside its domain and at its bounds is stated on it.
 [<RequireQualifiedAccess>]
 module Special =
@@ -895,59 +898,71 @@ module Special =
 
         answer
 
-    /// `Σ_{n ≥ 0} (a + b)ₙ / (a + 1)ₙ xⁿ`, Gauss's series `₂F₁(a + b, 1; a + 1; x)`: `I_x(a, b)` over
-    /// `prefix / a`, every term positive. Read only where `b < 1` and `x ≤ 0.99`, where each term is
-    /// less than `x` times the one before.
-    let private betaSeries (a: float) (b: float) (x: float) : float =
-        let mutable term = 1.0
-        let mutable sum = 1.0
-        let mutable n = 0
-        let mutable answer = Double.NaN
-        let mutable running = true
-
-        while running do
-            n <- n + 1
-            let fn = float n
-            term <- term * (x * ((a + b + fn - 1.0) / (a + fn)))
-            let previous = sum
-            sum <- sum + term
-
-            if settled previous sum then
-                answer <- sum
-                running <- false
-            elif n >= seriesRule.Cap then
-                running <- false
-
-        answer
-
-    /// Up to this argument the series above stands in for a complement (some 3600 terms at the most).
-    let private betaSeriesTo = 0.99
-
-    /// `1 − I_x(a, b)` for `0 < a < 1`, a `b` of `127` and more and `x` at or before the switch,
-    /// directly: `−expm1 L − exp L · a · Σ_{n ≥ 1} (1 − b)ₙ xⁿ / ((a + n) n!)` with
+    /// `1 − I_x(a, b)` for `0 < a < 1`, any `b` and `x` at or before the switch, directly:
+    /// `−expm1 L − exp L · a · Σ_{n ≥ 1} (1 − b)ₙ xⁿ / ((a + n) n!)` with
     /// `L = a ln x + ln (Γ(a + b) / Γ(b)) − ln Γ(1 + a)`, which is the function's own series
     /// `xᵃ / (a B(a, b)) · ₂F₁(a, 1 − b; a + 1; x)` taken from one. It is `upperSmall`, the incomplete
     /// gamma function's, with `b`'s falling products where that has powers: there `b x < 2`, so the
-    /// terms alternate and fall from the second. Every part of `L` is formed relative to `a`
-    /// (`ln (Γ(a + b) / Γ(b))` as `a ln b + ((a + b − ½) ln (1 + a / b) − a)` and the difference of the
-    /// two Stirling tails, three terms of it factored through `1 / (a + b) − 1 / b`), so the answer
-    /// keeps its relative accuracy as `a` falls to zero, where it is `a` times a number of order one.
+    /// terms alternate while `n < b` and fall from the second.
+    ///
+    /// Every part of `L` is formed relative to `a`, so the answer keeps its relative accuracy as `a`
+    /// falls to zero, where it is `a` times a number of order one. `b` is first shifted up by ones to
+    /// a `z` of at least ten: `Γ(a + b) / Γ(b)` is `Γ(a + z) / Γ(z)` over `Π (1 + a / (b + j))`, and
+    /// that product less one is accumulated as `q ← q + (a / (b + j))(1 + q)`, no factor passing
+    /// through a sum with one. Then `ln (Γ(a + z) / Γ(z))` is
+    /// `a ln z + ((a + z − ½) ln (1 + a / z) − a)` and the difference of the two Stirling tails,
+    /// factored through `1 / (a + z) − 1 / z = −a / (z (a + z))`: its eight terms as a divided
+    /// difference below `z = 127`, and from `127` the first three, which are all of it to the last
+    /// place there and are written as Phase 636 wrote them, so a `b` of `127` and more (every
+    /// parameter sum of `128` and more) answers the bits it did. `x z` is taken with its rounding
+    /// error; where it is below the smallest normal double that error is not representable and the
+    /// two logarithms are added instead, which cancel nothing there.
     let private betaUpperSmall (a: float) (b: float) (x: float) : float =
-        let u0 = 1.0 / b
-        let u1 = 1.0 / (a + b)
-        let v0 = u0 * u0
-        let v1 = u1 * u1
+        let mutable z = b
+        let mutable q = 0.0
+
+        while z < stirlingFrom do
+            q <- q + a / z * (1.0 + q)
+            z <- z + 1.0
+
+        let u0 = 1.0 / z
+        let u1 = 1.0 / (a + z)
         let w = u0 * u1
 
         let tails =
-            -(a * w)
-            * (1.0 / 12.0 - (v1 + w + v0) / 360.0
-               + (v1 * v1 + v1 * w + v1 * v0 + w * v0 + v0 * v0) / 1260.0)
+            if z >= 127.0 then
+                let v0 = u0 * u0
+                let v1 = u1 * u1
 
-        let struct (ph, pl) = Elementary.twoProd x b
+                -(a * w)
+                * (1.0 / 12.0 - (v1 + w + v0) / 360.0
+                   + (v1 * v1 + v1 * w + v1 * v0 + w * v0 + v0 * v0) / 1260.0)
+            else
+                // `Σ cₖ hₖ` with `hₖ = Σ_{i + j = 2k − 2} u1ⁱ u0ʲ`, by `h ← u1 h + u0ᵐ`.
+                let mutable h = 1.0
+                let mutable power = 1.0
+                let mutable sum = stirlingTerms[7]
+
+                for k in 2..8 do
+                    power <- power * u0
+                    h <- u1 * h + power
+                    power <- power * u0
+                    h <- u1 * h + power
+                    sum <- sum + stirlingTerms[8 - k] * h
+
+                -(a * w) * sum
+
+        let struct (ph, pl) = Elementary.twoProd x z
+
+        let lnProduct =
+            if ph >= minNormal then
+                Elementary.ln ph + pl / ph
+            else
+                Elementary.ln x + Elementary.ln z
 
         let l =
-            a * (Elementary.ln ph + pl / ph) + (((a + b - 0.5) * ln1p (a / b) - a) + tails)
+            a * lnProduct + (((a + z - 0.5) * ln1p (a / z) - a) + tails)
+            - ln1p q
             - gammaLnOnePlus a
 
         let mutable term = 1.0
@@ -971,84 +986,48 @@ module Special =
 
         -(expm1 l) - Elementary.exp l * a * answer
 
-    /// `(I_x(a, b), 1 − I_x(a, b), prefix)` for `0 < x < 1` and `a + b < 128`. The one on the fraction's
-    /// side of the switch `x = (a + 1) / (a + b + 2)` is the continued fraction, directly. The other is
-    /// its complement, except where that complement is below the fraction's own argument and the other
-    /// side's own parameter is below one (the density is unbounded at that end, and the small value
-    /// would be a difference of two near ones): there it is Gauss's series, up to an argument of
-    /// `0.99`. The series loses at most about `3 / (1 − x)` units in the last place of its sum to its
-    /// length, so under that condition its error stays below three units in the last place of one.
+    /// `(I_x(a, b), 1 − I_x(a, b), prefix)` for `0 < x < 1`. The one on the fraction's side of the
+    /// switch `x = (a + 1) / (a + b + 2)` is the continued fraction, directly: Abramowitz and Stegun's
+    /// below a parameter sum of `128`, the contracted one from it. The other is its complement, except
+    /// where the fraction's own parameter is below one and its value above one half: there the small
+    /// one of the pair is `betaUpperSmall`, computed and not subtracted, so neither member is ever a
+    /// difference of two numbers near one (D655.1; until Phase 655 that held from `128` only).
     ///
-    /// The upper value is a function of `y = 1 − x`, which a double holds exactly only from `x = ½`.
-    /// What the subtraction rounded away, `yLow = (1 − y) − x`, is restored to first order through the
-    /// density `prefix / (x y)`: without it a large `b` multiplies that rounding into the answer.
-    let private regularizedBetaBothSmall
-        (a: float)
-        (b: float)
-        (x: float)
-        (y: float)
-        (yLow: float)
-        (prefix: float)
-        : struct (float * float * float) =
+    /// Beyond the switch the fraction is a function of `y = 1 − x`, which a double holds exactly only
+    /// from `x = ½`. The contracted fraction's `λ` takes what the subtraction rounded away,
+    /// `yLow = (1 − y) − x`, itself. Below `128` it is restored to first order through the density
+    /// `prefix / (x y)`: without it a large `b` multiplies that rounding into the answer. The series
+    /// is read at the rounded `y` too and takes the same correction, which is zero wherever the
+    /// contracted fraction is read with a parameter below one (the switch is beyond one half there).
+    let private regularizedBetaBoth (a: float) (b: float) (x: float) : struct (float * float * float) =
+        let y = 1.0 - x
+        let yLow = (1.0 - y) - x
+        let prefix = betaPrefix a b x y
+        let contracted = a + b >= betaContractedFrom
         let restored = yLow * (prefix / (x * y))
 
         if x > (a + 1.0) / (a + b + 2.0) then
-            let upper = prefix * betaFraction b a y / b + restored
-
-            if b < 1.0 && x <= betaSeriesTo && 1.0 - upper < y then
-                struct (prefix * betaSeries a b x / a, upper, prefix)
-            else
-                struct (1.0 - upper, upper, prefix)
-        else
-            let lower = prefix * betaFraction a b x / a
-
-            if a < 1.0 && y <= betaSeriesTo && 1.0 - lower < x then
-                struct (lower, prefix * betaSeries b a y / b + restored, prefix)
-            else
-                struct (lower, 1.0 - lower, prefix)
-
-    /// The same triple from `a + b = 128`. The one on the fraction's side of the switch is the
-    /// contracted fraction, whose `λ` takes what `1 − x` rounded away itself: the prefix is already a
-    /// function of `x` and not of the rounded `y`, so nothing is added through the density. The other
-    /// is its complement, except where the fraction's own parameter is below one and its value above
-    /// one half: there the small one of the pair is `betaUpperSmall`, computed and not subtracted.
-    /// (A parameter below one on the fraction's side puts the switch within `2 / 130` of that end, so
-    /// its argument is small and Gauss's series, which wants the other argument at most `0.99`, is
-    /// not read from this sum up.)
-    let private regularizedBetaBothLarge
-        (a: float)
-        (b: float)
-        (x: float)
-        (y: float)
-        (yLow: float)
-        (prefix: float)
-        : struct (float * float * float) =
-        if x > (a + 1.0) / (a + b + 2.0) then
-            let upper = prefix / betaFractionContracted b a y (betaLambda b a y yLow)
+            let upper =
+                if contracted then
+                    prefix / betaFractionContracted b a y (betaLambda b a y yLow)
+                else
+                    prefix * betaFraction b a y / b + restored
 
             if b < 1.0 && upper > 0.5 then
-                struct (betaUpperSmall b a y, upper, prefix)
+                struct (betaUpperSmall b a y - restored, upper, prefix)
             else
                 struct (1.0 - upper, upper, prefix)
         else
-            let lower = prefix / betaFractionContracted a b x (betaLambda a b x 0.0)
+            let lower =
+                if contracted then
+                    prefix / betaFractionContracted a b x (betaLambda a b x 0.0)
+                else
+                    prefix * betaFraction a b x / a
 
             if a < 1.0 && lower > 0.5 then
                 struct (lower, betaUpperSmall a b x, prefix)
             else
                 struct (lower, 1.0 - lower, prefix)
-
-    /// `(I_x(a, b), 1 − I_x(a, b), prefix)` for `0 < x < 1`: Abramowitz and Stegun's fraction below a
-    /// parameter sum of `128`, the contracted one from it.
-    let private regularizedBetaBoth (a: float) (b: float) (x: float) : struct (float * float * float) =
-        let y = 1.0 - x
-        let yLow = (1.0 - y) - x
-        let prefix = betaPrefix a b x y
-
-        if a + b >= betaContractedFrom then
-            regularizedBetaBothLarge a b x y yLow prefix
-        else
-            regularizedBetaBothSmall a b x y yLow prefix
 
     /// What the incomplete beta function and its inverse refuse: a NaN, a parameter not above zero or
     /// not finite, or a third argument outside `[0, 1]`.
@@ -1066,10 +1045,8 @@ module Special =
     /// `128` it is that fraction's even part with its first denominator formed exactly, which keeps
     /// the function's accuracy where one parameter is large and `x` is within a few standard
     /// deviations of the mean. Beyond the switch with `b < 1` the function can be the small one of the
-    /// pair. Below `128` it is then Gauss's series where the complement is below `1 − x`, for `x` up to
-    /// `0.99`, and beyond `0.99` it stays the complement, accurate to a unit in the last place of one
-    /// and not of itself. From `128` it is its own series from one (`betaUpperSmall`) wherever the
-    /// complement is above one half, so it keeps its relative accuracy there.
+    /// pair: wherever its complement is above one half it is its own series from one
+    /// (`betaUpperSmall`), so it keeps its relative accuracy up to `x = 1`.
     ///
     /// `0` at `x = 0` and `1` at `x = 1`. NaN for a parameter not above zero or not finite, for an `x`
     /// outside `[0, 1]`, and where the fraction has not settled in 65536 iterations.
@@ -1090,14 +1067,12 @@ module Special =
     ///
     /// It is computed and not subtracted from one where it is small. Beyond the switch
     /// `x = (a + 1) / (a + b + 2)` it is the continued fraction of the mirrored function with what
-    /// `1 − x` rounded away restored. Before the switch with `a < 1` it is, from `a + b = 128`, the
-    /// function's own series from one wherever the function is above one half, and below `128` Gauss's
-    /// series where the value is below `x` and `x` is at least `0.01`. Elsewhere before the switch the
-    /// function itself is the small one of the pair and this is one minus it. So an upper tail keeps
-    /// its relative accuracy, but for the one case `regularizedBeta` states of itself, mirrored: below a
-    /// parameter sum of `128` with `a < 1`, wherever Gauss's series is not read, it is one minus a
-    /// function that can be near one, accurate to a unit in the last place of one and not of itself.
-    /// A caller that holds `y = 1 − x` and not `x` reads `regularizedBeta b a y`.
+    /// `1 − x` rounded away restored. Before the switch with `a < 1` it is the function's own series
+    /// from one wherever the function is above one half. Elsewhere before the switch it is one minus
+    /// the function, a subtraction that costs three bits at the most: the function there is at most
+    /// one half where `a < 1`, and below seven eighths otherwise (it is `1 − e⁻²` at the switch for
+    /// `a = 1` and a large `b`). So an upper tail keeps its relative accuracy down to `x = 0`. A
+    /// caller that holds `y = 1 − x` and not `x` reads `regularizedBeta b a y`.
     ///
     /// `1` at `x = 0` and `0` at `x = 1`. NaN wherever `regularizedBeta` is.
     let regularizedBetaComplement (a: float) (b: float) (x: float) : float =
