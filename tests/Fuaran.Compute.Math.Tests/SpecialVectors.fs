@@ -5,7 +5,8 @@ namespace Fuaran.Compute.Tests
 //  answer computed by calling Fuaran.Compute.Elementary's `Special`, appended
 //  to the elementary family's document (`conformance/laws/elementary-laws.json`)
 //  after every vector that was there, which this file leaves as it was
-//  (DECISIONS.md D78).
+//  (DECISIONS.md D78). Phase 636 (D81) and Phase 655 (D655.1) each appended
+//  theirs after those.
 //
 //  The inputs are each function's zeros, poles and bounds, the boundaries
 //  between its arms, tiny and huge arguments, the reflections, and every row
@@ -54,7 +55,8 @@ module SpecialVectors =
 
     /// The most units in the last place a function's answer is from its reference on any vector here
     /// that carries one (DECISIONS.md D78 item 10; D81 item 10 for the incomplete beta function, its
-    /// complement and their inverses). The figures are of these authored inputs, each a power of two
+    /// complement and their inverses; D655.1 for the complement's inverse, whose worst vector is a root
+    /// of `6e-6` at a parameter of `1e-5`). The figures are of these authored inputs, each a power of two
     /// at or above the worst vector: the incomplete gamma functions' and `beta`'s are set by the
     /// vectors with parameters in the tens of thousands and up, where a long series or a large
     /// exponent carries the error; the incomplete beta function's by a deep tail and by the vector just
@@ -69,7 +71,7 @@ module SpecialVectors =
           "regularizedBeta", 64
           "inverseRegularizedBeta", 32
           "regularizedBetaComplement", 64
-          "inverseRegularizedBetaComplement", 8
+          "inverseRegularizedBetaComplement", 16
           "polygamma", 8
           "digamma", 2
           "trigamma", 2 ]
@@ -439,7 +441,34 @@ module SpecialVectors =
           abq "beta-inv-comp-q-negative" 2.0 3.0 -0.5
           abq "beta-inv-comp-q-above-one" 2.0 3.0 1.5
           abq "beta-inv-comp-a-zero" 0.0 3.0 0.5
-          abq "beta-inv-comp-nan" 2.0 3.0 nan ]
+          abq "beta-inv-comp-nan" 2.0 3.0 nan
+          // ---- Phase 655 (D655.1): below a parameter sum of 128, where the small member of the pair
+          // was one minus a value near one. The function with `b` below one beyond the switch, up to
+          // the last double below one; the complement with `a` below one before it, down to the
+          // smallest double; the series' own boundaries (a second parameter either side of 10 and
+          // of 127, one shifted up from far below one); and four inverses that answered NaN ----
+          abx "beta-inc-under-128-near-one" 2.5 1.0e-6 0.999
+          abx "beta-inc-under-128-large-a" 100.0 1.0e-6 0.9999
+          abx "beta-inc-under-128-past-old-series" 5.0 1.0e-4 0.995
+          abx "beta-inc-under-128-old-series-end" 5.0 1.0e-4 0.99
+          abx "beta-inc-under-128-both-small" 0.37 1.15e-6 0.9915
+          abx "beta-inc-under-128-last-place" 3.0 0.01 (1.0 - pow2 -53)
+          abc "beta-comp-under-128-near-zero" 1.0e-6 2.5 0.001
+          abc "beta-comp-under-128-large-b" 4.0e-6 96.0 0.0099
+          abc "beta-comp-under-128-old-series-end" 0.0657 96.11 0.01076
+          abc "beta-comp-under-128-halves-middle" 0.5 0.5 0.5
+          abc "beta-comp-under-128-both-small" 0.01 0.5 0.2
+          abc "beta-comp-under-128-shifted-from-tiny" 1.0e-7 1.0e-6 0.3
+          abc "beta-comp-under-128-second-ten" 0.3 10.0 0.02
+          abc "beta-comp-under-128-second-under-ten" 0.3 (10.0 - pow2 -49) 0.02
+          abc "beta-comp-under-128-second-127" 0.25 127.0 0.005
+          abc "beta-comp-under-128-second-under-127" 0.25 126.5 0.005
+          abc "beta-comp-under-128-subnormal-x" 5.0e-4 5.0 tiny
+          abp "beta-inv-under-128-small-b" 7.378323868666273e-05 0.8007328100241827 0.9993269081917234
+          abp "beta-inv-under-128-large-b" 3.845535859907221e-06 12.039501236247093 0.9999827970088847
+          abp "beta-inv-under-128-tiny-b" 21.084209748787227 0.0004186332339908405 0.250168507569548
+          abq "beta-inv-comp-under-128-tiny-b" 24.43763396312015 9.033580007283419e-06 0.9999087890418521
+          abq "beta-inv-comp-under-128-tiny-a" 1.0e-5 90.0 7.0e-5 ]
 
     /// The true value for every vector the routine computes to a finite, non-zero answer, rounded once
     /// to the nearest double: mpmath 1.4.1 at fifty digits, by `SpecialReference/special_reference.py
@@ -670,7 +699,28 @@ module SpecialVectors =
           "beta-inv-comp-upper-half", "3fee6ae3f5b5a938"
           "beta-inv-comp-corner-500", "3feffff7bfe59336"
           "beta-inv-comp-corner-500000", "3feffffffde3920e"
-          "beta-inv-comp-corner-mirror", "3ed01cbaa8f913e5" ]
+          "beta-inv-comp-corner-mirror", "3ed01cbaa8f913e5"
+          "beta-inc-under-128-near-one", "3ed79bf3527e99d6"
+          "beta-inc-under-128-large-a", "3ed0f4f500942a29"
+          "beta-inc-under-128-past-old-series", "3f353283ee71fe70"
+          "beta-inc-under-128-old-series-end", "3f30c91c435a7da1"
+          "beta-inc-under-128-both-small", "3ee0d5b0db51b24d"
+          "beta-inc-under-128-last-place", "3fd30269e4a2c4df"
+          "beta-comp-under-128-near-zero", "3ed79bf3527e99d7"
+          "beta-comp-under-128-large-b", "3eb0044f4c5f7e86"
+          "beta-comp-under-128-old-series-end", "3f8dc06cffc414a2"
+          "beta-comp-under-128-halves-middle", "3fe0000000000000"
+          "beta-comp-under-128-both-small", "3f9cfe10285a3066"
+          "beta-comp-under-128-shifted-from-tiny", "3fb745d2bf312248"
+          "beta-comp-under-128-second-ten", "3fd630b2f8a73cf3"
+          "beta-comp-under-128-second-under-ten", "3fd630b2f8a73cf3"
+          "beta-comp-under-128-second-127", "3fbf001ad263379b"
+          "beta-comp-under-128-second-under-127", "3fbf21f7c6eb0ba7"
+          "beta-comp-under-128-subnormal-x", "3fd3d856a68b44be"
+          "beta-inv-under-128-small-b", "3f24fccc17bdc172"
+          "beta-inv-under-128-large-b", "3f424b0adfc7eac4"
+          "beta-inv-comp-under-128-tiny-b", "3feffffdf95af48e"
+          "beta-inv-comp-under-128-tiny-a", "3ed7fffb479c6fb9" ]
 
     /// The lines `special_reference.py references` reads, one per vector whose answer is finite and not
     /// zero and that no special-value row answers: `<id> <op> <operand bits> …`, and for the inverse the
@@ -747,9 +797,20 @@ module SpecialVectors =
         + "the function reads its continued fraction in another form, so every vector with a sum that large "
         + "answers the bits of that form."
 
+    let private under128 =
+        "Phase 655 (decision D655.1): the vectors whose ids contain `under-128` hold the incomplete beta "
+        + "function, its complement and their inverses below a parameter sum of 128, where the small member "
+        + "of the pair `(I, 1 - I)` was one minus a value near one until that phase and is now the "
+        + "function's own series from one, as it is from 128: `regularizedBeta` with `b` below one beyond "
+        + "the switch, `regularizedBetaComplement` with `a` below one before it, the series' own boundaries "
+        + "(a second parameter either side of 10 and of 127, one far below one, an argument that is the "
+        + "smallest double), and inverses that answered `nan`. They are read as the vectors above are."
+
     /// The elementary family's whole document: every vector `ElementaryVectors` holds, unchanged, then
     /// this module's, as the one corpus writer renders them.
     let render () : string =
         ElementaryVectors.renderWith
-            [ "special", CorpusFile.str special; "complements", CorpusFile.str complements ]
+            [ "special", CorpusFile.str special
+              "complements", CorpusFile.str complements
+              "under128", CorpusFile.str under128 ]
             (cases |> List.map caseCell)

@@ -234,6 +234,68 @@ let tests =
                       (sprintf "q = %g" q)
 
           testCase
+              "below a parameter sum of 128 the small member of the pair is computed and not subtracted (Phase 655)"
+          <| fun () ->
+              // The vectors of the repaired region, each within 16 units of its reference. Before the
+              // repair the function was up to 6,393,000 units out there and the complement up to
+              // 11,230,000 on the audit's sample (decision D655.1).
+              let under =
+                  SpecialVectors.references
+                  |> List.filter (fun (id, _) -> id.Contains "under-128")
+
+              Expect.isTrue (under.Length >= 21) "the repaired region has its vectors"
+
+              for id, h in under do
+                  let apart = ulpsFrom id (ElementaryVectors.ofHex h)
+                  Expect.isLessThanOrEqual apart 16L (sprintf "%s is %d ulps from its reference" id apart)
+
+              // Go-red: one minus the other member of the pair, which is what the function answered
+              // there, is thousands of units from the reference the function meets.
+              let operand (id: string) (name: string) =
+                  (caseOf id).Input |> List.find (fun (n, _) -> n = name) |> snd
+
+              let subtractedIsFar (id: string) (other: float -> float -> float -> float) =
+                  let reference = SpecialVectors.references |> List.find (fun (i, _) -> i = id) |> snd
+                  let subtracted = 1.0 - other (operand id "a") (operand id "b") (operand id "x")
+
+                  Expect.isGreaterThan
+                      (ElementaryVectors.ulpsApart subtracted (ElementaryVectors.ofHex reference))
+                      1000L
+                      (sprintf "%s: one minus the other member is not the small one" id)
+
+              for id in
+                  [ "beta-inc-under-128-near-one"
+                    "beta-inc-under-128-large-a"
+                    "beta-inc-under-128-past-old-series"
+                    "beta-inc-under-128-both-small" ] do
+                  subtractedIsFar id Special.regularizedBetaComplement
+
+              for id in [ "beta-comp-under-128-near-zero"; "beta-comp-under-128-large-b" ] do
+                  subtractedIsFar id Special.regularizedBeta
+
+              // The inverses that answered NaN: the solver's residual read a complement with no
+              // relative accuracy, and its steps never settled. Each answers now; the third's root is
+              // within `1e-700` of one, and one is the double nearest it.
+              for id in
+                  [ "beta-inv-under-128-small-b"
+                    "beta-inv-under-128-large-b"
+                    "beta-inv-under-128-tiny-b"
+                    "beta-inv-comp-under-128-tiny-b" ] do
+                  let root = SpecialVectors.answer (caseOf id)
+                  Expect.isTrue (root > 0.0 && root <= 1.0) (sprintf "%s answers a root" id)
+
+              Expect.equal (SpecialVectors.answer (caseOf "beta-inv-under-128-tiny-b")) 1.0 "a root beside one"
+
+              // One rule either side of the parameter sum of 128: the series is read on both, and the
+              // two answers are neighbours' answers.
+              let below = Special.regularizedBetaComplement 0.25 127.5 0.005
+              let above = Special.regularizedBetaComplement 0.25 127.875 0.005
+
+              Expect.isTrue
+                  (above < below && below - above < 1.0e-3)
+                  "the complement is continuous across the sum of 128"
+
+          testCase
               "the host's own gamma function answers other bits on at least one special vector, so the byte comparison sees a port that cheats"
           <| fun () ->
               // .NET has no gamma function of its own; the nearest host route is exp of a host-libm
