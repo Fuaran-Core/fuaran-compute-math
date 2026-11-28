@@ -914,9 +914,10 @@ module Special =
     /// factored through `1 / (a + z) − 1 / z = −a / (z (a + z))`: its eight terms as a divided
     /// difference below `z = 127`, and from `127` the first three, which are all of it to the last
     /// place there and are written as Phase 636 wrote them, so a `b` of `127` and more (every
-    /// parameter sum of `128` and more) answers the bits it did. `x z` is taken with its rounding
-    /// error; where it is below the smallest normal double that error is not representable and the
-    /// two logarithms are added instead, which cancel nothing there.
+    /// parameter sum of `128` and more) answers the bits it did, with the one exception that follows.
+    /// `x z` is taken with its rounding error; where it is below the smallest normal double that
+    /// error is not representable (the product itself holds a few bits) and the two logarithms are
+    /// added instead, which cancel nothing there. That is an `x` below `2.3e-308 / z`, at any `b`.
     let private betaUpperSmall (a: float) (b: float) (x: float) : float =
         let mutable z = b
         let mutable q = 0.0

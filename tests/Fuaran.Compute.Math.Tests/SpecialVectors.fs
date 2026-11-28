@@ -463,12 +463,15 @@ module SpecialVectors =
           abc "beta-comp-under-128-second-under-ten" 0.3 (10.0 - pow2 -49) 0.02
           abc "beta-comp-under-128-second-127" 0.25 127.0 0.005
           abc "beta-comp-under-128-second-under-127" 0.25 126.5 0.005
-          abc "beta-comp-under-128-subnormal-x" 5.0e-4 5.0 tiny
+          abc "beta-comp-under-128-subnormal-x" 5.0e-4 10.5 tiny
           abp "beta-inv-under-128-small-b" 7.378323868666273e-05 0.8007328100241827 0.9993269081917234
           abp "beta-inv-under-128-large-b" 3.845535859907221e-06 12.039501236247093 0.9999827970088847
           abp "beta-inv-under-128-tiny-b" 21.084209748787227 0.0004186332339908405 0.250168507569548
           abq "beta-inv-comp-under-128-tiny-b" 24.43763396312015 9.033580007283419e-06 0.9999087890418521
-          abq "beta-inv-comp-under-128-tiny-a" 1.0e-5 90.0 7.0e-5 ]
+          abq "beta-inv-comp-under-128-tiny-a" 1.0e-5 90.0 7.0e-5
+          // The same series from a sum of 128, at an argument whose product with `b` is below the
+          // smallest normal double: the one input class from 128 up whose bits Phase 655 moved.
+          abc "beta-comp-corner-subnormal-x" 5.0e-4 1000.5 tiny ]
 
     /// The true value for every vector the routine computes to a finite, non-zero answer, rounded once
     /// to the nearest double: mpmath 1.4.1 at fifty digits, by `SpecialReference/special_reference.py
@@ -716,11 +719,12 @@ module SpecialVectors =
           "beta-comp-under-128-second-under-ten", "3fd630b2f8a73cf3"
           "beta-comp-under-128-second-127", "3fbf001ad263379b"
           "beta-comp-under-128-second-under-127", "3fbf21f7c6eb0ba7"
-          "beta-comp-under-128-subnormal-x", "3fd3d856a68b44be"
+          "beta-comp-under-128-subnormal-x", "3fd3d3d57aabc718"
           "beta-inv-under-128-small-b", "3f24fccc17bdc172"
           "beta-inv-under-128-large-b", "3f424b0adfc7eac4"
           "beta-inv-comp-under-128-tiny-b", "3feffffdf95af48e"
-          "beta-inv-comp-under-128-tiny-a", "3ed7fffb479c6fb9" ]
+          "beta-inv-comp-under-128-tiny-a", "3ed7fffb479c6fb9"
+          "beta-comp-corner-subnormal-x", "3fd3b9c4b4e263d6" ]
 
     /// The lines `special_reference.py references` reads, one per vector whose answer is finite and not
     /// zero and that no special-value row answers: `<id> <op> <operand bits> …`, and for the inverse the
@@ -804,7 +808,9 @@ module SpecialVectors =
         + "function's own series from one, as it is from 128: `regularizedBeta` with `b` below one beyond "
         + "the switch, `regularizedBetaComplement` with `a` below one before it, the series' own boundaries "
         + "(a second parameter either side of 10 and of 127, one far below one, an argument that is the "
-        + "smallest double), and inverses that answered `nan`. They are read as the vectors above are."
+        + "smallest double), and inverses that answered `nan`. They are read as the vectors above are. "
+        + "`beta-comp-corner-subnormal-x` is the one input class from a sum of 128 up whose bits that phase "
+        + "moved: the same series at an argument whose product with `b` is below the smallest normal double."
 
     /// The elementary family's whole document: every vector `ElementaryVectors` holds, unchanged, then
     /// this module's, as the one corpus writer renders them.

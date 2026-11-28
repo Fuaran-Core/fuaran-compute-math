@@ -286,6 +286,14 @@ let tests =
 
               Expect.equal (SpecialVectors.answer (caseOf "beta-inv-under-128-tiny-b")) 1.0 "a root beside one"
 
+              // An argument whose product with the second parameter is below the smallest normal
+              // double: the product's rounding error is not representable there, and the series reads
+              // two logarithms. Read with the product, each of these was billions of units out.
+              for id in [ "beta-comp-under-128-subnormal-x"; "beta-comp-corner-subnormal-x" ] do
+                  let reference = SpecialVectors.references |> List.find (fun (i, _) -> i = id) |> snd
+                  let apart = ulpsFrom id (ElementaryVectors.ofHex reference)
+                  Expect.isLessThanOrEqual apart 2L (sprintf "%s is %d ulps from its reference" id apart)
+
               // One rule either side of the parameter sum of 128: the series is read on both, and the
               // two answers are neighbours' answers.
               let below = Special.regularizedBetaComplement 0.25 127.5 0.005
