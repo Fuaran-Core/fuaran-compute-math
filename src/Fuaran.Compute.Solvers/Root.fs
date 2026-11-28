@@ -8,23 +8,34 @@ module Root =
 
     open Floats
 
-    /// What every bracketed method checks before its first iteration, in this order: the rule, the
-    /// ends (finite, `lo < hi`), the values at them (finite), a zero at `lo` and then at `hi` (answered
-    /// at once, zero iterations), and a sign change between them.
-    let private enter
+    /// What every bracketed method checks of its own arguments before it reads an answer off them, in
+    /// this order: the rule, the ends (finite, `lo < hi`), and the values at them (finite).
+    let private validate
         (rule: StoppingRule)
         (flo: float)
         (fhi: float)
         (lo: float)
         (hi: float)
-        : Result<Stopped<float> option, SolverError<float, 'reason>> =
+        : SolverError<float, 'reason> option =
         if not (StoppingRule.valid rule) then
-            Error SolverError.RuleInvalid
+            Some SolverError.RuleInvalid
         elif not (finite lo && finite hi && lo < hi) then
-            Error SolverError.BracketInvalid
+            Some SolverError.BracketInvalid
         elif not (finite flo && finite fhi) then
-            Error SolverError.BracketInvalid
-        elif flo = 0.0 then
+            Some SolverError.BracketInvalid
+        else
+            None
+
+    /// What every bracketed method does with a bracket whose arguments are valid, before its first
+    /// iteration: a zero at `lo` and then at `hi` is answered at once, zero iterations, and no sign change
+    /// between them is `BracketInvalid`.
+    let private settle
+        (flo: float)
+        (fhi: float)
+        (lo: float)
+        (hi: float)
+        : Result<Stopped<float> option, SolverError<float, 'reason>> =
+        if flo = 0.0 then
             Ok(
                 Some
                     { State = lo
@@ -44,6 +55,20 @@ module Root =
             Error SolverError.BracketInvalid
         else
             Ok None
+
+    /// What every bracketed method checks before its first iteration, in this order: the rule, the
+    /// ends (finite, `lo < hi`), the values at them (finite), a zero at `lo` and then at `hi` (answered
+    /// at once, zero iterations), and a sign change between them.
+    let private enter
+        (rule: StoppingRule)
+        (flo: float)
+        (fhi: float)
+        (lo: float)
+        (hi: float)
+        : Result<Stopped<float> option, SolverError<float, 'reason>> =
+        match validate rule flo fhi lo hi with
+        | Some e -> Error e
+        | None -> settle flo fhi lo hi
 
     /// How one iteration that moved from `x` to `xn` by `step`, with `f xn = fn` and the bracket already
     /// narrowed to `[lo, hi]`, ends: a zero of the function first, then the rule's test, then the cap.
@@ -135,6 +160,10 @@ module Root =
     /// Newton's method on `f` kept inside a bracket, with a bisection safeguard. `fdf x` answers
     /// `(f x, f′ x)`; `x0` is the start, strictly inside `[lo, hi]`.
     ///
+    /// The arguments are read before any answer is: the rule, the ends and the values at them, then `shrink`,
+    /// then `x0`, and only then a zero at an end (answered at once, zero iterations, `ExactZero`) and a
+    /// sign change (D654.1).
+    ///
     /// Before the first iteration the bracket is narrowed by `x0`: the end whose value shares `f x0`'s
     /// sign becomes `x0`. Iteration `k`, at `x` with `(fx, dfx)` and a bracket of width `w = hi − lo`:
     ///
@@ -151,8 +180,8 @@ module Root =
     ///      `current` the proposal, `step` as in 1), then at the cap.
     ///
     /// Newton is allowed in the first iteration. Refused: `RuleInvalid` (the rule, or a `shrink` outside
-    /// `(0, 1]`); `BracketInvalid` (as `bisect`, or `x0` not strictly inside); `NotFinite` at a point
-    /// whose function value is not finite; `NotConverged` at the cap.
+    /// `(0, 1]`); `BracketInvalid` (as `bisect`, or `x0` not strictly inside, whatever the values at the
+    /// ends); `NotFinite` at a point whose function value is not finite; `NotConverged` at the cap.
     let bracketedNewton
         (rule: StoppingRule)
         (shrink: float)
@@ -164,11 +193,16 @@ module Root =
         let flo0, _ = fdf lo
         let fhi0, _ = fdf hi
 
-        match enter rule flo0 fhi0 lo hi with
+        let entered =
+            match validate rule flo0 fhi0 lo hi with
+            | Some e -> Error e
+            | None when not (shrink > 0.0 && shrink <= 1.0) -> Error SolverError.RuleInvalid
+            | None when not (lo < x0 && x0 < hi) -> Error SolverError.BracketInvalid
+            | None -> settle flo0 fhi0 lo hi
+
+        match entered with
         | Error e -> Error e
         | Ok(Some at) -> Ok at
-        | Ok None when not (shrink > 0.0 && shrink <= 1.0) -> Error SolverError.RuleInvalid
-        | Ok None when not (lo < x0 && x0 < hi) -> Error SolverError.BracketInvalid
         | Ok None ->
             let f0, df0 = fdf x0
 

@@ -295,6 +295,10 @@ module SolversVectors =
           newton "newton-shrink-above-one-refused" "cubic" cubicDf (absolute 100 1e-13) 1.5 2.0 3.0 2.5
           newton "newton-start-outside-refused" "cubic" cubicDf (absolute 100 1e-13) 0.5 2.0 3.0 3.5
           newton "newton-start-at-an-end-refused" "cubic" cubicDf (absolute 100 1e-13) 0.5 2.0 3.0 2.0
+          newton "newton-start-outside-a-root-end-refused" "line" lineDf (absolute 100 1e-13) 0.5 1.5 4.0 5.0
+          newton "newton-start-at-a-root-end-refused" "line" lineDf (absolute 100 1e-13) 0.5 1.5 4.0 1.5
+          newton "newton-start-outside-a-high-root-end-refused" "line" lineDf (absolute 100 1e-13) 0.5 0.0 1.5 -1.0
+          newton "newton-shrink-zero-at-a-root-end-refused" "line" lineDf (absolute 100 1e-13) 0.0 1.5 4.0 3.0
           newton "newton-one-sign-refused" "cubic" cubicDf (absolute 100 1e-13) 0.5 3.0 4.0 3.5
 
           // ---- the integer search ----

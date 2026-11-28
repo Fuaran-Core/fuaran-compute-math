@@ -248,6 +248,12 @@ module SolversLaws =
               check
                   (Root.bracketedNewton rule 0.5 lineDf 0.0 10.0 10.5 = Error SolverError.BracketInvalid)
                   "a start outside the bracket"
+              check
+                  (Root.bracketedNewton rule 0.5 lineDf r (r + 5.0) (r + 6.0) = Error SolverError.BracketInvalid)
+                  "a start outside a bracket whose end is the root"
+              check
+                  (Root.bracketedNewton rule 0.5 lineDf (r - 5.0) r r = Error SolverError.BracketInvalid)
+                  "a start at the end that is the root"
               check (Root.integerSearch float 11.0 0 10 = Error SolverError.BracketInvalid) "no k reaches the target"
               check
                   (Minimise.goldenSection rule line 3.0 3.0 = Error SolverError.BracketInvalid)
