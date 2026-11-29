@@ -15,6 +15,11 @@ module Fuaran.Compute.Tests.GlmSolversTests
 //  pre-swap build and compared line for line. The θ cases where the bracketed
 //  Newton decides differently from the old loop are held here too.
 //
+//  Phase 653 (D653.1) moved three lines of it, each named there with its distance
+//  from the reference before and after: the alternation reads θ's change relative to
+//  max(1, θ), so counts-negbin-sqrt (defaults, tight) and counts-negbin-log (tight)
+//  stop sooner.
+//
 //  The record is regenerated only with a decision that moves those bits:
 //    CORE_APPROVE_GLM_BITS=1 dotnet run --project tests/Fuaran.Core.Compute.Tests -- --filter "Phase 634 - Glm calls the solvers"
 // ============================================================================
@@ -266,3 +271,52 @@ let tests =
               match negbin (List.replicate 12 3.0) with
               | Error(LinAlgError.ThetaNotConverged 0) -> ()
               | other -> failtestf "expected ThetaNotConverged 0, got %A" (other |> Result.map (fun g -> g.Theta)) ]
+
+// ============================================================================
+//  Phase 653 (D653.1): θ stops on a change relative to |θ| + 2⁻²⁰ below 2⁻²⁰, its start is
+//  moved into the bracket, and the alternation reads θ's change relative to max(1, θ). Each
+//  case is a design of the benchmark's sweep (`GlmBench.fs`, `glm` family), held to the joint
+//  maximum-likelihood estimate `fixtures/glm-reference/fit_reference.py` computes at fifty digits.
+// ============================================================================
+
+[<Tests>]
+let relativeRuleTests =
+    let near (reference: float) (bound: float) (g: GlmFit) =
+        let theta = g.Theta.Value
+        let d = abs (theta - reference) / reference
+        Expect.isLessThan d bound (sprintf "θ %.17g is a relative %g from the estimate %.17g" theta d reference)
+
+    testList
+        "Phase 653 - theta stops on a relative rule"
+        [ testCase "small θ is good to the relative rule, not to an absolute step of 2^-13 (sweep-487)"
+          <| fun () ->
+              // Under the absolute step this fit answered 0.0172673; the estimate is 0.017268228074620840.
+              let counts =
+                  [ 0.0; 0.0; 0.0; 0.0; 0.0; 0.0; 35.0; 0.0; 0.0; 0.0; 53.0 ]
+                  @ List.replicate 17 0.0
+                  @ [ 128.0; 0.0; 0.0; 0.0 ]
+
+              match negbin counts with
+              | Ok g -> near 0.017268228074620840 1e-9 g
+              | Error e -> failtestf "the fit was refused: %A" e
+
+          testCase "θ in the hundreds settles: its change is read relative to θ (sweep-3132)"
+          <| fun () ->
+              // MASS's absolute |Δθ| < 1e-8 sits below what the score resolves at θ ≈ 252, so the
+              // alternation wandered to its cap and the fit was refused ThetaNotConverged 25.
+              match negbin [ 7.0; 15.0; 9.0; 15.0; 9.0; 10.0; 5.0; 7.0; 7.0; 8.0; 13.0 ] with
+              | Ok g ->
+                  near 252.11467541682637 1e-9 g
+                  Expect.isLessThan g.Alternations GlmControl.defaults.MaxIter "the alternation settled"
+              | Error e -> failtestf "the fit was refused: %A" e
+
+          testCase
+              "a moment start below the bracket's floor is moved into it: the refusal is the coefficients' (sweep-3200)"
+          <| fun () ->
+              // The start Σw/Σw(y/μ − 1)² is 9.6e-10, below 2⁻²⁰, where θ at the Poisson means is 3.6e-5;
+              // the coefficients then run off (no finite estimate), so the fit is refused for them.
+              let counts = List.replicate 9 0.0 @ [ 1.0; 10.0; 0.0; 0.0; 0.0; 0.0; 0.0; 829.0 ]
+
+              match negbin counts with
+              | Error(LinAlgError.Separation _) -> ()
+              | other -> failtestf "expected Separation, got %A" (other |> Result.map (fun g -> g.Theta)) ]
