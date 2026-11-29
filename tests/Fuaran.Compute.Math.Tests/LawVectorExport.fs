@@ -348,6 +348,91 @@ module LawVectorExport =
         opVectors @ deltaVectors
 
     // -----------------------------------------------------------------------
+    //  Phase 744 - a curve's knots read from a named list parameter
+    // -----------------------------------------------------------------------
+    //
+    // A third case kind, placed between the evalPipeline vectors and the `columnOp` ones, so the file
+    // only gains lines: every earlier line, its separator included, stays byte-identical. `listParams` - `input.source` an embedded table, `input.pipeline` a pipeline
+    // carrying `InterpolateParam`, and `input.listParams` the list bindings, each element a cell in
+    // the form a `lit` expression's `cell` member carries. A host binds the lists through its own
+    // list-param substitution, evaluates, and compares: `expected.pipeline` is the substituted
+    // pipeline's wire string, `expected.params` the parameters the INPUT pipeline reads, in order,
+    // and the verdict, table and named refusal are compared as for `evalPipeline`.
+
+    /// A cell as a `lit` expression's `cell` member writes it, read off the codec rather than restated.
+    let private cellJson (c: Cell) : JVal =
+        match DataFrameCodec.encodeExpr (Lit c) with
+        | JObj members -> members |> List.find (fun (k, _) -> k = "cell") |> snd
+        | other -> failwithf "a lit expression encoded as %A" other
+
+    /// The curve the Phase 596 shapes run, as the cells a knot parameter binds: an integral coordinate
+    /// is an `Int`, so the vectors read an int coordinate as its float.
+    let private curveCells =
+        [ Float 0.25; Int 1; Float 0.75; Int 3; Int 1; Int 3; Float 1.75; Float -0.5 ]
+
+    /// The probes the curve shapes read (below, on, between and above the knots) as a float column,
+    /// with a null, beside an int column.
+    let private curveTable: Table =
+        let probes = [ -1.0; 0.25; 0.5; 0.875; 1.0; 1.3; 1.75; 9.0 ]
+
+        { Schema = [ Field.create "w" FloatType; Field.create "v" IntType ]
+          Columns =
+            [ KitColumn.create "w" FloatType ((probes |> List.map Float) @ [ Null ])
+              KitColumn.create "v" IntType [ for k in 0 .. probes.Length -> Int(k - 2) ] ] }
+
+    let private listParamCases: (string * Transform list * (string * Cell list) list) list =
+        let curve kind outside =
+            [ Derive("y", InterpolateParam(Col "w", "curve", kind, outside))
+              Derive("z", InterpolateParam(Col "v", "curve", kind, outside)) ]
+
+        let linear = curve InterpKind.Linear InterpOutside.Clamp
+
+        let answered =
+            [ for kind, kindTag in
+                  [ InterpKind.Linear, "linear"
+                    InterpKind.Step, "step"
+                    InterpKind.MonotoneCubic, "monotone-cubic" ] do
+                  for outside, outsideTag in [ InterpOutside.Clamp, "clamp"; InterpOutside.Null, "null" ] ->
+                      sprintf "curve-%s-%s" kindTag outsideTag, curve kind outside, [ "curve", curveCells ] ]
+
+        answered
+        @ [ "curve-one-knot-refused", linear, [ "curve", [ Int 0; Int 1 ] ]
+            "curve-repeated-x-refused", linear, [ "curve", [ Int 0; Int 1; Float 0.0; Int 2 ] ]
+            "curve-odd-count-unbound", linear, [ "curve", [ Int 0; Int 1; Int 2 ] ]
+            "curve-not-a-number-unbound", linear, [ "curve", [ Int 0; Str "1"; Int 2; Int 3 ] ]
+            "curve-unbound", linear, [] ]
+
+    /// The knot-parameter vectors, in a fixed order after the evalPipeline ones and before the columnar
+    /// op ones.
+    let listParamVectors () : Vector list =
+        listParamCases
+        |> List.mapi (fun i (name, pipeline, bindings) ->
+            let bound = Transform.substituteListParams (Map.ofList bindings) pipeline
+            let result = DataFrame.evalPipeline bound curveTable
+
+            let refusal =
+                match result with
+                | Error e -> [ "error", str (errorClass e) ]
+                | Ok _ -> []
+
+            { Id = sprintf "list-params-%d-%s" i name
+              Case = "listParams"
+              Input =
+                [ "listParams",
+                  CorpusCell.Row(
+                      bindings
+                      |> List.map (fun (n, cells) ->
+                          n, CorpusCell.List(cells |> List.map (cellJson >> CorpusCell.Value)))
+                  )
+                  "pipeline", str (DataFrameCodec.encodePipeline pipeline)
+                  "source", str (ColumnCodec.encode (Embedded curveTable)) ]
+              Expected =
+                expectedOf result
+                @ refusal
+                @ [ "params", CorpusCell.List(Transform.paramsOf pipeline |> List.map str)
+                    "pipeline", str (DataFrameCodec.encodePipeline bound) ] })
+
+    // -----------------------------------------------------------------------
     //  the rendered artefact
     // -----------------------------------------------------------------------
 
@@ -495,6 +580,25 @@ module LawVectorExport =
         + "column and a level outside (0, 1) as `BootstrapError`, and an aggregate the group cannot "
         + "evaluate as `AggError`."
 
+    /// Phase 744 (`docs/decisions/D0744.1.md`): what the `listParams` vectors hold, stated beside
+    /// `description` so that member's bytes are the ones they were.
+    let private listParams =
+        "Between the evalPipeline vectors and the columnOp ones come `listParams` vectors (Phase 744, docs/decisions/D0744.1.md): a curve whose knots "
+        + "a pipeline reads from a named LIST parameter, `InterpolateParam`, encoded as an `interpolate` expression with "
+        + "`param` in place of `knots`. Each carries `input.source` (an embedded table), `input.pipeline` and "
+        + "`input.listParams`, an object naming each bound list with its elements as cells in the form a `lit` "
+        + "expression's `cell` member carries. A host binds the lists through its list-param substitution - the one "
+        + "that turns `InParam` into `InList` - and evaluates the result with its own evaluator. A knot list is the "
+        + "cells x0, y0, x1, y1, ..., two to a knot, each an `Int` read as its float or a `Float`; it substitutes "
+        + "the literal `Interpolate`, so `expected.pipeline`, the substituted pipeline's wire string, is the literal "
+        + "pipeline's and must be reproduced byte for byte. A value of any other shape (an odd count, a cell of "
+        + "another case) binds nothing and leaves the parameter, which evaluation refuses `UnboundParam`, as it "
+        + "refuses one left unbound; a knot list that breaks the knot rule is refused `InvalidKnots` when the step "
+        + "resolves. `expected.params` is the parameters the INPUT pipeline reads, in order (`Transform.paramsOf`). "
+        + "The verdict and table are compared as for `evalPipeline`, and every refusal names its class in "
+        + "`expected.error`. The shapes run each kind under each outside policy over the curve shapes' knots and "
+        + "probes, then a single knot, a repeated x, an odd count, a cell that is no number and no binding."
+
     let renderTransformVectors () : string =
         CorpusFile.render
             { Head =
@@ -503,9 +607,10 @@ module LawVectorExport =
                   "seed", CorpusFile.num seed
                   "iterations", CorpusFile.num iterations
                   "description", str description
-                  "seeded", str seeded ]
+                  "seeded", str seeded
+                  "listParams", str listParams ]
               Items = "vectors"
-              Rows = allVectors () @ wireVectors () |> List.map vectorCell }
+              Rows = allVectors () @ listParamVectors () @ wireVectors () |> List.map vectorCell }
 
     // -----------------------------------------------------------------------
     //  Phase 1938 — the dataframeParity family: named feature cases, computed answers

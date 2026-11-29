@@ -56,9 +56,13 @@
     <!-- Phase 281: the registered pipeline query. -->
     <Compile Include="PipelineQueryTests.fs" />
     <Compile Include="DeriveTypingTests.fs" />
+    <!-- Phase 739: the step reads and the verb names, and a go-red per wrong port. -->
+    <Compile Include="SchemaWalkReadsTests.fs" />
     <!-- Phase 429: the unit rules, every refusal class, and a go-red per rule. -->
     <Compile Include="UnitPropagationTests.fs" />
     <Compile Include="FunctionsAndCurvesTests.fs" />
+    <!-- Phase 744: the knot parameter, its law family and a go-red per wrong port. -->
+    <Compile Include="KnotParamTests.fs" />
     <Compile Include="FitTests.fs" />
     <Compile Include="FitFamiliesTests.fs" />
     <Compile Include="FitGeneralTests.fs" />
