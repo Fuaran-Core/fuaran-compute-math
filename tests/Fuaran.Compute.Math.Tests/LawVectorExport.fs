@@ -398,8 +398,10 @@ module LawVectorExport =
         answered
         @ [ "curve-one-knot-refused", linear, [ "curve", [ Int 0; Int 1 ] ]
             "curve-repeated-x-refused", linear, [ "curve", [ Int 0; Int 1; Float 0.0; Int 2 ] ]
-            "curve-odd-count-unbound", linear, [ "curve", [ Int 0; Int 1; Int 2 ] ]
-            "curve-not-a-number-unbound", linear, [ "curve", [ Int 0; Str "1"; Int 2; Int 3 ] ]
+            // Phase 756 (D756.1): a value that is no knot list is a TypeError, where 0.49.0 answered
+            // UnboundParam; the two vectors' ids say what they now hold.
+            "curve-odd-count-refused", linear, [ "curve", [ Int 0; Int 1; Int 2 ] ]
+            "curve-not-a-number-refused", linear, [ "curve", [ Int 0; Str "1"; Int 2; Int 3 ] ]
             "curve-unbound", linear, [] ]
 
     /// The knot-parameter vectors, in a fixed order after the evalPipeline ones and before the columnar
@@ -592,9 +594,10 @@ module LawVectorExport =
         + "cells x0, y0, x1, y1, ..., two to a knot, each an `Int` read as its float or a `Float`; it substitutes "
         + "the literal `Interpolate`, so `expected.pipeline`, the substituted pipeline's wire string, is the literal "
         + "pipeline's and must be reproduced byte for byte. A value of any other shape (an odd count, a cell of "
-        + "another case) binds nothing and leaves the parameter, which evaluation refuses `UnboundParam`, as it "
-        + "refuses one left unbound; a knot list that breaks the knot rule is refused `InvalidKnots` when the step "
-        + "resolves. `expected.params` is the parameters the INPUT pipeline reads, in order (`Transform.paramsOf`). "
+        + "another case) is bound as it stands, written as the parameter's `interpolate` with the cells under "
+        + "`value` (Phase 756, docs/decisions/D0756.1.md), and the step refuses it `TypeError` naming the "
+        + "parameter; a parameter left unbound is refused `UnboundParam`; a knot list that breaks the knot rule is "
+        + "refused `InvalidKnots` when the step resolves. `expected.params` is the parameters the INPUT pipeline reads, in order (`Transform.paramsOf`). "
         + "The verdict and table are compared as for `evalPipeline`, and every refusal names its class in "
         + "`expected.error`. The shapes run each kind under each outside policy over the curve shapes' knots and "
         + "probes, then a single knot, a repeated x, an odd count, a cell that is no number and no binding."
