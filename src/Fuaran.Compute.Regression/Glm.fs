@@ -904,8 +904,10 @@ module Glm =
 
         score, info
 
-    /// `2⁻¹³`, MASS's `.Machine$double.eps^0.25`: the Newton step on θ below which θ has converged.
-    let private thetaStepTol = 1.220703125e-4
+    /// `2⁻²⁰`: θ has converged when a step changes it by less than this, relative to `|θ| + 2⁻²⁰` (D653.1).
+    /// MASS's absolute step of `2⁻¹³` was a relative `1e-2` at small θ and a looser rule than this one
+    /// at every θ below `2⁷`.
+    let private thetaRelTol = 9.5367431640625e-07
 
     /// `[2⁻²⁰, 2²⁰]`, the bracket θ is solved in (D80). Below it no count model is meant; above it the
     /// score's value is within a few hundred units of its rounding, so its sign, which a bracket reads,
@@ -915,14 +917,22 @@ module Glm =
 
     let private thetaHigh = 1048576.0
 
+    /// The start moved into `[2⁻¹⁹, 2¹⁹]` when it lies outside (D653.1): the moment estimate falls below
+    /// the bracket's floor on data whose θ lies inside it, and a start there is no reason to refuse.
+    let private thetaStart (s: float) : float =
+        if s < 2.0 * thetaLow then 2.0 * thetaLow
+        elif s > 0.5 * thetaHigh then 0.5 * thetaHigh
+        else s
+
     /// θ by Newton's method on its score at fixed means (after MASS's `theta.ml`), as one call of
     /// `Root.bracketedNewton` (D80): `f` the score and `f′` minus the observed information, so a Newton
-    /// step is `θ + score/info`; from `θ₀ = Σw / Σ w·(y/μ − 1)²` inside `[2⁻²⁰, 2²⁰]`, every narrowing
-    /// admitted (`shrink = 1`), so a step is replaced by the bracket's midpoint only where it leaves the
-    /// bracket; the rule a step of at most `2⁻¹³`, at most `MaxIter − 1` steps. Answers θ and the
+    /// step is `θ + score/info`; from `θ₀ = Σw / Σ w·(y/μ − 1)²`, moved into `[2⁻¹⁹, 2¹⁹]` where it lies
+    /// outside (D653.1), inside the bracket `[2⁻²⁰, 2²⁰]`, every narrowing admitted (`shrink = 1`), so a
+    /// step is replaced by the bracket's midpoint only where it leaves the bracket; the rule a change of
+    /// less than `2⁻²⁰` relative to `|θ| + 2⁻²⁰` (D653.1), at most `MaxIter − 1` steps. Answers θ and the
     /// information at it, read from the evaluation that found it. Any refusal of the solver — the score
     /// not changing sign over the bracket (no estimate inside it, as for data no more dispersed than
-    /// Poisson's), a start outside it, a value that is not finite, the cap — is
+    /// Poisson's), a start that is not a number, a value that is not finite, the cap — is
     /// `ThetaNotConverged alternation`.
     let private thetaMl
         (control: GlmControl)
@@ -952,9 +962,9 @@ module Glm =
             Error(LinAlgError.ThetaNotConverged alternation)
         else
             let rule =
-                StoppingRule.create (control.MaxIter - 1) (StoppingTest.AbsoluteStep thetaStepTol)
+                StoppingRule.create (control.MaxIter - 1) (StoppingTest.RelativeChange(thetaRelTol, thetaLow))
 
-            match Root.bracketedNewton rule 1.0 fdf thetaLow thetaHigh (sw / sr) with
+            match Root.bracketedNewton rule 1.0 fdf thetaLow thetaHigh (thetaStart (sw / sr)) with
             | Ok s when s.State <= thetaLow || s.State >= thetaHigh ->
                 // A score of exactly zero at an end of the bracket is rounding, not an estimate: it is
                 // met where the means reproduce the counts and the score is below its own rounding
@@ -989,8 +999,10 @@ module Glm =
     /// The negative binomial with θ estimated (D58 item 8): Poisson under the same link from its own
     /// start; θ by `thetaMl` at its means; then alternations, each an IRLS at the current θ from the
     /// previous fit's linear predictor and a fresh θ at the new means, while
-    /// `|ℓ₀ − ℓ|/d₁ + |Δθ|/d₂ > tol` (MASS's `glm.nb`: `d₁ = √(2·max(1, df))`, `d₂ = 1`, `ℓ` the
-    /// log-likelihood), at most `MaxIter` of them. The coefficients are the last alternation's, fitted at
+    /// `|ℓ₀ − ℓ|/d₁ + |Δθ|/d₂ > tol` (MASS's `glm.nb`: `d₁ = √(2·max(1, df))`, `ℓ` the log-likelihood;
+    /// `d₂ = max(1, θ)` (D653.1), MASS's `1` below one, so above it the change is read relative to θ,
+    /// which the score resolves only to a relative `1e-10` or so at θ in the hundreds), at most `MaxIter`
+    /// of them. The coefficients are the last alternation's, fitted at
     /// the θ before its re-estimate; `Theta` is the re-estimate and `ThetaStdError` `1/√I` at it.
     let private fitNegativeBinomial
         (observe: int -> float[] -> unit)
@@ -1021,7 +1033,7 @@ module Glm =
                     (lm: float)
                     (step: float)
                     : Result<GlmFit, LinAlgError> =
-                    if not (abs (lm0 - lm) / d1 + abs step > control.Tol) then
+                    if not (abs (lm0 - lm) / d1 + abs step / max 1.0 theta > control.Tol) then
                         let se =
                             if info > 0.0 then
                                 Some(Kernels.canonical (sqrt (1.0 / info)))
