@@ -193,6 +193,10 @@ module LawVectorExport =
             Some "KMeansError"
         elif shape.StartsWith "bootstrap-" then
             Some "BootstrapError"
+        // Phase 617 (D617.1): a weighted aggregate's refusals, its weight's included, are the
+        // aggregate's own.
+        elif shape.StartsWith "weighted-" then
+            Some "AggError"
         else
             None
 
@@ -207,6 +211,7 @@ module LawVectorExport =
         || shape.StartsWith "predict-"
         || shape.StartsWith "kmeans-"
         || shape.StartsWith "bootstrap-"
+        || shape.StartsWith "weighted-"
 
     /// The class a named family's refused shape carries, checked against what the reference answered:
     /// a refused shape the reference answers otherwise, or an answered one it refuses, is a broken
@@ -580,7 +585,17 @@ module LawVectorExport =
         + "summary. A `k` below two, a group with fewer rows than `k`, a null feature and no feature are "
         + "refused as `KMeansError`, a string feature as `TypeError`; no replicate, a null in the cluster "
         + "column and a level outside (0, 1) as `BootstrapError`, and an aggregate the group cannot "
-        + "evaluate as `AggError`."
+        + "evaluate as `AggError`. "
+        + "The `weighted-` shapes (Phase 617, docs/decisions/D0617.1.md) run over one authored table of twelve "
+        + "rows in two groups and hold the four weighted aggregates, each naming its weight column in the "
+        + "aggregate's `weight` member: per group Σw·x, Σw·x / Σw, the population variance Σw·(x − mean)² / Σw "
+        + "by two passes, and the effective n (Σw)² / Σw², each a float folded in row order, a pair with a null "
+        + "value or weight skipped and a group with no pair or Σw = 0 answering null. The weightings are ones "
+        + "(the sum's and the mean's bits), equal weights (the effective n is the count), weights spanning "
+        + "1e-6 to 1e6, and design weights over a base carrying a null; an int and a decimal source are read "
+        + "as floats; a bootstrap resamples each row with its weight. A negative weight, a weighted aggregate "
+        + "naming no weight, a weight on an aggregate that reads none and a weighted aggregate in a pivot are "
+        + "refused as `AggError`."
 
     /// Phase 744 (`docs/decisions/D0744.1.md`): what the `listParams` vectors hold, stated beside
     /// `description` so that member's bytes are the ones they were.

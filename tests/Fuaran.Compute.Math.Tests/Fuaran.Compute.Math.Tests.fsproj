@@ -69,6 +69,8 @@
     <Compile Include="PredictTests.fs" />
     <!-- Phase 621: the seeded steps, KMeans and Bootstrap, over the pinned generator. -->
     <Compile Include="SeededStepsTests.fs" />
+    <!-- Phase 617: the weighted aggregates over a weight column an Agg names. -->
+    <Compile Include="WeightedAggregateTests.fs" />
     <Compile Include="IncrementalGroupByTests.fs" />
     <Compile Include="IncrementalRefreshCostTests.fs" />
     <Compile Include="IncrementalStateCodecTests.fs" />
