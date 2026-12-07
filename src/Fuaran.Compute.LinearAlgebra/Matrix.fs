@@ -147,6 +147,20 @@ module internal Kernels =
 
         Vector.adopt xs
 
+    /// The element count of a `rows` by `cols` result, formed in 64 bits so it cannot wrap (Phase 780).
+    /// Raises `ArgumentOutOfRangeException`, naming the operation and the shape, when the count passes
+    /// `0x7FFFFFC7`, the most elements one .NET array of floats holds: a shape no allocation can serve is
+    /// refused before any is tried, never allowed to wrap to a small or negative length.
+    let elementCount (operation: string) (rows: int) (cols: int) : int =
+        if int64 rows * int64 cols > 0x7FFFFFC7L then
+            raise (
+                System.ArgumentOutOfRangeException(
+                    sprintf "%s: %d by %d is more elements than one array holds" operation rows cols
+                )
+            )
+
+        rows * cols
+
     /// The backing array of a vector and where the vector starts in it — a read-only loan.
     let lend (v: Vector<float>) : float[] * int =
         let b = Vector.Unsafe.borrow v
@@ -347,8 +361,8 @@ module Matrix =
     let item (i: int) (j: int) (m: Matrix) : float = m[i, j]
 
     /// A `rows` by `cols` matrix whose element at `(i, j)` is `f i j`, called column by column, rows
-    /// ascending within a column. Raises `ArgumentOutOfRangeException` on a negative dimension: a
-    /// shape is an argument, not data.
+    /// ascending within a column. Raises `ArgumentOutOfRangeException` on a negative dimension, or on a
+    /// shape of more elements than one array holds (Phase 780): a shape is an argument, not data.
     let init (rows: int) (cols: int) (f: int -> int -> float) : Matrix =
         if rows < 0 then
             raise (System.ArgumentOutOfRangeException "rows")
@@ -356,7 +370,7 @@ module Matrix =
         if cols < 0 then
             raise (System.ArgumentOutOfRangeException "cols")
 
-        let data = Array.zeroCreate<float> (rows * cols)
+        let data = Array.zeroCreate<float> (Kernels.elementCount "Matrix.init" rows cols)
 
         for j in 0 .. cols - 1 do
             for i in 0 .. rows - 1 do
@@ -370,7 +384,8 @@ module Matrix =
 
     /// A matrix whose columns are `columns`, in order — one copy into contiguous column-major storage.
     /// No column is a `0` by `0` matrix; columns of unequal length are refused as a shape mismatch
-    /// naming the first column's shape and the first that differs.
+    /// naming the first column's shape and the first that differs. Raises `ArgumentOutOfRangeException`
+    /// when the columns hold more elements than one array does (Phase 780), as `init` does.
     let ofColumns (columns: Vector<float> list) : Result<Matrix, LinAlgError> =
         match columns with
         | [] -> Ok(Matrix(0, 0, Vector.empty))
@@ -388,7 +403,9 @@ module Matrix =
                 )
             | None ->
                 let cols = List.length columns
-                let data = Array.zeroCreate<float> (rows * cols)
+
+                let data =
+                    Array.zeroCreate<float> (Kernels.elementCount "Matrix.ofColumns" rows cols)
 
                 columns
                 |> List.iteri (fun j c ->

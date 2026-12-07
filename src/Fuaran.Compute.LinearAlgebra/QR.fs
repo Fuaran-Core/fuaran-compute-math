@@ -38,7 +38,8 @@ module QR =
     /// otherwise `v = a[k.., k]` with `v₀ ← a[k,k] + σα` (`σ = −1` when `a[k,k] < 0`, else `1`),
     /// `a[k,k] ← −σα`, the rest of column `k` `+0.0`, and for each later column `j` (ascending)
     /// `f = (2 · (v · a[k.., j])) / (v · v)` and `a[i,j] ← a[i,j] − f · v_i`, `i` ascending — every dot
-    /// a left-to-right fold from `+0.0`. Then every row of `R` with a negative diagonal entry is
+    /// a left-to-right fold from `+0.0`; where `v · v` is not a normal float, `v` is first divided by
+    /// `max |a[k.., k]|`, with `v₀ = a[k,k] / m + σα / m` (Phase 780). Then every row of `R` with a negative diagonal entry is
     /// negated, so the diagonal is non-negative as the streaming kernel's is (D49 item 8).
     let private factor (pivot: bool) (a: Matrix) : Result<UpperTriangular * int[], LinAlgError> =
         let n, p = a.Rows, a.Cols
@@ -96,7 +97,28 @@ module QR =
                         v[i] <- w[k * n + k + i]
 
                     v[0] <- x0 + sa
-                    let vtv = Kernels.dot v 0 v 0 len
+                    let plain = Kernels.dot v 0 v 0 len
+
+                    // Phase 780: where `v · v` overflows, or falls below the least normal float (the
+                    // two make `f` an `∞ / ∞` or a `0 / 0`), `v` is rebuilt divided by `m = max |a[k.., k]|`
+                    // and `v · v` formed again. The reflection is the same for any multiple of `v`, and
+                    // every `v · v` in the normal range takes the plain path, so its bits do not move.
+                    let vtv =
+                        if plain >= 2.2250738585072014e-308 && plain <= System.Double.MaxValue then
+                            plain
+                        else
+                            let mutable m = 0.0
+
+                            for i in 0 .. len - 1 do
+                                if abs w[k * n + k + i] > m then
+                                    m <- abs w[k * n + k + i]
+
+                            for i in 0 .. len - 1 do
+                                v[i] <- w[k * n + k + i] / m
+
+                            v[0] <- x0 / m + sa / m
+                            Kernels.dot v 0 v 0 len
+
                     w[k * n + k] <- -sa
 
                     for i in k + 1 .. n - 1 do

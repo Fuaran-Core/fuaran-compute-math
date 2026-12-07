@@ -301,7 +301,23 @@ module LinearAlgebraVectors =
           case "householder-signs-normalised" "householder" [ "a", Mat(3, 2, [ -3.0; 4.0; 0.0; 1.0; -2.0; 2.0 ]) ]
           case "householder-wide" "householder" [ "a", Mat(1, 2, [ -2.0; 3.0 ]) ]
           case "pivoted-duplicate-column" "pivoted" [ "a", Mat(3, 3, [ 1.0; 0.0; 1.0; 2.0; 1.0; 0.0; 2.0; 1.0; 0.0 ]) ]
-          case "pivoted-largest-first" "pivoted" [ "a", Mat(2, 3, [ 1.0; 0.0; 0.0; 5.0; 3.0; 4.0 ]) ] ]
+          case "pivoted-largest-first" "pivoted" [ "a", Mat(2, 3, [ 1.0; 0.0; 0.0; 5.0; 3.0; 4.0 ]) ]
+          // Phase 780 — a Householder `v · v` that overflows or leaves the normal range is formed from `v`
+          // divided by its column's largest entry. Before it, the near-overflow and the 1e-170 rows were
+          // refused `notFinite` and the 1e-160 dense row lost five digits to a subnormal `v · v`.
+          case
+              "householder-near-overflow"
+              "householder"
+              [ "a", Mat(3, 2, [ 1e160; 2e160; 3e160; 3e160; 4e160; 5e160 ]) ]
+          case
+              "householder-near-underflow"
+              "householder"
+              [ "a", Mat(3, 2, [ 1e-160; 2e-160; 3e-160; 3e-160; 4e-160; 5e-160 ]) ]
+          case "householder-identity-1e160" "householder" [ "a", Mat(2, 2, [ 1e160; 0.0; 0.0; 1e160 ]) ]
+          case "householder-identity-1e-160" "householder" [ "a", Mat(2, 2, [ 1e-160; 0.0; 0.0; 1e-160 ]) ]
+          case "householder-identity-1e-170" "householder" [ "a", Mat(2, 2, [ 1e-170; 0.0; 0.0; 1e-170 ]) ]
+          case "pivoted-near-overflow" "pivoted" [ "a", Mat(3, 2, [ 1e160; 2e160; 3e160; 3e160; 4e160; 5e160 ]) ]
+          case "pivoted-near-underflow" "pivoted" [ "a", Mat(3, 2, [ 1e-160; 2e-160; 3e-160; 3e-160; 4e-160; 5e-160 ]) ] ]
 
     /// One case's row, its answer computed by `expected` — shared with `RegressionVectors` (Phase 632).
     let internal caseCellOf (expected: Case -> CorpusCell) (c: Case) : CorpusCell =
@@ -328,7 +344,9 @@ module LinearAlgebraVectors =
         + "functions' vectors (Phase 593) are `elementary-laws.json`'s since Phase 630, which moved them with "
         + "`Fuaran.Compute.Elementary`, and the streaming kernel's (`qrAccumulator`, `leastSquares`, "
         + "`accumulatorWire`) are `regression-laws.json`'s since Phase 632, which moved them with "
-        + "`Fuaran.Compute.Regression`."
+        + "`Fuaran.Compute.Regression`. Phase 780 adds the batch factorizations near overflow and near "
+        + "underflow: where `v · v` is not a normal float, `v` is first divided by the largest magnitude in "
+        + "its column, and every other step is unchanged."
 
     /// The family's document as the one corpus writer renders it.
     let render () : string =

@@ -313,3 +313,122 @@ let tests =
                       Directory.Delete(scratch, true)
                   with _ ->
                       () ]
+
+// ---------------------------------------------------------------------------
+// Phase 780 — a shape whose element count wraps an int is refused before any
+// allocation, and the Householder step forms `v · v` from a scaled vector when
+// the plain one leaves the normal range.
+// ---------------------------------------------------------------------------
+
+/// Runs `f` and answers the exact type of what it raised, or `None` when it returned.
+let private raised (f: unit -> 'T) : Type option =
+    try
+        f () |> ignore
+        None
+    with e ->
+        Some(e.GetType())
+
+let private zeros (n: int) : Vector<float> =
+    Vector.adopt (Array.zeroCreate<float> n)
+
+[<Tests>]
+let phase780 =
+    testList
+        "LinearAlgebra.Phase780"
+        [ testCase "Matrix.init refuses a shape whose element count wraps, before calling f"
+          <| fun () ->
+              let mutable called = 0
+
+              Expect.equal
+                  (raised (fun () ->
+                      Matrix.init 65536 65537 (fun _ _ ->
+                          called <- called + 1
+                          0.0)))
+                  (Some typeof<ArgumentOutOfRangeException>)
+                  "65536 x 65537 wraps to 65536 elements"
+
+              Expect.equal called 0 "f is never called"
+
+              Expect.equal
+                  (raised (fun () -> Matrix.init 46341 46341 (fun _ _ -> 0.0)))
+                  (Some typeof<ArgumentOutOfRangeException>)
+                  "46341 x 46341 wraps negative"
+
+              Expect.equal (Matrix.init 0 Int32.MaxValue (fun _ _ -> 1.0)).Cols Int32.MaxValue "no element is admitted"
+
+          testCase "Matrix.ofColumns refuses columns whose element count wraps"
+          <| fun () ->
+              let col = zeros 65536
+
+              Expect.equal
+                  (raised (fun () -> Matrix.ofColumns (List.replicate 65537 col)))
+                  (Some typeof<ArgumentOutOfRangeException>)
+                  "65537 columns of 65536"
+
+          testCase "Blas.gemm refuses a product whose element count wraps"
+          <| fun () ->
+              let a = Matrix.init 65536 1 (fun _ _ -> 1.0)
+              let b = Matrix.init 1 65537 (fun _ _ -> 1.0)
+
+              Expect.equal
+                  (raised (fun () -> Blas.gemm a b))
+                  (Some typeof<ArgumentOutOfRangeException>)
+                  "65536 x 1 times 1 x 65537"
+
+          testCase "Blas.gram refuses a Gram matrix whose element count wraps"
+          <| fun () ->
+              let a = Matrix.init 0 65536 (fun _ _ -> 1.0)
+
+              Expect.equal
+                  (raised (fun () -> Blas.gram a))
+                  (Some typeof<ArgumentOutOfRangeException>)
+                  "65536 x 65536 wraps to zero"
+
+          testCase "QR factors a matrix near overflow and near underflow"
+          <| fun () ->
+              // A = [1 3; 2 4; 3 5]: R = [sqrt 14, 26 / sqrt 14; 0, sqrt (12 / 7)], worked by hand.
+              let exact = [| sqrt 14.0; 0.0; 26.0 / sqrt 14.0; sqrt (12.0 / 7.0) |]
+
+              let within (s: float) (r: Matrix) =
+                  Array.iter2
+                      (fun (e: float) (x: float) ->
+                          // The unscaled matrix's own R sits within 1e-15 of `exact` relative to its norm.
+                          Expect.isLessThanOrEqual (abs (x / s - e)) 1e-14 (sprintf "R of %g * A is %g * R of A" s s))
+                      exact
+                      (Matrix.toColumnMajor r)
+
+              for s in [ 1.0; 1e160; 1e200; 1e-160; 1e-170; 1e-200 ] do
+                  let scaled = Matrix.init 3 2 (fun i j -> s * float (i + 2 * j + 1))
+
+                  match QR.householder scaled, QR.pivoted scaled with
+                  | Ok r, Ok p ->
+                      within s r.Matrix
+                      Expect.equal p.Rank 2 (sprintf "the rank at %g" s)
+                  | h, p -> failtestf "at %g: householder %A, pivoted %A" s h p
+
+              for s in [ 1e160; 1e-160; 1e-170; 1e-200 ] do
+                  let eye = Matrix.init 2 2 (fun i j -> if i = j then s else 0.0)
+
+                  match QR.householder eye with
+                  | Ok r -> Expect.equal (Matrix.toColumnMajor r.Matrix) [| s; 0.0; 0.0; s |] (sprintf "%g * I" s)
+                  | Error e -> failtestf "%g * I: %A" s e
+
+          testCase "QR keeps the in-range answer bit for bit on a power-of-two scale"
+          <| fun () ->
+              let a = Matrix.init 4 3 (fun i j -> float ((i * 7 + j * 3) % 5) - 1.5)
+
+              let bitsOf (m: Matrix) =
+                  QR.householder m
+                  |> Result.map (fun r -> Matrix.toColumnMajor r.Matrix |> Array.map BitConverter.DoubleToInt64Bits)
+
+              let r0 = bitsOf a
+              // 2^100 keeps every intermediate in range, so the scaled matrix's R is exact.
+              let p = List.fold (fun p _ -> p * 2.0) 1.0 [ 1..100 ]
+
+              let rp =
+                  bitsOf (Matrix.init 4 3 (fun i j -> p * a[i, j]))
+                  |> Result.map (
+                      Array.map (fun b -> BitConverter.DoubleToInt64Bits(BitConverter.Int64BitsToDouble b / p))
+                  )
+
+              Expect.equal rp r0 "R of 2^100 A is 2^100 R of A, bit for bit" ]

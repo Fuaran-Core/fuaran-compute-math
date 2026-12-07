@@ -97,7 +97,8 @@ module Blas =
 
     /// `A · B`: element `(i, j)` is the dot of row `i` of `A` with column `j` of `B` in `k` order from
     /// `+0.0` (D49 item 1). It is computed a column of `B` at a time through `gemv`'s column update,
-    /// which forms exactly those roundings in exactly that order. `cols A` must equal `rows B`.
+    /// which forms exactly those roundings in exactly that order. `cols A` must equal `rows B`. Raises
+    /// `ArgumentOutOfRangeException` when `rows A · cols B` is more elements than one array holds.
     let gemm (a: Matrix) (b: Matrix) : Result<Matrix, LinAlgError> =
         if a.Cols <> b.Rows then
             mismatch "Blas.gemm" a.Dims b.Dims
@@ -105,7 +106,7 @@ module Blas =
             let aa, ao = Kernels.lend a.Storage
             let ba, bo = Kernels.lend b.Storage
             let rows, inner, cols = a.Rows, a.Cols, b.Cols
-            let data = Array.zeroCreate<float> (rows * cols)
+            let data = Array.zeroCreate<float> (Kernels.elementCount "Blas.gemm" rows cols)
 
             for j in 0 .. cols - 1 do
                 let cj = Kernels.gemv aa ao rows inner ba (bo + j * inner)
@@ -116,11 +117,12 @@ module Blas =
     /// The Gram matrix `Aᵀ · A`: element `(i, j)` is the dot of columns `i` and `j` of `A`, rows
     /// ascending from `+0.0`, and the matrix is exactly symmetric (each pair is computed once). For
     /// diagnostics: a fit solves through a factorization of `A`, never through its Gram matrix, whose
-    /// condition number is the square of `A`'s.
+    /// condition number is the square of `A`'s. Raises `ArgumentOutOfRangeException` when `cols A²` is
+    /// more elements than one array holds.
     let gram (a: Matrix) : Matrix =
         let aa, ao = Kernels.lend a.Storage
         let rows, cols = a.Rows, a.Cols
-        let data = Array.zeroCreate<float> (cols * cols)
+        let data = Array.zeroCreate<float> (Kernels.elementCount "Blas.gram" cols cols)
 
         for j in 0 .. cols - 1 do
             for i in 0..j do
