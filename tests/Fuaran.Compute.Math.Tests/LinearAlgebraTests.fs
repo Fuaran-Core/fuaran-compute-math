@@ -384,6 +384,16 @@ let phase780 =
                   (Some typeof<ArgumentOutOfRangeException>)
                   "65536 x 65536 wraps to zero"
 
+          testCase "the gemm law's reference refuses a product whose element count wraps"
+          <| fun () ->
+              let a = Matrix.init 65536 0 (fun _ _ -> 1.0)
+              let b = Matrix.init 0 65536 (fun _ _ -> 1.0)
+
+              Expect.equal
+                  (raised (fun () -> LinearAlgebraLaws.gemmReference a b))
+                  (Some typeof<ArgumentOutOfRangeException>)
+                  "65536 x 0 times 0 x 65536 wraps to zero"
+
           testCase "QR factors a matrix near overflow and near underflow"
           <| fun () ->
               // A = [1 3; 2 4; 3 5]: R = [sqrt 14, 26 / sqrt 14; 0, sqrt (12 / 7)], worked by hand.

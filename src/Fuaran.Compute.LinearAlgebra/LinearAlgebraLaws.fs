@@ -137,15 +137,18 @@ module LinearAlgebraLaws =
         check (sameBits native portable) (fun () ->
             sprintf "the native column update differs from the portable one at %dx%d" rows cols)
 
+    /// `gemm`'s reference: the k-order dot of each row of `a` with each column of `b`, column-major. Its
+    /// element count is guarded as the kernel's is (Phase 780), so a wrapping shape raises, never shrinks.
+    let internal gemmReference (a: Matrix) (b: Matrix) : float[] =
+        Array.init (Kernels.elementCount "LinearAlgebraLaws.gemmReference" a.Rows b.Cols) (fun k ->
+            let i, j = k % a.Rows, k / a.Rows
+            Blas.dot (row a i) (Matrix.column j b) |> ok)
+
     let private gemmIsDots (d: Draw) =
         let a = matrix d (d.Int 0 6) (d.Int 0 6)
         let b = matrix d a.Cols (d.Int 0 6)
         let c = Blas.gemm a b |> ok
-
-        let reference =
-            Array.init (a.Rows * b.Cols) (fun k ->
-                let i, j = k % a.Rows, k / a.Rows
-                Blas.dot (row a i) (Matrix.column j b) |> ok)
+        let reference = gemmReference a b
 
         let byColumn =
             Array.concat [ for j in 0 .. b.Cols - 1 -> Blas.gemv a (Matrix.column j b) |> ok |> vecBits ]
