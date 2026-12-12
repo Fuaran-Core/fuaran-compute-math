@@ -52,6 +52,7 @@
     <Compile Include="DecimalVectorLaw.fs" />
     <Compile Include="DecimalVectorTests.fs" />
     <Compile Include="DateCompareTests.fs" />
+    <Compile Include="TimestampCompareTests.fs" />
     <Compile Include="DecimalStrandTests.fs" />
     <!-- Phase 281: the registered pipeline query. -->
     <Compile Include="PipelineQueryTests.fs" />
