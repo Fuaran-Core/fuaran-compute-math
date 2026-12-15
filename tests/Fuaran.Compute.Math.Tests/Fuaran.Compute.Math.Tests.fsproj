@@ -173,6 +173,7 @@
          (Proofs.Coverage, Phase 432). After PackageRosterTests.fs, whose roster the package clause
          reads. -->
     <Compile Include="ProofCoverageTests.fs" />
+    <Compile Include="GateReadsCensusTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
