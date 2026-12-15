@@ -197,6 +197,12 @@ module LawVectorExport =
         // aggregate's own.
         elif shape.StartsWith "weighted-" then
             Some "AggError"
+        // Phase 895 (D895.1): a 64-bit integer's overflow is the overflow, never a wrap; beside a float,
+        // in a division and under a transcendental function it is the type error naming the cast.
+        elif shape.StartsWith "int64-" && shape.EndsWith "-overflow-refused" then
+            Some "OverflowError"
+        elif shape.StartsWith "int64-" && shape.EndsWith "-refused" then
+            Some "TypeError"
         else
             None
 
@@ -212,6 +218,7 @@ module LawVectorExport =
         || shape.StartsWith "kmeans-"
         || shape.StartsWith "bootstrap-"
         || shape.StartsWith "weighted-"
+        || shape.StartsWith "int64-"
 
     /// The class a named family's refused shape carries, checked against what the reference answered:
     /// a refused shape the reference answers otherwise, or an answered one it refuses, is a broken

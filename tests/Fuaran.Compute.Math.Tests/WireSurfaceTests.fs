@@ -312,6 +312,7 @@ let private admittedSample (pq: PipelineQuery) : PipelineQuery option =
         | DecimalType -> Decimal "1.5"
         | DateType -> Date "1970-01-01"
         | TimestampType _ -> Timestamp "1970-01-01T00:00:01Z"
+        | Int64Type -> Int64 1L
 
     let canonical (c: Cell) : Cell =
         match c with
