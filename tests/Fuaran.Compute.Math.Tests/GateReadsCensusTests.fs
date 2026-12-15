@@ -80,6 +80,7 @@ let private implied =
     [ "src/**"
       "tests/**"
       "proofs/**"
+      "tools/**"
       ".config/**"
       "benchmarks/Fuaran.Core.Compute.Benchmarks/**"
       solutionName
