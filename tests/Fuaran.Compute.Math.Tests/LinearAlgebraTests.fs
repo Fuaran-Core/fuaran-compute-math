@@ -287,7 +287,8 @@ let tests =
                         ElementaryVectors.fileName
                         RegressionVectors.fileName
                         SolversVectors.fileName
-                        DistributionsVectors.fileName ] do
+                        DistributionsVectors.fileName
+                        ProbabilityVectors.fileName ] do
                       let first = Array.findIndex (fun l -> l = "BEGIN " + fileName) lines
                       let last = Array.findIndex (fun l -> l = "END " + fileName) lines
                       // The document ends in a newline and `printfn` adds one more: drop that one.

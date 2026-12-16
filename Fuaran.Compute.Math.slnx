@@ -5,6 +5,7 @@
     <Project Path="src/Fuaran.Compute.Distributions/Fuaran.Compute.Distributions.fsproj" />
     <Project Path="src/Fuaran.Compute.LinearAlgebra/Fuaran.Compute.LinearAlgebra.fsproj" />
     <Project Path="src/Fuaran.Compute.Regression/Fuaran.Compute.Regression.fsproj" />
+    <Project Path="src/Fuaran.Compute.Probability/Fuaran.Compute.Probability.fsproj" />
     <Project Path="src/Fuaran.Compute.Describe/Fuaran.Compute.Describe.fsproj" />
   </Folder>
   <Folder Name="/tests/">

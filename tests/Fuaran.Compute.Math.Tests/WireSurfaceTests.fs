@@ -148,7 +148,10 @@ let internal notWire: (string * string) list =
       "solvers over a caller's functions; a stopping rule and an answer are values of one process, no type it publishes travels on a wire, and its law vectors are pinned by their own emission test (`--emit-laws`)"
       // Phase 618: distribution functions over floats; nothing it publishes is encoded.
       "Fuaran.Compute.Distributions",
-      "scalar functions of floats; no type it publishes travels on a wire, and its law vectors are pinned by their own emission test (`--emit-laws`)" ]
+      "scalar functions of floats; no type it publishes travels on a wire, and its law vectors are pinned by their own emission test (`--emit-laws`)"
+      // compute#2: Markov chains as values of one process; nothing it publishes is encoded.
+      "Fuaran.Compute.Probability",
+      "a chain is an opaque value of one process, built from the host's table or counts; no type it publishes travels on a wire, and its law vectors are pinned by their own emission test (`--emit-laws`)" ]
 
 // ---- the baseline ---------------------------------------------------------
 

@@ -1,0 +1,100 @@
+# Fuaran.Compute.Probability — public contract surface (Phase 183).
+# GENERATED from the built assembly's IL metadata. Do not hand-edit: regenerate with
+#   CORE_APPROVE_API=1 dotnet run --project tests/Fuaran.Compute.Math.Tests
+# and stage the baselines you meant to move BY NAME — the switch rewrites them all.
+# One ordinal-sorted line per externally-visible type, member, record field and union case.
+# See STABILITY.md "Public-surface baselines" for what each move class means.
+ctor Fuaran.Compute.Probability.Absorption..ctor(Microsoft.FSharp.Collections.FSharpList`1<System.String>, Microsoft.FSharp.Collections.FSharpList`1<System.String>, Fuaran.Compute.LinearAlgebra.Matrix, Fuaran.Compute.LinearAlgebra.Matrix, Microsoft.FSharp.Collections.FSharpList`1<System.Double>)
+ctor Fuaran.Compute.Probability.Move..ctor(System.String, System.String, System.Double)
+ctor Fuaran.Compute.Probability.Tally..ctor(System.String, System.String, System.Int32)
+field Fuaran.Compute.Probability.ChainError+Tags.DuplicateMove : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.DuplicateState : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.InvalidStart : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.MultipleClosedClasses : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.NegativeCount : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.NegativePeriods : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.NegativeProbability : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.NegativeStream : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.NoAbsorbingState : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.NoMovesOut : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.NoStates : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.NotFinite : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.RowSum : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.StartLength : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.StartSum : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.UnknownState : System.Int32 (literal)
+field Fuaran.Compute.Probability.ChainError+Tags.Unreachable : System.Int32 (literal)
+field Fuaran.Compute.Probability.ProbabilityOperations+Exactness+Tags.HostRounded : System.Int32 (literal)
+field Fuaran.Compute.Probability.ProbabilityOperations+Exactness+Tags.Pinned : System.Int32 (literal)
+method Fuaran.Compute.Probability.ChainModule.absorption(Fuaran.Compute.Probability.Chain) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Probability.Absorption, Fuaran.Compute.Probability.ChainError>
+method Fuaran.Compute.Probability.ChainModule.closedClasses(Fuaran.Compute.Probability.Chain) : Microsoft.FSharp.Collections.FSharpList`1<Microsoft.FSharp.Collections.FSharpList`1<System.String>>
+method Fuaran.Compute.Probability.ChainModule.distributionAfter(Fuaran.Compute.Probability.Chain, Microsoft.FSharp.Collections.FSharpList`1<System.Double>, System.Int32) : Microsoft.FSharp.Core.FSharpResult`2<Microsoft.FSharp.Collections.FSharpList`1<System.Double>, Fuaran.Compute.Probability.ChainError>
+method Fuaran.Compute.Probability.ChainModule.estimate(Microsoft.FSharp.Collections.FSharpList`1<System.String>, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Probability.Tally>) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Probability.Chain, Fuaran.Compute.Probability.ChainError>
+method Fuaran.Compute.Probability.ChainModule.matrix(Fuaran.Compute.Probability.Chain) : Fuaran.Compute.LinearAlgebra.Matrix
+method Fuaran.Compute.Probability.ChainModule.moves(Fuaran.Compute.Probability.Chain) : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Probability.Move>
+method Fuaran.Compute.Probability.ChainModule.ofMoves(Microsoft.FSharp.Collections.FSharpList`1<System.String>, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Probability.Move>) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Probability.Chain, Fuaran.Compute.Probability.ChainError>
+method Fuaran.Compute.Probability.ChainModule.passageTimes(Fuaran.Compute.Probability.Chain, System.String) : Microsoft.FSharp.Core.FSharpResult`2<Microsoft.FSharp.Collections.FSharpList`1<System.Double>, Fuaran.Compute.Probability.ChainError>
+method Fuaran.Compute.Probability.ChainModule.simulate(Fuaran.Compute.Probability.Chain, System.String, System.Int32, System.Int64, System.Int32) : Microsoft.FSharp.Core.FSharpResult`2<Microsoft.FSharp.Collections.FSharpList`1<System.String>, Fuaran.Compute.Probability.ChainError>
+method Fuaran.Compute.Probability.ChainModule.states(Fuaran.Compute.Probability.Chain) : Microsoft.FSharp.Collections.FSharpList`1<System.String>
+method Fuaran.Compute.Probability.ChainModule.stationary(Fuaran.Compute.Probability.Chain) : Microsoft.FSharp.Core.FSharpResult`2<Microsoft.FSharp.Collections.FSharpList`1<System.Double>, Fuaran.Compute.Probability.ChainError>
+method Fuaran.Compute.Probability.ProbabilityLaws.balanceBound(System.Int32) : System.Double
+method Fuaran.Compute.Probability.ProbabilityLaws.laws(System.Int32, System.Int32) : Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Microsoft.FSharp.Core.FSharpResult`2<Microsoft.FSharp.Core.Unit, System.String>>>
+method Fuaran.Compute.Probability.ProbabilityOperations.exactnessOf(System.String) : Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.Probability.ProbabilityOperations+Exactness>
+property Fuaran.Compute.Probability.ProbabilityLaws.monteCarloSeeds : Microsoft.FSharp.Collections.FSharpList`1<System.Int64> { get }
+property Fuaran.Compute.Probability.ProbabilityOperations.exactness : Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Fuaran.Compute.Probability.ProbabilityOperations+Exactness>> { get }
+record-field Fuaran.Compute.Probability.Absorption.Absorbing #1 : Microsoft.FSharp.Collections.FSharpList`1<System.String>
+record-field Fuaran.Compute.Probability.Absorption.ExpectedSteps #4 : Microsoft.FSharp.Collections.FSharpList`1<System.Double>
+record-field Fuaran.Compute.Probability.Absorption.ExpectedVisits #2 : Fuaran.Compute.LinearAlgebra.Matrix
+record-field Fuaran.Compute.Probability.Absorption.Probabilities #3 : Fuaran.Compute.LinearAlgebra.Matrix
+record-field Fuaran.Compute.Probability.Absorption.Transient #0 : Microsoft.FSharp.Collections.FSharpList`1<System.String>
+record-field Fuaran.Compute.Probability.Move.From #0 : System.String
+record-field Fuaran.Compute.Probability.Move.Probability #2 : System.Double
+record-field Fuaran.Compute.Probability.Move.To #1 : System.String
+record-field Fuaran.Compute.Probability.Tally.Count #2 : System.Int32
+record-field Fuaran.Compute.Probability.Tally.From #0 : System.String
+record-field Fuaran.Compute.Probability.Tally.To #1 : System.String
+type Fuaran.Compute.Probability.Absorption (record)
+type Fuaran.Compute.Probability.Chain (type)
+type Fuaran.Compute.Probability.ChainError (union)
+type Fuaran.Compute.Probability.ChainError+DuplicateMove (type)
+type Fuaran.Compute.Probability.ChainError+DuplicateState (type)
+type Fuaran.Compute.Probability.ChainError+InvalidStart (type)
+type Fuaran.Compute.Probability.ChainError+MultipleClosedClasses (type)
+type Fuaran.Compute.Probability.ChainError+NegativeCount (type)
+type Fuaran.Compute.Probability.ChainError+NegativePeriods (type)
+type Fuaran.Compute.Probability.ChainError+NegativeProbability (type)
+type Fuaran.Compute.Probability.ChainError+NegativeStream (type)
+type Fuaran.Compute.Probability.ChainError+NoMovesOut (type)
+type Fuaran.Compute.Probability.ChainError+NotFinite (type)
+type Fuaran.Compute.Probability.ChainError+RowSum (type)
+type Fuaran.Compute.Probability.ChainError+StartLength (type)
+type Fuaran.Compute.Probability.ChainError+StartSum (type)
+type Fuaran.Compute.Probability.ChainError+Tags (type)
+type Fuaran.Compute.Probability.ChainError+UnknownState (type)
+type Fuaran.Compute.Probability.ChainError+Unreachable (type)
+type Fuaran.Compute.Probability.ChainModule (module)
+type Fuaran.Compute.Probability.Move (record)
+type Fuaran.Compute.Probability.ProbabilityLaws (module)
+type Fuaran.Compute.Probability.ProbabilityOperations (module)
+type Fuaran.Compute.Probability.ProbabilityOperations+Exactness (union)
+type Fuaran.Compute.Probability.ProbabilityOperations+Exactness+Tags (type)
+type Fuaran.Compute.Probability.Tally (record)
+union-case Fuaran.Compute.Probability.ChainError.NewDuplicateMove #3(source: System.String, target: System.String)
+union-case Fuaran.Compute.Probability.ChainError.NewDuplicateState #1(state: System.String)
+union-case Fuaran.Compute.Probability.ChainError.NewInvalidStart #10(state: System.String, share: System.Double)
+union-case Fuaran.Compute.Probability.ChainError.NewMultipleClosedClasses #14(classes: Microsoft.FSharp.Collections.FSharpList`1<Microsoft.FSharp.Collections.FSharpList`1<System.String>>)
+union-case Fuaran.Compute.Probability.ChainError.NewNegativeCount #4(source: System.String, target: System.String, count: System.Int32)
+union-case Fuaran.Compute.Probability.ChainError.NewNegativePeriods #12(periods: System.Int32)
+union-case Fuaran.Compute.Probability.ChainError.NewNegativeProbability #7(source: System.String, target: System.String, probability: System.Double)
+union-case Fuaran.Compute.Probability.ChainError.NewNegativeStream #13(stream: System.Int32)
+union-case Fuaran.Compute.Probability.ChainError.NewNoMovesOut #5(state: System.String)
+union-case Fuaran.Compute.Probability.ChainError.NewNotFinite #6(source: System.String, target: System.String)
+union-case Fuaran.Compute.Probability.ChainError.NewRowSum #8(state: System.String, sum: System.Double)
+union-case Fuaran.Compute.Probability.ChainError.NewStartLength #9(states: System.Int32, entries: System.Int32)
+union-case Fuaran.Compute.Probability.ChainError.NewStartSum #11(sum: System.Double)
+union-case Fuaran.Compute.Probability.ChainError.NewUnknownState #2(state: System.String)
+union-case Fuaran.Compute.Probability.ChainError.NewUnreachable #16(state: System.String)
+union-case Fuaran.Compute.Probability.ChainError.NoAbsorbingState #15()
+union-case Fuaran.Compute.Probability.ChainError.NoStates #0()
+union-case Fuaran.Compute.Probability.ProbabilityOperations+Exactness.HostRounded #1()
+union-case Fuaran.Compute.Probability.ProbabilityOperations+Exactness.Pinned #0()

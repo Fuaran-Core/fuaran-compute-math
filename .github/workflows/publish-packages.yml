@@ -1,8 +1,8 @@
 name: publish-packages
 
-# Released distribution channel for this repository's six packages (Fuaran.Compute.Solvers,
+# Released distribution channel for this repository's seven packages (Fuaran.Compute.Solvers,
 # Fuaran.Compute.Elementary, Fuaran.Compute.Distributions, Fuaran.Compute.LinearAlgebra,
-# Fuaran.Compute.Regression, Fuaran.Compute.Describe):
+# Fuaran.Compute.Regression, Fuaran.Compute.Probability, Fuaran.Compute.Describe):
 # nuget.org — the public, no-auth-restore channel. Set <Version> in Directory.Build.props, commit,
 # then tag vX.Y.Z and push the tag to trigger this workflow. A branch push reaches no job here.
 # Re-runs of the same tag are idempotent (--skip-duplicate).
@@ -13,7 +13,7 @@ name: publish-packages
 # problem and is the missing registration. These five ids were published from the
 # Fuaran-Core/fuaran-core-compute repository through 0.53.0 (D804.1); a policy names a repository,
 # so that repository's policy does not cover a push from this one. Fuaran.Compute.Describe
-# (compute#1) is published from this repository first.
+# (compute#1) and Fuaran.Compute.Probability (compute#2) are published from this repository first.
 #
 # A publish is the repository's own gate in Release, and the pack is `--no-build` over THAT output:
 # `verify.ps1 -Configuration Release` builds and runs the whole suite, the node leg included, and the
@@ -82,9 +82,9 @@ jobs:
           --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
           --skip-duplicate
       # A push nuget.org accepted is not yet a package a consumer can restore: ask the registry's
-      # package-content index for every one of the six ids at the version just pushed, and fail the
+      # package-content index for every one of the seven ids at the version just pushed, and fail the
       # run when one is still absent after indexing has had its time.
-      - name: Probe nuget.org for all six ids
+      - name: Probe nuget.org for all seven ids
         shell: pwsh
         run: |
           $version = ([xml](Get-Content -Raw Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
@@ -94,6 +94,7 @@ jobs:
             'Fuaran.Compute.Distributions'
             'Fuaran.Compute.LinearAlgebra'
             'Fuaran.Compute.Regression'
+            'Fuaran.Compute.Probability'
             'Fuaran.Compute.Describe'
           )
           $missing = @($ids)
@@ -118,4 +119,4 @@ jobs:
             Write-Host "nuget.org does not serve these ids at ${version}: $($missing -join ', ')"
             exit 1
           }
-          Write-Host "nuget.org serves all six ids at $version"
+          Write-Host "nuget.org serves all seven ids at $version"

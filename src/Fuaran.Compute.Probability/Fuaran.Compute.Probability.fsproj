@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Fuaran.Compute.Probability</PackageId>
+    <Description>Fuaran.Compute.Probability — pinned stochastic processes, starting with discrete-time Markov chains. A chain is data: a table of moves between named states with their probabilities, in an order of states the caller states, checked on the way in and refused by name when a row does not sum to one, an entry is negative or not finite, or a state has no observed move out. From it: the transition probabilities estimated from counted moves, the distribution after a number of periods by repeated products, the closed classes, the long-run share in each state, and for an absorbing chain the expected visits, the absorption probabilities and the expected steps, with the expected time to reach any state; every one of those by eliminating one state at a time with additions, multiplications and divisions of non-negative numbers and no subtraction (Grassmann, Taksar and Heyman), so a chain whose probabilities span many orders of magnitude keeps the accuracy of its small entries. Seeded simulation draws one uniform of the pinned generator a period, so a seed and a stream replay a path on every host. Each answer is byte-identical on .NET, under Fable and in every host that transcribes it; no fused multiply-add and no host mathematics call. FSharp.Core, Fuaran.Compute.Elementary and Fuaran.Compute.LinearAlgebra only; Fable-clean.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The chain: its data, its refusals, the state elimination and every operation over it (compute#2,
+         docs/decisions/D1000002.1.md). -->
+    <Compile Include="Chain.fs" />
+    <!-- Every public operation's exactness class, as data. -->
+    <Compile Include="ProbabilityOperations.fs" />
+    <!-- The law family over the operations above. LAST: it reads all of them. -->
+    <Compile Include="ProbabilityLaws.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The pinned generator a simulation draws from, and the matrix a chain's transition probabilities and
+         an absorbing chain's answers are read as. Nothing else of Compute, nothing of the substrate. -->
+    <ProjectReference Include="..\Fuaran.Compute.Elementary\Fuaran.Compute.Elementary.fsproj" />
+    <ProjectReference Include="..\Fuaran.Compute.LinearAlgebra\Fuaran.Compute.LinearAlgebra.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+  </ItemGroup>
+</Project>

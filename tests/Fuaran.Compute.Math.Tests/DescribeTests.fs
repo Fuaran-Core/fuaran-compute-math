@@ -655,7 +655,7 @@ module DescribeTests =
 
                   Expect.isEmpty failures "every card is a well-formed method-card/v1 card"
                   // Not vacuous: the validator reads every card.
-                  Expect.equal MathCards.cards.Length 159 "one card per published operation of the five packages"
+                  Expect.equal MathCards.cards.Length 170 "one card per published operation of the six packages"
 
               testCase "the specimen reaches every member and validates"
               <| fun _ ->
@@ -783,7 +783,7 @@ module DescribeTests =
               <| fun _ ->
                   Expect.isEmpty
                       (Roster.findings MathAuthored.sets |> List.map Roster.describe)
-                      "the roster law holds over the five packages"
+                      "the roster law holds over the six packages"
 
                   let published =
                       MathKernels.all

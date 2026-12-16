@@ -2,7 +2,7 @@ namespace Fuaran.Compute.Describe
 
 open Fuaran.Compute
 
-/// The registries of the five packages this repository publishes: each package's exactness table, read as
+/// The registries of the six packages this repository publishes: each package's exactness table, read as
 /// data. A sixth package joins by one entry here and one card file (README, "Describe").
 [<RequireQualifiedAccess>]
 module MathKernels =
@@ -74,6 +74,18 @@ module MathKernels =
                  | Regression.RegressionOperations.Exactness.Pinned -> Exactness.Pinned
                  | Regression.RegressionOperations.Exactness.HostRounded -> Exactness.HostRounded))
 
-    /// The five, in the order of the package graph.
+    /// `Fuaran.Compute.Probability`, from `ProbabilityOperations.exactness` (compute#2).
+    let probability: Kernel =
+        kernel
+            "Fuaran.Compute.Probability"
+            typeof<Probability.Chain>
+            (Probability.ProbabilityOperations.exactness
+             |> List.map (fun (op, e) ->
+                 op,
+                 match e with
+                 | Probability.ProbabilityOperations.Exactness.Pinned -> Exactness.Pinned
+                 | Probability.ProbabilityOperations.Exactness.HostRounded -> Exactness.HostRounded))
+
+    /// The six, in the order of the package graph.
     let all: Kernel list =
-        [ solvers; elementary; distributions; linearAlgebra; regression ]
+        [ solvers; elementary; distributions; linearAlgebra; regression; probability ]

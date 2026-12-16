@@ -40,7 +40,10 @@ let compute: Set<string> =
           // Phase 632: regression modelling, above LinearAlgebra, Elementary and the solvers; it takes
           // Column and (its accumulator codec) Wire.
           "Fuaran.Compute.Regression"
-          // compute#1: the method cards, above all five; it takes Wire (the canonical writer a card is
+          // compute#2: the Markov chains, above Elementary (the generator a path draws from) and
+          // LinearAlgebra (the matrix a chain is read as); they take FSharp.Core and those two alone.
+          "Fuaran.Compute.Probability"
+          // compute#1: the method cards, above all the others; it takes Wire (the canonical writer a card is
           // written through) and meets the card format as data, never by reference (D1000001.1).
           "Fuaran.Compute.Describe" ]
 
@@ -53,11 +56,13 @@ let bottom: Set<string> = set [ "Fuaran.Compute.Solvers" ]
 /// substrate. Elementary takes the solvers alone (its special functions' series stop on a
 /// `StoppingRule`, and its inverse incomplete beta is `Root.bracketedNewton`; DECISIONS.md D77, D78);
 /// the distributions take Elementary and the solvers (DECISIONS.md D79 item 1), so that regression and
-/// every consumer above can read a distribution without a cycle.
+/// every consumer above can read a distribution without a cycle; the Markov chains take Elementary and
+/// LinearAlgebra (compute#2, D1000002.1), and nothing of the substrate by package or by assembly.
 let below: Map<string, Set<string>> =
     Map.ofList
         [ "Fuaran.Compute.Elementary", set [ "Fuaran.Compute.Solvers" ]
-          "Fuaran.Compute.Distributions", set [ "Fuaran.Compute.Elementary"; "Fuaran.Compute.Solvers" ] ]
+          "Fuaran.Compute.Distributions", set [ "Fuaran.Compute.Elementary"; "Fuaran.Compute.Solvers" ]
+          "Fuaran.Compute.Probability", set [ "Fuaran.Compute.Elementary"; "Fuaran.Compute.LinearAlgebra" ] ]
 
 /// The substrate packages these packages stand on — and nothing above them. `Fuaran.Core.Unit` is
 /// BELOW them, not above: a schema field carries a unit of measure, so `Fuaran.Core.Column` stands on it
@@ -534,4 +539,13 @@ let tests =
               Expect.equal
                   (snd projects["Fuaran.Compute.Elementary"])
                   [ "Fuaran.Compute.Solvers" ]
-                  "Elementary's project references the solvers alone" ]
+                  "Elementary's project references the solvers alone"
+
+              // compute#2: the Markov chains reference Elementary and LinearAlgebra, by project and by assembly.
+              Expect.equal
+                  (snd projects["Fuaran.Compute.Probability"] |> Set.ofList)
+                  (set [ "Fuaran.Compute.Elementary"; "Fuaran.Compute.LinearAlgebra" ])
+                  "the chains' project references are Elementary and LinearAlgebra"
+
+              for r in [ "Fuaran.Compute.Elementary"; "Fuaran.Compute.LinearAlgebra" ] do
+                  Expect.contains refs["Fuaran.Compute.Probability"] r (sprintf "the chains' assembly references %s" r) ]

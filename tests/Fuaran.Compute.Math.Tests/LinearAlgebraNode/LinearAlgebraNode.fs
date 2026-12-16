@@ -3,8 +3,9 @@
 /// Phase 630 it runs the elementary package's leg too: `ElementaryLaws.laws` at the same seed and
 /// count, and `elementary-laws.json` rendered beside the linear-algebra document; and since Phase 632
 /// the regression package's: `RegressionLaws.laws` and `regression-laws.json`; and since Phase 633 the
-/// solvers package's: `SolversLaws.laws` and `solvers-laws.json`; and since Phase 618 the
-/// distributions package's: `DistributionsLaws.laws` and `distributions-laws.json`.
+/// solvers package's: `SolversLaws.laws` and `solvers-laws.json`; since Phase 618 the
+/// distributions package's: `DistributionsLaws.laws` and `distributions-laws.json`; and since compute#2 the
+/// probability package's: `ProbabilityLaws.laws` and `probability-laws.json`.
 ///
 ///   dotnet fable LinearAlgebraNode.fsproj -o <out>; node <out>/LinearAlgebraNode.js
 ///
@@ -24,6 +25,7 @@ open Fuaran.Compute.LinearAlgebra
 open Fuaran.Compute.Regression
 open Fuaran.Compute.Solvers
 open Fuaran.Compute.Distributions
+open Fuaran.Compute.Probability
 open Fuaran.Compute.Tests
 
 /// Sets the exit code and lets node exit once stdout drains. `process.exit` would end the process at once,
@@ -56,6 +58,7 @@ let private failures =
         @ RegressionLaws.laws 590 200
         @ SolversLaws.laws 590 200
         @ DistributionsLaws.laws 590 200
+        @ ProbabilityLaws.laws 590 200
         |> List.choose (fun (name, verdict) ->
             match verdict with
             | Ok() -> None
@@ -84,6 +87,10 @@ if not costOnly then
     printfn "BEGIN %s" DistributionsVectors.fileName
     printfn "%s" (DistributionsVectors.render ())
     printfn "END %s" DistributionsVectors.fileName
+
+    printfn "BEGIN %s" ProbabilityVectors.fileName
+    printfn "%s" (ProbabilityVectors.render ())
+    printfn "END %s" ProbabilityVectors.fileName
 
     printfn "linear algebra laws under node: %s" (if List.isEmpty failures then "held" else "FAILED")
     exit (if List.isEmpty failures then 0 else 1)

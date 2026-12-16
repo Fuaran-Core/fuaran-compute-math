@@ -21,18 +21,20 @@ module LawVectorExport =
     /// Every law set this repository emits, and its method cards, as (path under `corpusDir`, rendered
     /// bytes) — the one
     /// list `write` walks, so a family added here cannot be rendered and then forgotten by the
-    /// writer. Five sets: the linear-algebra package's answers over its authored hard inputs
+    /// writer. Six sets: the linear-algebra package's answers over its authored hard inputs
     /// (Phase 590), the elementary package's over its own (Phase 593; their own file since Phase 630,
     /// with the special functions' vectors since Phase 631), the regression package's (Phase 591; their
-    /// own file since Phase 632), the solvers package's over its authored functions (Phase 633), and the
-    /// distributions package's over its authored hard inputs (Phase 618).
+    /// own file since Phase 632), the solvers package's over its authored functions (Phase 633), the
+    /// distributions package's over its authored hard inputs (Phase 618), and the probability package's
+    /// over its authored chains (compute#2).
     let emitted (corpusDir: string) : (string * string) list =
         [ Path.Combine(familyDir corpusDir, LinearAlgebraVectors.fileName), LinearAlgebraVectors.render ()
           Path.Combine(familyDir corpusDir, ElementaryVectors.fileName), SpecialVectors.render ()
           Path.Combine(familyDir corpusDir, RegressionVectors.fileName), RegressionVectors.render ()
           Path.Combine(familyDir corpusDir, SolversVectors.fileName), SolversVectors.render ()
           Path.Combine(familyDir corpusDir, DistributionsVectors.fileName), DistributionsVectors.render ()
-          // compute#1: the method cards of the five packages, one canonical file (D1000001.1).
+          Path.Combine(familyDir corpusDir, ProbabilityVectors.fileName), ProbabilityVectors.render ()
+          // compute#1: the method cards of the packages, one canonical file (D1000001.1).
           Path.Combine(corpusDir, DescribeTests.cardsDirName, DescribeTests.cardsFileName),
           Fuaran.Compute.Describe.MathCards.document ]
 
