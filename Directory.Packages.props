@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <!-- ONE property for every Fuaran.Core package this repository pins: they are produced by one
+         repository at one version, so one number is the only honest way to name them. Raise it in
+         one edit, and only to a version the public registry serves. -->
+    <FuaranCoreVersion>0.48.0</FuaranCoreVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="FSharp.Core" Version="10.1.300" />
+    <!-- The substrate, by package. Fuaran.Compute.LinearAlgebra and Fuaran.Compute.Regression stand on
+         Column and Wire, and nothing in src/ stands on anything else of it (the boundary test in tests/
+         holds that). -->
+    <PackageVersion Include="Fuaran.Core.Column" Version="$(FuaranCoreVersion)" />
+    <PackageVersion Include="Fuaran.Core.Wire" Version="$(FuaranCoreVersion)" />
+    <!-- TEST-ONLY: the corpus writer the law vectors are rendered through (CorpusFile). -->
+    <PackageVersion Include="Fuaran.Core.Conformance" Version="$(FuaranCoreVersion)" />
+    <PackageVersion Include="Expecto" Version="9.0.4" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,10 @@
+bin/
+obj/
+*.user
+.vs/
+.idea/
+artifacts/
+fable_modules/
+.fable/
+# Python's bytecode cache, left by importing a reference script (tests/**/*Reference/, fixtures/glm-reference/).
+__pycache__/
