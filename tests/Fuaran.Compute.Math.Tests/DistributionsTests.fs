@@ -52,15 +52,18 @@ let private sourceName (t: Type) : string =
     else
         n
 
-/// The public functions of the four families, spelled `<Module>.<function>` — the census
-/// `DistributionsOperations.exactness` is held to.
+/// The modules of the distributions as values (Phase 629): the constructors and the operations.
+let private valueModules = [ "Continuous"; "Discrete" ]
+
+/// The public functions of the four families and of the two value modules, spelled
+/// `<Module>.<function>` — the census `DistributionsOperations.exactness` is held to.
 let private publishedOperations () : Set<string> =
     distributionsAssembly.GetExportedTypes()
     |> Array.filter (fun t -> t.IsAbstract && t.IsSealed && not t.IsNested)
     |> Array.collect (fun t ->
         let name = sourceName t
 
-        if List.contains name families then
+        if List.contains name (families @ valueModules) then
             t.GetMethods(BindingFlags.Public ||| BindingFlags.Static)
             |> Array.filter (fun m -> not m.IsSpecialName)
             |> Array.map (fun m -> name + "." + m.Name)
@@ -413,7 +416,7 @@ let tests =
         [ testCase "distributionsLaws hold on .NET"
           <| fun () ->
               let laws = DistributionsLaws.laws 590 200
-              Expect.equal laws.Length 5 "the family is the five laws"
+              Expect.equal laws.Length 15 "the family is the fifteen laws: five of Phase 618, ten of Phase 629"
 
               for name, verdict in laws do
                   match verdict with
@@ -438,17 +441,30 @@ let tests =
           <| fun () ->
               let referenced = DistributionsVectors.references |> List.map fst
 
+              // The lines the reference script reads are these vectors' and then the family vectors'
+              // (Phase 629), whose own references DistributionsFamilyTests holds.
               let computed =
                   DistributionsVectors.referenceCases ()
                   |> List.map (fun line -> line.Substring(0, line.IndexOf ' '))
 
-              Expect.equal referenced computed "the references are the computed vectors, in file order"
+              Expect.equal
+                  (DistributionsVectors.allReferences |> List.map fst)
+                  computed
+                  "the references are the computed vectors, in file order"
+
+              Expect.equal
+                  (computed |> List.take referenced.Length)
+                  referenced
+                  "the four families' references come first"
+
               Expect.isTrue (referenced.Length > 120) "the family is not empty"
 
               let ids = DistributionsVectors.cases |> List.map (fun c -> c.Id)
               Expect.equal (List.distinct ids) ids "no vector id is used twice"
 
-              for op, _ in DistributionsOperations.exactness do
+              for op in
+                  publishedOperations ()
+                  |> Set.filter (fun op -> List.contains (op.Split('.').[0]) families) do
                   Expect.isTrue
                       (DistributionsVectors.cases |> List.exists (fun c -> c.Op = op))
                       (sprintf "%s has vectors" op)
@@ -698,7 +714,7 @@ let tests =
               let declared = DistributionsOperations.exactness |> List.map fst
               Expect.equal (List.distinct declared) declared "no operation is classified twice"
               let published = publishedOperations ()
-              Expect.equal published.Count 8 "the census found the eight functions"
+              Expect.equal published.Count 50 "the census found the eight functions and the forty-two of Phase 629"
               Expect.equal (Set.ofList declared) published "the table is the published operation set"
 
               Expect.isTrue
@@ -768,7 +784,11 @@ let tests =
 
               Expect.equal
                   mine
-                  (set (families @ [ "DistributionsOperations"; "DistributionsLaws" ]))
+                  (set (
+                      families
+                      @ valueModules
+                      @ [ "ParameterError"; "DistributionsOperations"; "DistributionsLaws" ]
+                  ))
                   "the package's top-level names"
 
               let others =

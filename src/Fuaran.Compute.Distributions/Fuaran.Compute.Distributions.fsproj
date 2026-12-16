@@ -4,12 +4,17 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <PackageId>Fuaran.Compute.Distributions</PackageId>
-    <Description>Fuaran.Compute.Distributions — pinned probability distributions: the cumulative distribution function and the quantile of the standard normal, Student's t, the chi-square and Fisher's F distributions, each written with + − × ÷, the correctly rounded square root and the pinned special functions of Fuaran.Compute.Elementary alone, in one order, so their answers are byte-identical on .NET, under Fable and in every host that transcribes them. The one iteration, the chi-square quantile, is the pinned bracketed Newton of Fuaran.Compute.Solvers under a stated stopping rule. No fused multiply-add and no host mathematics call on any host. FSharp.Core, Fuaran.Compute.Solvers and Fuaran.Compute.Elementary only; Fable-clean.</Description>
+    <Description>Fuaran.Compute.Distributions — pinned probability distributions. A distribution is a value: a closed union of the continuous families (normal, log-normal, gamma with the exponential and Erlang, beta, Weibull, Student's t, chi-square, Fisher's F, uniform) and one of the discrete (Bernoulli, binomial, Poisson, negative binomial, geometric, hypergeometric), built by constructors that refuse an invalid parameter by name, with the density or mass and its logarithm, the distribution function, the survival function from the complementary kernel, the quantile, four moments and seeded draws over every case. Each is written with + − × ÷, the correctly rounded square root and the pinned special functions of Fuaran.Compute.Elementary alone, in one order, so its answers are byte-identical on .NET, under Fable and in every host that transcribes them; every iteration is a solver of Fuaran.Compute.Solvers under a stated stopping rule, and a draw is the quantile at one uniform of the pinned generator. No fused multiply-add and no host mathematics call on any host. FSharp.Core, Fuaran.Compute.Solvers and Fuaran.Compute.Elementary only; Fable-clean.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <!-- The four families, one module each: Normal, StudentT, ChiSquare, FisherF (Phase 618,
-         DECISIONS.md D79). -->
+    <!-- The functions of the four families Phase 618 cut, one module each: Normal, StudentT, ChiSquare,
+         FisherF (DECISIONS.md D79), and the kernel every family shares. -->
     <Compile Include="Distributions.fs" />
+    <!-- A distribution as a value (Phase 629, docs/decisions/D0629.1.md): the closed union of the
+         continuous families and the one of the discrete, each with its checked constructors and its
+         operations. They read the four modules above. -->
+    <Compile Include="Continuous.fs" />
+    <Compile Include="Discrete.fs" />
     <!-- Every public operation's exactness class, as data. -->
     <Compile Include="DistributionsOperations.fs" />
     <!-- The law family over the operations above. LAST: it reads all of them. -->

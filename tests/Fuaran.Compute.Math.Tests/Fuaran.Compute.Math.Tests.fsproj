@@ -36,6 +36,12 @@
     <!-- Phase 618: the distribution vectors (Fable-clean; the same node leg compiles them). After
          ElementaryVectors.fs, whose float cell they render through; before LinearAlgebraTests.fs, whose
          node leg compares their document. -->
+    <!-- Phase 629: the references (written by a command), the family vectors and the drawn sample of the
+         distributions as values. The family vectors are the second part of the distributions document, so
+         they compile before DistributionsVectors.fs renders it. -->
+    <Compile Include="DistributionsFamilyReferences.fs" />
+    <Compile Include="DistributionsFamilyVectors.fs" />
+    <Compile Include="DistributionsSample.fs" />
     <Compile Include="DistributionsVectors.fs" />
     <Compile Include="LinearAlgebraTests.fs" />
     <Compile Include="RegressionTests.fs" />
@@ -45,6 +51,8 @@
     <Compile Include="GlmSolversTests.fs" />
     <!-- Phase 618: the suite over Fuaran.Compute.Distributions. -->
     <Compile Include="DistributionsTests.fs" />
+    <!-- Phase 629: the distributions as values: the family vectors' bounds, the hard inputs, the source rules. -->
+    <Compile Include="DistributionsFamilyTests.fs" />
     <!-- compute#1: the method cards of the five packages, met as data (D1000001.1). -->
     <Compile Include="DescribeTests.fs" />
     <Compile Include="LawVectorExport.fs" />

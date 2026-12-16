@@ -4,10 +4,73 @@
 # and stage the baselines you meant to move BY NAME — the switch rewrites them all.
 # One ordinal-sorted line per externally-visible type, member, record field and union case.
 # See STABILITY.md "Public-surface baselines" for what each move class means.
+field Fuaran.Compute.Distributions.Continuous+Tags.Beta : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Continuous+Tags.ChiSquare : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Continuous+Tags.FisherF : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Continuous+Tags.Gamma : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Continuous+Tags.LogNormal : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Continuous+Tags.Normal : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Continuous+Tags.StudentT : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Continuous+Tags.Uniform : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Continuous+Tags.Weibull : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Discrete+Tags.Bernoulli : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Discrete+Tags.Binomial : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Discrete+Tags.Geometric : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Discrete+Tags.Hypergeometric : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Discrete+Tags.NegativeBinomial : System.Int32 (literal)
+field Fuaran.Compute.Distributions.Discrete+Tags.Poisson : System.Int32 (literal)
 field Fuaran.Compute.Distributions.DistributionsOperations+Exactness+Tags.HostRounded : System.Int32 (literal)
 field Fuaran.Compute.Distributions.DistributionsOperations+Exactness+Tags.Pinned : System.Int32 (literal)
+field Fuaran.Compute.Distributions.ParameterError+Tags.ExceedsPopulation : System.Int32 (literal)
+field Fuaran.Compute.Distributions.ParameterError+Tags.Negative : System.Int32 (literal)
+field Fuaran.Compute.Distributions.ParameterError+Tags.NotFinite : System.Int32 (literal)
+field Fuaran.Compute.Distributions.ParameterError+Tags.NotOrdered : System.Int32 (literal)
+field Fuaran.Compute.Distributions.ParameterError+Tags.NotPositive : System.Int32 (literal)
+field Fuaran.Compute.Distributions.ParameterError+Tags.NotProbability : System.Int32 (literal)
 method Fuaran.Compute.Distributions.ChiSquare.cdf(System.Double, System.Double) : System.Double
 method Fuaran.Compute.Distributions.ChiSquare.quantile(System.Double, System.Double) : System.Double
+method Fuaran.Compute.Distributions.ContinuousModule.beta(System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.ContinuousModule.cdf(Fuaran.Compute.Distributions.Continuous, System.Double) : System.Double
+method Fuaran.Compute.Distributions.ContinuousModule.chiSquare(System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.ContinuousModule.erlang(System.Int32, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.ContinuousModule.excessKurtosis(Fuaran.Compute.Distributions.Continuous) : System.Double
+method Fuaran.Compute.Distributions.ContinuousModule.exponential(System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.ContinuousModule.fisherF(System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.ContinuousModule.gamma(System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.ContinuousModule.logNormal(System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.ContinuousModule.logPdf(Fuaran.Compute.Distributions.Continuous, System.Double) : System.Double
+method Fuaran.Compute.Distributions.ContinuousModule.mean(Fuaran.Compute.Distributions.Continuous) : System.Double
+method Fuaran.Compute.Distributions.ContinuousModule.normal(System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.ContinuousModule.pdf(Fuaran.Compute.Distributions.Continuous, System.Double) : System.Double
+method Fuaran.Compute.Distributions.ContinuousModule.quantile(Fuaran.Compute.Distributions.Continuous, System.Double) : System.Double
+method Fuaran.Compute.Distributions.ContinuousModule.sample(Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Elementary.Rng+Stream) : System.Double
+method Fuaran.Compute.Distributions.ContinuousModule.sampleN(Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Elementary.Rng+Stream, System.Int32) : System.Double[]
+method Fuaran.Compute.Distributions.ContinuousModule.sf(Fuaran.Compute.Distributions.Continuous, System.Double) : System.Double
+method Fuaran.Compute.Distributions.ContinuousModule.skewness(Fuaran.Compute.Distributions.Continuous) : System.Double
+method Fuaran.Compute.Distributions.ContinuousModule.studentT(System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.ContinuousModule.uniform(System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.ContinuousModule.validate(Fuaran.Compute.Distributions.Continuous) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.ContinuousModule.variance(Fuaran.Compute.Distributions.Continuous) : System.Double
+method Fuaran.Compute.Distributions.ContinuousModule.weibull(System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Continuous, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.DiscreteModule.bernoulli(System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Discrete, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.DiscreteModule.binomial(System.Int32, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Discrete, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.DiscreteModule.cdf(Fuaran.Compute.Distributions.Discrete, System.Int32) : System.Double
+method Fuaran.Compute.Distributions.DiscreteModule.excessKurtosis(Fuaran.Compute.Distributions.Discrete) : System.Double
+method Fuaran.Compute.Distributions.DiscreteModule.geometric(System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Discrete, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.DiscreteModule.hypergeometric(System.Int32, System.Int32, System.Int32) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Discrete, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.DiscreteModule.logPmf(Fuaran.Compute.Distributions.Discrete, System.Int32) : System.Double
+method Fuaran.Compute.Distributions.DiscreteModule.mean(Fuaran.Compute.Distributions.Discrete) : System.Double
+method Fuaran.Compute.Distributions.DiscreteModule.negativeBinomial(System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Discrete, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.DiscreteModule.negativeBinomialOfMean(System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Discrete, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.DiscreteModule.pmf(Fuaran.Compute.Distributions.Discrete, System.Int32) : System.Double
+method Fuaran.Compute.Distributions.DiscreteModule.poisson(System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Discrete, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.DiscreteModule.quantile(Fuaran.Compute.Distributions.Discrete, System.Double) : System.Double
+method Fuaran.Compute.Distributions.DiscreteModule.sample(Fuaran.Compute.Distributions.Discrete, Fuaran.Compute.Elementary.Rng+Stream) : System.Int32
+method Fuaran.Compute.Distributions.DiscreteModule.sampleN(Fuaran.Compute.Distributions.Discrete, Fuaran.Compute.Elementary.Rng+Stream, System.Int32) : System.Int32[]
+method Fuaran.Compute.Distributions.DiscreteModule.sf(Fuaran.Compute.Distributions.Discrete, System.Int32) : System.Double
+method Fuaran.Compute.Distributions.DiscreteModule.skewness(Fuaran.Compute.Distributions.Discrete) : System.Double
+method Fuaran.Compute.Distributions.DiscreteModule.validate(Fuaran.Compute.Distributions.Discrete) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Discrete, Fuaran.Compute.Distributions.ParameterError>
+method Fuaran.Compute.Distributions.DiscreteModule.variance(Fuaran.Compute.Distributions.Discrete) : System.Double
 method Fuaran.Compute.Distributions.DistributionsLaws.laws(System.Int32, System.Int32) : Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Microsoft.FSharp.Core.FSharpResult`2<Microsoft.FSharp.Core.Unit, System.String>>>
 method Fuaran.Compute.Distributions.DistributionsOperations.exactnessOf(System.String) : Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.Distributions.DistributionsOperations+Exactness>
 method Fuaran.Compute.Distributions.FisherF.cdf(System.Double, System.Double, System.Double) : System.Double
@@ -18,12 +81,62 @@ method Fuaran.Compute.Distributions.StudentT.cdf(System.Double, System.Double) :
 method Fuaran.Compute.Distributions.StudentT.quantile(System.Double, System.Double) : System.Double
 property Fuaran.Compute.Distributions.DistributionsOperations.exactness : Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Fuaran.Compute.Distributions.DistributionsOperations+Exactness>> { get }
 type Fuaran.Compute.Distributions.ChiSquare (module)
+type Fuaran.Compute.Distributions.Continuous (union)
+type Fuaran.Compute.Distributions.Continuous+Beta (type)
+type Fuaran.Compute.Distributions.Continuous+ChiSquare (type)
+type Fuaran.Compute.Distributions.Continuous+FisherF (type)
+type Fuaran.Compute.Distributions.Continuous+Gamma (type)
+type Fuaran.Compute.Distributions.Continuous+LogNormal (type)
+type Fuaran.Compute.Distributions.Continuous+Normal (type)
+type Fuaran.Compute.Distributions.Continuous+StudentT (type)
+type Fuaran.Compute.Distributions.Continuous+Tags (type)
+type Fuaran.Compute.Distributions.Continuous+Uniform (type)
+type Fuaran.Compute.Distributions.Continuous+Weibull (type)
+type Fuaran.Compute.Distributions.ContinuousModule (module)
+type Fuaran.Compute.Distributions.Discrete (union)
+type Fuaran.Compute.Distributions.Discrete+Bernoulli (type)
+type Fuaran.Compute.Distributions.Discrete+Binomial (type)
+type Fuaran.Compute.Distributions.Discrete+Geometric (type)
+type Fuaran.Compute.Distributions.Discrete+Hypergeometric (type)
+type Fuaran.Compute.Distributions.Discrete+NegativeBinomial (type)
+type Fuaran.Compute.Distributions.Discrete+Poisson (type)
+type Fuaran.Compute.Distributions.Discrete+Tags (type)
+type Fuaran.Compute.Distributions.DiscreteModule (module)
 type Fuaran.Compute.Distributions.DistributionsLaws (module)
 type Fuaran.Compute.Distributions.DistributionsOperations (module)
 type Fuaran.Compute.Distributions.DistributionsOperations+Exactness (union)
 type Fuaran.Compute.Distributions.DistributionsOperations+Exactness+Tags (type)
 type Fuaran.Compute.Distributions.FisherF (module)
 type Fuaran.Compute.Distributions.Normal (module)
+type Fuaran.Compute.Distributions.ParameterError (union)
+type Fuaran.Compute.Distributions.ParameterError+ExceedsPopulation (type)
+type Fuaran.Compute.Distributions.ParameterError+Negative (type)
+type Fuaran.Compute.Distributions.ParameterError+NotFinite (type)
+type Fuaran.Compute.Distributions.ParameterError+NotOrdered (type)
+type Fuaran.Compute.Distributions.ParameterError+NotPositive (type)
+type Fuaran.Compute.Distributions.ParameterError+NotProbability (type)
+type Fuaran.Compute.Distributions.ParameterError+Tags (type)
 type Fuaran.Compute.Distributions.StudentT (module)
+union-case Fuaran.Compute.Distributions.Continuous.NewBeta #3(a: System.Double, b: System.Double)
+union-case Fuaran.Compute.Distributions.Continuous.NewChiSquare #6(k: System.Double)
+union-case Fuaran.Compute.Distributions.Continuous.NewFisherF #7(d1: System.Double, d2: System.Double)
+union-case Fuaran.Compute.Distributions.Continuous.NewGamma #2(shape: System.Double, scale: System.Double)
+union-case Fuaran.Compute.Distributions.Continuous.NewLogNormal #1(mu: System.Double, sigma: System.Double)
+union-case Fuaran.Compute.Distributions.Continuous.NewNormal #0(mean: System.Double, sd: System.Double)
+union-case Fuaran.Compute.Distributions.Continuous.NewStudentT #5(nu: System.Double)
+union-case Fuaran.Compute.Distributions.Continuous.NewUniform #8(lower: System.Double, upper: System.Double)
+union-case Fuaran.Compute.Distributions.Continuous.NewWeibull #4(shape: System.Double, scale: System.Double)
+union-case Fuaran.Compute.Distributions.Discrete.NewBernoulli #0(p: System.Double)
+union-case Fuaran.Compute.Distributions.Discrete.NewBinomial #1(n: System.Int32, p: System.Double)
+union-case Fuaran.Compute.Distributions.Discrete.NewGeometric #4(p: System.Double)
+union-case Fuaran.Compute.Distributions.Discrete.NewHypergeometric #5(population: System.Int32, successes: System.Int32, draws: System.Int32)
+union-case Fuaran.Compute.Distributions.Discrete.NewNegativeBinomial #3(r: System.Double, p: System.Double)
+union-case Fuaran.Compute.Distributions.Discrete.NewPoisson #2(rate: System.Double)
 union-case Fuaran.Compute.Distributions.DistributionsOperations+Exactness.HostRounded #1()
 union-case Fuaran.Compute.Distributions.DistributionsOperations+Exactness.Pinned #0()
+union-case Fuaran.Compute.Distributions.ParameterError.NewExceedsPopulation #5(parameter: System.String, value: System.Int32, population: System.Int32)
+union-case Fuaran.Compute.Distributions.ParameterError.NewNegative #2(parameter: System.String, value: System.Double)
+union-case Fuaran.Compute.Distributions.ParameterError.NewNotFinite #0(parameter: System.String)
+union-case Fuaran.Compute.Distributions.ParameterError.NewNotOrdered #4(lower: System.Double, upper: System.Double)
+union-case Fuaran.Compute.Distributions.ParameterError.NewNotPositive #1(parameter: System.String, value: System.Double)
+union-case Fuaran.Compute.Distributions.ParameterError.NewNotProbability #3(parameter: System.String, value: System.Double)

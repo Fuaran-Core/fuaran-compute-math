@@ -11,6 +11,10 @@
 /// Prints each law's verdict, each document between `BEGIN` and `END` marker lines, and "linear
 /// algebra laws under node: held"; exits 0 when every law held, 1 otherwise. The suite compares the
 /// documents with the committed files, so the vectors are held on this host byte for byte.
+///
+/// Since Phase 629, `node <out>/LinearAlgebraNode.js --distributions-cost` prints instead the cost of
+/// the distributions' operations on this host, nanoseconds a value by operation and family over the
+/// drawn sample (`DistributionsSample.cost`, D629.1 item 9), and runs no law.
 module Fuaran.Compute.Tests.LinearAlgebraNode
 
 #if FABLE_COMPILER
@@ -28,40 +32,59 @@ open Fuaran.Compute.Tests
 [<Emit("process.exitCode = $0")>]
 let private exit (code: int) : unit = jsNative
 
+[<Emit("process.argv.includes($0)")>]
+let private argued (flag: string) : bool = jsNative
+
+[<Emit("performance.now()")>]
+let private now () : float = jsNative
+
+let private costOnly = argued "--distributions-cost"
+
+if costOnly then
+    // Once unmeasured, so the figures are of compiled code.
+    DistributionsSample.cost now 200 2 |> ignore
+
+    for name, nanoseconds in DistributionsSample.cost now 200 20 do
+        printfn "%s %.0f" name nanoseconds
+
 let private failures =
-    LinearAlgebraLaws.laws 590 200
-    @ ElementaryLaws.laws 590 200
-    @ RegressionLaws.laws 590 200
-    @ SolversLaws.laws 590 200
-    @ DistributionsLaws.laws 590 200
-    |> List.choose (fun (name, verdict) ->
-        match verdict with
-        | Ok() -> None
-        | Error why -> Some(name + ": " + why))
+    if costOnly then
+        []
+    else
+        LinearAlgebraLaws.laws 590 200
+        @ ElementaryLaws.laws 590 200
+        @ RegressionLaws.laws 590 200
+        @ SolversLaws.laws 590 200
+        @ DistributionsLaws.laws 590 200
+        |> List.choose (fun (name, verdict) ->
+            match verdict with
+            | Ok() -> None
+            | Error why -> Some(name + ": " + why))
 
-for f in failures do
-    printfn "FAILED %s" f
+if not costOnly then
+    for f in failures do
+        printfn "FAILED %s" f
 
-printfn "BEGIN %s" LinearAlgebraVectors.fileName
-printfn "%s" (LinearAlgebraVectors.render ())
-printfn "END %s" LinearAlgebraVectors.fileName
+    printfn "BEGIN %s" LinearAlgebraVectors.fileName
+    printfn "%s" (LinearAlgebraVectors.render ())
+    printfn "END %s" LinearAlgebraVectors.fileName
 
-printfn "BEGIN %s" ElementaryVectors.fileName
-printfn "%s" (SpecialVectors.render ())
-printfn "END %s" ElementaryVectors.fileName
+    printfn "BEGIN %s" ElementaryVectors.fileName
+    printfn "%s" (SpecialVectors.render ())
+    printfn "END %s" ElementaryVectors.fileName
 
-printfn "BEGIN %s" RegressionVectors.fileName
-printfn "%s" (RegressionVectors.render ())
-printfn "END %s" RegressionVectors.fileName
+    printfn "BEGIN %s" RegressionVectors.fileName
+    printfn "%s" (RegressionVectors.render ())
+    printfn "END %s" RegressionVectors.fileName
 
-printfn "BEGIN %s" SolversVectors.fileName
-printfn "%s" (SolversVectors.render ())
-printfn "END %s" SolversVectors.fileName
+    printfn "BEGIN %s" SolversVectors.fileName
+    printfn "%s" (SolversVectors.render ())
+    printfn "END %s" SolversVectors.fileName
 
-printfn "BEGIN %s" DistributionsVectors.fileName
-printfn "%s" (DistributionsVectors.render ())
-printfn "END %s" DistributionsVectors.fileName
+    printfn "BEGIN %s" DistributionsVectors.fileName
+    printfn "%s" (DistributionsVectors.render ())
+    printfn "END %s" DistributionsVectors.fileName
 
-printfn "linear algebra laws under node: %s" (if List.isEmpty failures then "held" else "FAILED")
-exit (if List.isEmpty failures then 0 else 1)
+    printfn "linear algebra laws under node: %s" (if List.isEmpty failures then "held" else "FAILED")
+    exit (if List.isEmpty failures then 0 else 1)
 #endif

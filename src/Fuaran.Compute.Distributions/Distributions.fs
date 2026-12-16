@@ -29,7 +29,9 @@ open Fuaran.Compute.Elementary
 //  FSharp.Core, the solvers and Elementary only; Fable-clean.
 // ============================================================================
 
-/// What the four families share: the float tests, and the odds at a root of the incomplete beta
+/// What the families share: the float tests, `ln (1 + x)` and `exp x − 1` held to their relative
+/// accuracy, the saddle-point forms of the Poisson and binomial masses every density at a large
+/// parameter is read from, the draw a sample reads, and the odds at a root of the incomplete beta
 /// function.
 module internal Kernel =
 
@@ -44,6 +46,192 @@ module internal Kernel =
 
     /// A probability a quantile refuses: a NaN, or outside `[0, 1]`.
     let notProbability (p: float) : bool = Double.IsNaN p || p < 0.0 || p > 1.0
+
+    /// `|x|`, by a comparison and a negation.
+    let magnitude (x: float) : float = if x < 0.0 then -x else x
+
+    /// `½ ln 2π`.
+    let halfLn2Pi = 0.9189385332046727
+
+    /// `ln 2`.
+    let ln2 = 0.6931471805599453
+
+    /// `2⁵³`: from here `1 + v` is `v` to the last place.
+    let twoTo53 = 9007199254740992.0
+
+    /// `ln (1 + x)` for `x ≥ −1`, by Goldberg's correction (What Every Computer Scientist Should Know
+    /// About Floating-Point Arithmetic, 1991, theorem 4): `ln w · x / (w − 1)` with `w = 1 + x`, and `x`
+    /// itself where `w` rounds to one, so an `x` far below one keeps its relative accuracy. It is two
+    /// operations over the pinned `ln`, in this order (Phase 629, D629.1 item 6). `−∞` at `−1`, `+∞` at
+    /// `+∞`, NaN below `−1`.
+    let ln1p (x: float) : float =
+        let w = 1.0 + x
+
+        if w = 1.0 then x
+        elif not (finite w) then Elementary.ln w
+        else Elementary.ln w * x / (w - 1.0)
+
+    /// `exp x − 1`, by the same correction read the other way (Kahan): `(u − 1) · x / ln u` with
+    /// `u = exp x`, `x` itself where `u` rounds to one, and `−1` where `u − 1` does. So an `x` near
+    /// zero keeps its relative accuracy. `+∞` at `+∞`.
+    let expm1 (x: float) : float =
+        let u = Elementary.exp x
+
+        if u = 1.0 then
+            x
+        else
+            let v = u - 1.0
+
+            if v = -1.0 then -1.0
+            elif not (finite u) then u
+            else v * x / Elementary.ln u
+
+    /// Stirling's error at `n = j / 2` for `j = 0 … 15`, the half-integers below eight: each the true
+    /// value rounded once to the nearest double (the table of Loader's paper, re-derived at sixty
+    /// digits; the entry at zero is never read).
+    let private stirlingHalves: float[] =
+        [| 0.0
+           0.15342640972002736
+           0.08106146679532726
+           0.05481412105191765
+           0.0413406959554093
+           0.03316287351993629
+           0.02767792568499834
+           0.023746163656297496
+           0.020790672103765093
+           0.018488450532673187
+           0.016644691189821193
+           0.015134973221917378
+           0.013876128823070748
+           0.012810465242920227
+           0.01189670994589177
+           0.011104559758206917 |]
+
+    /// Stirling's error `ln Γ(n + 1) − (n + ½) ln n + n − ½ ln 2π` for `n > 0`: what is left of
+    /// `ln n!` once Stirling's formula is taken away, the small term a mass or density at a large
+    /// parameter is made of (Loader, Fast and Accurate Computation of Binomial Probabilities, 2000).
+    ///
+    /// From `n = 8` it is the first eight terms of its asymptotic series in `1 / n`, the next term
+    /// below `1e-16` there. Below, a whole number or a half one reads `stirlingHalves`, so a count's
+    /// error is the true one to its last place; any other `n` is the definition read directly, whose
+    /// terms are no larger than eighteen, so the answer is within a few units of `1e-15`, in absolute
+    /// terms, of the true one.
+    let stirlingError (n: float) : float =
+        if n >= 8.0 then
+            let r = 1.0 / n
+            let w = r * r
+
+            r
+            * (1.0 / 12.0
+               - w
+                 * (1.0 / 360.0
+                    - w
+                      * (1.0 / 1260.0
+                         - w
+                           * (1.0 / 1680.0
+                              - w
+                                * (1.0 / 1188.0
+                                   - w * (691.0 / 360360.0 - w * (1.0 / 156.0 - w * (3617.0 / 122400.0))))))))
+        else
+            let twice = n + n
+            let index = int twice
+
+            if twice = float index then
+                stirlingHalves[index]
+            else
+                Special.gammaLn (n + 1.0) - (n + 0.5) * Elementary.ln n + n - halfLn2Pi
+
+    /// The deviance part `x ln (x / m) + m − x` for `x > 0` and `m > 0`: zero at `x = m` and positive
+    /// elsewhere (Loader's `bd0`).
+    ///
+    /// Where `x` and `m` are within a tenth of their sum it is the series in `v = (x − m) / (x + m)`,
+    /// `(x − m) v + 2 x v Σ v^(2j) / (2j + 1)` over `j = 1 … 10`, every term of one sign, so the
+    /// cancellation of the definition's three terms never happens; the terms left out are below
+    /// `1e-22` of the sum. Elsewhere the definition, whose answer is then at least a fiftieth of `x`.
+    /// The logarithm is of the quotient, and the difference of two logarithms where the quotient is
+    /// outside the normal doubles.
+    let deviance (x: float) (m: float) : float =
+        let d = x - m
+        let sum = x + m
+
+        if finite sum && magnitude d < 0.1 * sum then
+            let v = d / sum
+            let w = v * v
+
+            d * v
+            + 2.0
+              * x
+              * v
+              * w
+              * (1.0 / 3.0
+                 + w
+                   * (1.0 / 5.0
+                      + w
+                        * (1.0 / 7.0
+                           + w
+                             * (1.0 / 9.0
+                                + w
+                                  * (1.0 / 11.0
+                                     + w
+                                       * (1.0 / 13.0
+                                          + w * (1.0 / 15.0 + w * (1.0 / 17.0 + w * (1.0 / 19.0 + w * (1.0 / 21.0))))))))))
+        else
+            let r = x / m
+
+            let l =
+                if r >= minNormal && finite r then
+                    Elementary.ln r
+                else
+                    Elementary.ln x - Elementary.ln m
+
+            x * l + m - x
+
+    /// `ln (e^(−m) m^x / Γ(x + 1))` for `x ≥ 0` and a finite `m > 0`, the Poisson mass with `x` any
+    /// real: `−m` at `x = 0`, else `−stirlingError x − deviance x m − ½ ln (2π x)` (Loader's
+    /// saddle-point form). No term is large where the answer is not, so a mass near its mode at a mean
+    /// of a million is as accurate as one at a mean of ten.
+    let poissonLog (x: float) (m: float) : float =
+        if x = 0.0 then
+            -m
+        else
+            (0.0 - stirlingError x - deviance x m) - (halfLn2Pi + 0.5 * Elementary.ln x)
+
+    /// `ln (Γ(n + 1) / (Γ(x + 1) Γ(y + 1)) p^x q^y)` at `n = x + y`, for `x ≥ 0` and `y ≥ 0`, any
+    /// reals, and `p + q = 1`: the binomial mass at `x` successes and `y` failures. The caller gives
+    /// `y` and `q` themselves, each as accurately as it holds them, so neither is a rounded
+    /// difference here.
+    ///
+    /// `stirlingError n − stirlingError x − stirlingError y − deviance x (n p) − deviance y (n q)
+    /// − ½ ln (2π x y / n)` (Loader). With no successes it is `y ln q`, by `ln1p (−p)` below a `p` of
+    /// one tenth, and with no failures `x ln p` likewise. At `p = 0` the mass is all at `x = 0`, and
+    /// at `q = 0` all at `y = 0`.
+    let binomialLog (x: float) (y: float) (p: float) (q: float) : float =
+        if p = 0.0 then
+            if x = 0.0 then 0.0 else Double.NegativeInfinity
+        elif q = 0.0 then
+            if y = 0.0 then 0.0 else Double.NegativeInfinity
+        elif x = 0.0 then
+            if y = 0.0 then 0.0
+            elif p < 0.1 then y * ln1p -p
+            else y * Elementary.ln q
+        elif y = 0.0 then
+            if q < 0.1 then x * ln1p -q else x * Elementary.ln p
+        else
+            let n = x + y
+
+            (stirlingError n
+             - stirlingError x
+             - stirlingError y
+             - deviance x (n * p)
+             - deviance y (n * q))
+            - (halfLn2Pi + 0.5 * Elementary.ln (x * (y / n)))
+
+    /// The probability a sample reads its quantile at: the next draw of `Rng.uniform53`, a multiple of
+    /// `2⁻⁵³` in `[0, 1)`, with the one draw that is zero read as `2⁻⁵⁴`. So a sample is a quantile
+    /// strictly inside `(0, 1)` and is never a distribution's infinite end (D629.1 item 8).
+    let openUniform (stream: Rng.Stream) : float =
+        let u = Rng.uniform53 stream
+        if u = 0.0 then 5.551115123125783e-17 else u
 
     /// The odds `x / (1 − x)` at the root of `I_x(a, b) = p`, for a `p` in `(0, 1)` held exactly.
     ///
@@ -193,9 +381,6 @@ module ChiSquare =
     /// at one hundred iterations, where the function answers NaN.
     let private rule: StoppingRule =
         StoppingRule.create 100 (StoppingTest.RelativeChange(9.094947017729282e-13, minNormal))
-
-    /// `ln 2`.
-    let private ln2 = 0.6931471805599453
 
     /// `(f u, f′ u)` for the root of `P(a, u) = p`, with `q = 1 − p`: `P − p`, read as `q − Q` where
     /// `p > ½` so an upper tail keeps its precision, and the density `uᵃ⁻¹ e⁻ᵘ / Γ(a)`. At `u = 0` the

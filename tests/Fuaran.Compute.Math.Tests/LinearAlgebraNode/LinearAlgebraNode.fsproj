@@ -26,6 +26,11 @@
     <Compile Include="..\LinearAlgebraVectors.fs" Link="LinearAlgebraVectors.fs" />
     <Compile Include="..\RegressionVectors.fs" Link="RegressionVectors.fs" />
     <Compile Include="..\SolversVectors.fs" Link="SolversVectors.fs" />
+    <!-- Phase 629: the distributions as values, the second part of the distributions document, and the
+         drawn sample the node cost is measured over. -->
+    <Compile Include="..\DistributionsFamilyReferences.fs" Link="DistributionsFamilyReferences.fs" />
+    <Compile Include="..\DistributionsFamilyVectors.fs" Link="DistributionsFamilyVectors.fs" />
+    <Compile Include="..\DistributionsSample.fs" Link="DistributionsSample.fs" />
     <Compile Include="..\DistributionsVectors.fs" Link="DistributionsVectors.fs" />
     <Compile Include="LinearAlgebraNode.fs" />
   </ItemGroup>

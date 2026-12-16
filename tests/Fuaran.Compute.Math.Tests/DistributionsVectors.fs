@@ -513,8 +513,9 @@ module DistributionsVectors =
 
     /// The lines `distributions_reference.py references` reads, one per vector whose answer is finite,
     /// not zero and not exactly one: `<id> <op> <operand bits> …`, and for a quantile the package's own
-    /// answer last (its reference is the root nearest that answer).
-    let referenceCases () : string list =
+    /// answer last (its reference is the root nearest that answer). The four families' lines here; the
+    /// family vectors' follow them (`referenceCases`).
+    let private functionReferenceCases () : string list =
         cases
         |> List.choose (fun c ->
             let value = answer c
@@ -535,6 +536,41 @@ module DistributionsVectors =
                 Some(String.concat " " (c.Id :: c.Op :: operands))
             else
                 None)
+
+    /// Every line the reference script reads: the four families' functions, then the distributions as
+    /// values (Phase 629, `DistributionsFamilyVectors.referenceCases`).
+    let referenceCases () : string list =
+        functionReferenceCases () @ DistributionsFamilyVectors.referenceCases ()
+
+    /// Every reference, in file order: `references`, then the family vectors'.
+    let allReferences: (string * string) list =
+        references @ DistributionsFamilyVectors.references
+
+    /// Every family vector that carries a reference, with its `<op>/<family>` and its answer's
+    /// distance from the reference in units in the last place.
+    let familyDistances () : (string * string * int64) list =
+        DistributionsFamilyVectors.cases
+        |> List.choose (fun c ->
+            DistributionsFamilyVectors.references
+            |> List.tryFind (fun (id, _) -> id = c.Id)
+            |> Option.map (fun (_, h) ->
+                c.Id,
+                DistributionsFamilyVectors.key c,
+                ElementaryVectors.ulpsApart (DistributionsFamilyVectors.answer c) (ElementaryVectors.ofHex h)))
+
+    /// The lines of `DistributionsFamilyReferences.referenceUlps`: for each `<op>/<family>` with a
+    /// referenced vector, the least power of two at or above its worst vector's distance.
+    let familyBounds () : string list =
+        familyDistances ()
+        |> List.groupBy (fun (_, key, _) -> key)
+        |> List.map (fun (key, apart) ->
+            let worst = apart |> List.map (fun (_, _, distance) -> distance) |> List.max
+            let mutable bound = 1L
+
+            while bound < worst do
+                bound <- bound * 2L
+
+            sprintf "          \"%s\", %d" key bound)
 
     let private referenceCells (c: Case) (value: float) : (string * CorpusCell) list =
         match references |> List.tryFind (fun (id, _) -> id = c.Id) with
@@ -573,6 +609,7 @@ module DistributionsVectors =
         + "also carries `reference`, the true value rounded once to the nearest double (mpmath at fifty "
         + "digits; for a quantile, the root nearest the answer), and `ulps`, the package's distance from it "
         + "in units in the last place, which is itself part of the document a host must reproduce."
+        + DistributionsFamilyVectors.description
 
     /// The family's document, as the one corpus writer renders it.
     let render () : string =
@@ -581,4 +618,4 @@ module DistributionsVectors =
                 [ "family", CorpusFile.str "distributions"
                   "description", CorpusFile.str description ]
               Items = "vectors"
-              Rows = cases |> List.map caseCell }
+              Rows = (cases |> List.map caseCell) @ DistributionsFamilyVectors.rows () }
