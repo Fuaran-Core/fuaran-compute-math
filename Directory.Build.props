@@ -1,0 +1,65 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- FS0025 (incomplete pattern match) is an ERROR in every project here: a closed union that gains
+         a case on a substrate raise then names every arm that must move, rather than compiling a
+         case-blind arm that throws MatchFailureException on the first value of the new case. FS0049
+         (an uppercase pattern identifier that binds a variable, a silent catch-all) and FS0026 (a rule
+         that never matches) join it. The set is the one the Fuaran.Core.Compute repository these
+         packages were cut from holds (its Phase 795); docs/decisions/D0804.1.md records the cut. -->
+    <WarningsAsErrors>$(WarningsAsErrors);FS0025;FS0049;FS0026</WarningsAsErrors>
+    <WarnOn>3390;$(WarnOn)</WarnOn>
+    <!-- What each version changed, and the class it was cut as, is the release record:
+         docs/releases/<version>/, a file per change, indexed by docs/releases/README.md. -->
+    <Version>0.55.0</Version>
+    <Authors>Andrew J. Willshire</Authors>
+    <Company>Diametrical Ltd</Company>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <Copyright>Copyright 2026 Diametrical Ltd</Copyright>
+    <PackageProjectUrl>https://github.com/Fuaran-Core/fuaran-compute-math</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Fuaran-Core/fuaran-compute-math</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>fuaran;compute;pinned-math;linear-algebra;regression;statistics;fsharp;fable</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- How this repository restores the Fuaran.Core packages it pins: from the public registry,
+         exactly as an outside clone does. The local folder feed in nuget.config is the development
+         loop's shadow at the same version, never the only source of a pin. -->
+    <FuaranRestorePath>public</FuaranRestorePath>
+  </PropertyGroup>
+  <!-- A package that can be checked and traced (the Compute repository's Phase 795). `Deterministic` is the SDK default
+       and is stated so a later edit cannot lose it quietly; `ContinuousIntegrationBuild` (CI only, never
+       a local build, where it would hide real source paths from the debugger) normalises embedded source
+       paths. SourceLink ships with the SDK for a GitHub `RepositoryUrl`; the symbols travel as a snupkg.
+       The symbols group is unconditional because this file is read before a project body sets
+       `IsPackable`, and the symbols only matter at pack time, which a non-packable project never
+       reaches. -->
+  <PropertyGroup>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true' Or '$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <!-- Every package carries its XML documentation file, so a consumer restoring from the registry reads
+       the doc comments in the editor. Scoped by the project's FOLDER, `src/`, for the same reason as
+       above; `PackageRosterTests` refuses a packable project outside `src/`, so the two scopes are one
+       set, and `PackageDocsTests` refuses a package whose built assembly has no `.xml` beside it. -->
+  <PropertyGroup Condition="'$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName($(MSBuildProjectDirectory)))))' == 'src'">
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
+  <!-- Fable source distribution. Every packable F# project ships its source + .fsproj under
+       `fable/` in the package, so a Fable-compiled consumer compiles the package from source —
+       alongside the `lib/` DLL for .NET. The standard dual-pack convention (Feliz / Thoth). The
+       Fuaran.Core packages these depend on ship their own `fable/` source, so Fable resolves the
+       whole graph transitively. The paths are written with a forward slash, the separator a package
+       path takes on every OS. -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true' And '$(MSBuildProjectExtension)' == '.fsproj'">
+    <Content Include="$(MSBuildProjectFile)" PackagePath="fable/" />
+    <Content Include="*.fs" PackagePath="fable/" />
+  </ItemGroup>
+</Project>
