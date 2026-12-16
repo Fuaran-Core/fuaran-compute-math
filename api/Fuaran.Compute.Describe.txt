@@ -1,0 +1,287 @@
+# Fuaran.Compute.Describe — public contract surface (Phase 183).
+# GENERATED from the built assembly's IL metadata. Do not hand-edit: regenerate with
+#   CORE_APPROVE_API=1 dotnet run --project tests/Fuaran.Compute.Math.Tests
+# and stage the baselines you meant to move BY NAME — the switch rewrites them all.
+# One ordinal-sorted line per externally-visible type, member, record field and union case.
+# See STABILITY.md "Public-surface baselines" for what each move class means.
+ctor Fuaran.Compute.Describe.Alternative..ctor(System.String, System.String)
+ctor Fuaran.Compute.Describe.Applicability..ctor(Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Condition>, Microsoft.FSharp.Collections.FSharpList`1<System.String>, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Alternative>, Fuaran.Compute.Describe.Choice)
+ctor Fuaran.Compute.Describe.Argument..ctor(System.String, System.String, Fuaran.Compute.Describe.Supply)
+ctor Fuaran.Compute.Describe.Authored..ctor(System.String, System.String, Fuaran.Compute.Describe.Meaning, Fuaran.Compute.Describe.Applicability, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Argument>, Microsoft.FSharp.Core.FSharpOption`1<System.String>, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Condition>, Fuaran.Compute.Describe.Outputs, Fuaran.Compute.Describe.Interpretation, Fuaran.Compute.Describe.Presentation, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Worked>)
+ctor Fuaran.Compute.Describe.Band..ctor(System.Double, System.String, System.Boolean)
+ctor Fuaran.Compute.Describe.Condition..ctor(System.String, System.String, System.String, Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.Describe.Check>)
+ctor Fuaran.Compute.Describe.Diagnostic..ctor(System.String, System.String, System.String, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Band>)
+ctor Fuaran.Compute.Describe.Example..ctor(System.String, Fuaran.Core.JVal, System.String, System.String)
+ctor Fuaran.Compute.Describe.Identity..ctor(System.String, System.String, System.String, Fuaran.Compute.Describe.Binding, System.String, Fuaran.Compute.Describe.Determinism, Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.Describe.Exactness>)
+ctor Fuaran.Compute.Describe.Interpretation..ctor(Microsoft.FSharp.Collections.FSharpList`1<System.String>, Microsoft.FSharp.Collections.FSharpList`1<System.String>, Microsoft.FSharp.Collections.FSharpList`1<System.String>)
+ctor Fuaran.Compute.Describe.Kernel..ctor(System.String, System.String, System.Reflection.Assembly, Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Fuaran.Compute.Describe.Exactness>>)
+ctor Fuaran.Compute.Describe.Meaning..ctor(System.String, System.String, Microsoft.FSharp.Collections.FSharpList`1<System.String>)
+ctor Fuaran.Compute.Describe.MethodCard..ctor(Fuaran.Compute.Describe.Identity, Fuaran.Compute.Describe.Meaning, Fuaran.Compute.Describe.Applicability, Fuaran.Compute.Describe.Signature, Fuaran.Compute.Describe.Outputs, Fuaran.Compute.Describe.Interpretation, Fuaran.Compute.Describe.Presentation, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Example>)
+ctor Fuaran.Compute.Describe.OutputColumn..ctor(System.String, System.String)
+ctor Fuaran.Compute.Describe.Outputs..ctor(Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.ResultTable>, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Diagnostic>, Microsoft.FSharp.Collections.FSharpList`1<System.String>)
+ctor Fuaran.Compute.Describe.Parameter..ctor(System.String, System.String, Fuaran.Compute.Describe.ParameterType, System.Boolean, Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.Describe.DefaultValue>)
+ctor Fuaran.Compute.Describe.Presentation..ctor(Microsoft.FSharp.Collections.FSharpList`1<System.String>, Microsoft.FSharp.Core.FSharpOption`1<System.String>)
+ctor Fuaran.Compute.Describe.ResultTable..ctor(System.String, System.String, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.OutputColumn>)
+ctor Fuaran.Compute.Describe.RoleSpec..ctor(Fuaran.Compute.Describe.Role, System.String, System.Boolean, System.Boolean, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Level>)
+ctor Fuaran.Compute.Describe.Signature..ctor(System.String, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Parameter>, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.RoleSpec>, Microsoft.FSharp.Core.FSharpOption`1<System.String>, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Condition>)
+ctor Fuaran.Compute.Describe.Worked..ctor(System.String, Fuaran.Compute.Describe.Example)
+field Fuaran.Compute.Describe.Binding+Tags.Kernel : System.Int32 (literal)
+field Fuaran.Compute.Describe.Binding+Tags.Routine : System.Int32 (literal)
+field Fuaran.Compute.Describe.Check+Tags.MaxMissingPercent : System.Int32 (literal)
+field Fuaran.Compute.Describe.Check+Tags.MinColumns : System.Int32 (literal)
+field Fuaran.Compute.Describe.Check+Tags.MinRows : System.Int32 (literal)
+field Fuaran.Compute.Describe.Check+Tags.MinRowsPer : System.Int32 (literal)
+field Fuaran.Compute.Describe.Choice+Tags.Judgement : System.Int32 (literal)
+field Fuaran.Compute.Describe.Choice+Tags.Mechanical : System.Int32 (literal)
+field Fuaran.Compute.Describe.DefaultValue+Tags.Boolean : System.Int32 (literal)
+field Fuaran.Compute.Describe.DefaultValue+Tags.Integer : System.Int32 (literal)
+field Fuaran.Compute.Describe.DefaultValue+Tags.Number : System.Int32 (literal)
+field Fuaran.Compute.Describe.DefaultValue+Tags.String : System.Int32 (literal)
+field Fuaran.Compute.Describe.Determinism+Tags.HostRounded : System.Int32 (literal)
+field Fuaran.Compute.Describe.Determinism+Tags.Pinned : System.Int32 (literal)
+field Fuaran.Compute.Describe.Determinism+Tags.SeededReplayable : System.Int32 (literal)
+field Fuaran.Compute.Describe.Exactness+Tags.HostRounded : System.Int32 (literal)
+field Fuaran.Compute.Describe.Exactness+Tags.Pinned : System.Int32 (literal)
+field Fuaran.Compute.Describe.Level+Tags.Binary : System.Int32 (literal)
+field Fuaran.Compute.Describe.Level+Tags.Nominal : System.Int32 (literal)
+field Fuaran.Compute.Describe.Level+Tags.Numeric : System.Int32 (literal)
+field Fuaran.Compute.Describe.Level+Tags.Ordinal : System.Int32 (literal)
+field Fuaran.Compute.Describe.MethodCardModule.Family : System.String (literal)
+field Fuaran.Compute.Describe.ParameterType+Tags.Boolean : System.Int32 (literal)
+field Fuaran.Compute.Describe.ParameterType+Tags.Integer : System.Int32 (literal)
+field Fuaran.Compute.Describe.ParameterType+Tags.Number : System.Int32 (literal)
+field Fuaran.Compute.Describe.ParameterType+Tags.String : System.Int32 (literal)
+field Fuaran.Compute.Describe.Role+Tags.Features : System.Int32 (literal)
+field Fuaran.Compute.Describe.Role+Tags.Group : System.Int32 (literal)
+field Fuaran.Compute.Describe.Role+Tags.Id : System.Int32 (literal)
+field Fuaran.Compute.Describe.Role+Tags.Wave : System.Int32 (literal)
+field Fuaran.Compute.Describe.Role+Tags.Weight : System.Int32 (literal)
+field Fuaran.Compute.Describe.RosterFinding+Tags.Repeated : System.Int32 (literal)
+field Fuaran.Compute.Describe.RosterFinding+Tags.SharedId : System.Int32 (literal)
+field Fuaran.Compute.Describe.RosterFinding+Tags.Uncarded : System.Int32 (literal)
+field Fuaran.Compute.Describe.RosterFinding+Tags.Underived : System.Int32 (literal)
+field Fuaran.Compute.Describe.RosterFinding+Tags.Unpublished : System.Int32 (literal)
+field Fuaran.Compute.Describe.Supply+Tags.Bounded : System.Int32 (literal)
+field Fuaran.Compute.Describe.Supply+Tags.Call : System.Int32 (literal)
+field Fuaran.Compute.Describe.Supply+Tags.Host : System.Int32 (literal)
+method Fuaran.Compute.Describe.Author.bounded(System.String, System.String, Microsoft.FSharp.Core.FSharpOption`1<System.Double>, Microsoft.FSharp.Core.FSharpOption`1<System.Double>) : Fuaran.Compute.Describe.Argument
+method Fuaran.Compute.Describe.Author.call(System.String, System.String) : Fuaran.Compute.Describe.Argument
+method Fuaran.Compute.Describe.Author.card(System.String, System.String, System.String) : Fuaran.Compute.Describe.Authored
+method Fuaran.Compute.Describe.Author.host(System.String, System.String) : Fuaran.Compute.Describe.Argument
+method Fuaran.Compute.Describe.Author.instead(System.String, System.String) : Fuaran.Compute.Describe.Alternative
+method Fuaran.Compute.Describe.Author.reading(Microsoft.FSharp.Collections.FSharpList`1<System.String>, Microsoft.FSharp.Collections.FSharpList`1<System.String>, Microsoft.FSharp.Collections.FSharpList`1<System.String>) : Fuaran.Compute.Describe.Interpretation
+method Fuaran.Compute.Describe.Author.refusal(System.String, System.String, System.String) : Fuaran.Compute.Describe.Condition
+method Fuaran.Compute.Describe.Author.result(System.String, Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, System.String>>) : Fuaran.Compute.Describe.Outputs
+method Fuaran.Compute.Describe.Author.shown(Microsoft.FSharp.Collections.FSharpList`1<System.String>) : Fuaran.Compute.Describe.Presentation
+method Fuaran.Compute.Describe.Author.worked(System.String, System.String, Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, System.Double>>, System.Double, System.String) : Fuaran.Compute.Describe.Worked
+method Fuaran.Compute.Describe.Derive.card(Fuaran.Compute.Describe.Kernel, Fuaran.Compute.Describe.Authored) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Describe.MethodCard, Microsoft.FSharp.Collections.FSharpList`1<System.String>>
+method Fuaran.Compute.Describe.Derive.id(System.String, System.String) : System.String
+method Fuaran.Compute.Describe.Derive.toolName(System.String) : System.String
+method Fuaran.Compute.Describe.MathCards.card(System.String) : Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.Describe.MethodCard>
+method Fuaran.Compute.Describe.MethodCardModule.document(Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.MethodCard>) : System.String
+method Fuaran.Compute.Describe.MethodCardModule.encode(Fuaran.Compute.Describe.MethodCard) : Fuaran.Core.JVal
+method Fuaran.Compute.Describe.MethodCardModule.hash(Fuaran.Compute.Describe.MethodCard) : System.String
+method Fuaran.Compute.Describe.MethodCardModule.toWire(Fuaran.Compute.Describe.MethodCard) : System.String
+method Fuaran.Compute.Describe.Roster.derive(Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<Fuaran.Compute.Describe.Kernel, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Authored>>>) : Microsoft.FSharp.Core.FSharpResult`2<Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.MethodCard>, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.RosterFinding>>
+method Fuaran.Compute.Describe.Roster.describe(Fuaran.Compute.Describe.RosterFinding) : System.String
+method Fuaran.Compute.Describe.Roster.findings(Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<Fuaran.Compute.Describe.Kernel, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Authored>>>) : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.RosterFinding>
+property Fuaran.Compute.Describe.MathCards.cards : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.MethodCard> { get }
+property Fuaran.Compute.Describe.MathCards.document : System.String { get }
+property Fuaran.Compute.Describe.MathKernels.all : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Kernel> { get }
+property Fuaran.Compute.Describe.MathKernels.distributions : Fuaran.Compute.Describe.Kernel { get }
+property Fuaran.Compute.Describe.MathKernels.elementary : Fuaran.Compute.Describe.Kernel { get }
+property Fuaran.Compute.Describe.MathKernels.linearAlgebra : Fuaran.Compute.Describe.Kernel { get }
+property Fuaran.Compute.Describe.MathKernels.regression : Fuaran.Compute.Describe.Kernel { get }
+property Fuaran.Compute.Describe.MathKernels.solvers : Fuaran.Compute.Describe.Kernel { get }
+record-field Fuaran.Compute.Describe.Alternative.Method #0 : System.String
+record-field Fuaran.Compute.Describe.Alternative.PreferWhen #1 : System.String
+record-field Fuaran.Compute.Describe.Applicability.Alternatives #2 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Alternative>
+record-field Fuaran.Compute.Describe.Applicability.Choice #3 : Fuaran.Compute.Describe.Choice
+record-field Fuaran.Compute.Describe.Applicability.DoesNotApply #1 : Microsoft.FSharp.Collections.FSharpList`1<System.String>
+record-field Fuaran.Compute.Describe.Applicability.Preconditions #0 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Condition>
+record-field Fuaran.Compute.Describe.Argument.Meaning #1 : System.String
+record-field Fuaran.Compute.Describe.Argument.Name #0 : System.String
+record-field Fuaran.Compute.Describe.Argument.Supply #2 : Fuaran.Compute.Describe.Supply
+record-field Fuaran.Compute.Describe.Authored.Applicability #3 : Fuaran.Compute.Describe.Applicability
+record-field Fuaran.Compute.Describe.Authored.Arguments #4 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Argument>
+record-field Fuaran.Compute.Describe.Authored.Examples #10 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Worked>
+record-field Fuaran.Compute.Describe.Authored.Interpretation #8 : Fuaran.Compute.Describe.Interpretation
+record-field Fuaran.Compute.Describe.Authored.Meaning #2 : Fuaran.Compute.Describe.Meaning
+record-field Fuaran.Compute.Describe.Authored.Operation #0 : System.String
+record-field Fuaran.Compute.Describe.Authored.Outputs #7 : Fuaran.Compute.Describe.Outputs
+record-field Fuaran.Compute.Describe.Authored.Presentation #9 : Fuaran.Compute.Describe.Presentation
+record-field Fuaran.Compute.Describe.Authored.Refusals #6 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Condition>
+record-field Fuaran.Compute.Describe.Authored.Seed #5 : Microsoft.FSharp.Core.FSharpOption`1<System.String>
+record-field Fuaran.Compute.Describe.Authored.Version #1 : System.String
+record-field Fuaran.Compute.Describe.Band.AtLeast #0 : System.Double
+record-field Fuaran.Compute.Describe.Band.Healthy #2 : System.Boolean
+record-field Fuaran.Compute.Describe.Band.Reads #1 : System.String
+record-field Fuaran.Compute.Describe.Condition.Check #3 : Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.Describe.Check>
+record-field Fuaran.Compute.Describe.Condition.Name #0 : System.String
+record-field Fuaran.Compute.Describe.Condition.Remedy #2 : System.String
+record-field Fuaran.Compute.Describe.Condition.Statement #1 : System.String
+record-field Fuaran.Compute.Describe.Diagnostic.Bands #3 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Band>
+record-field Fuaran.Compute.Describe.Diagnostic.Healthy #2 : System.String
+record-field Fuaran.Compute.Describe.Diagnostic.Meaning #1 : System.String
+record-field Fuaran.Compute.Describe.Diagnostic.Name #0 : System.String
+record-field Fuaran.Compute.Describe.Example.Call #1 : Fuaran.Core.JVal
+record-field Fuaran.Compute.Describe.Example.Explanation #3 : System.String
+record-field Fuaran.Compute.Describe.Example.Result #2 : System.String
+record-field Fuaran.Compute.Describe.Example.Title #0 : System.String
+record-field Fuaran.Compute.Describe.Identity.Binding #3 : Fuaran.Compute.Describe.Binding
+record-field Fuaran.Compute.Describe.Identity.DefinitionHash #2 : System.String
+record-field Fuaran.Compute.Describe.Identity.Determinism #5 : Fuaran.Compute.Describe.Determinism
+record-field Fuaran.Compute.Describe.Identity.Exactness #6 : Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.Describe.Exactness>
+record-field Fuaran.Compute.Describe.Identity.Id #0 : System.String
+record-field Fuaran.Compute.Describe.Identity.Package #4 : System.String
+record-field Fuaran.Compute.Describe.Identity.Version #1 : System.String
+record-field Fuaran.Compute.Describe.Interpretation.NeverSay #2 : Microsoft.FSharp.Collections.FSharpList`1<System.String>
+record-field Fuaran.Compute.Describe.Interpretation.Rules #0 : Microsoft.FSharp.Collections.FSharpList`1<System.String>
+record-field Fuaran.Compute.Describe.Interpretation.Say #1 : Microsoft.FSharp.Collections.FSharpList`1<System.String>
+record-field Fuaran.Compute.Describe.Kernel.Assembly #2 : System.Reflection.Assembly
+record-field Fuaran.Compute.Describe.Kernel.Namespace #1 : System.String
+record-field Fuaran.Compute.Describe.Kernel.Operations #3 : Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Fuaran.Compute.Describe.Exactness>>
+record-field Fuaran.Compute.Describe.Kernel.Package #0 : System.String
+record-field Fuaran.Compute.Describe.Meaning.Answers #1 : System.String
+record-field Fuaran.Compute.Describe.Meaning.Assumes #2 : Microsoft.FSharp.Collections.FSharpList`1<System.String>
+record-field Fuaran.Compute.Describe.Meaning.Summary #0 : System.String
+record-field Fuaran.Compute.Describe.MethodCard.Applicability #2 : Fuaran.Compute.Describe.Applicability
+record-field Fuaran.Compute.Describe.MethodCard.Examples #7 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Example>
+record-field Fuaran.Compute.Describe.MethodCard.Identity #0 : Fuaran.Compute.Describe.Identity
+record-field Fuaran.Compute.Describe.MethodCard.Interpretation #5 : Fuaran.Compute.Describe.Interpretation
+record-field Fuaran.Compute.Describe.MethodCard.Meaning #1 : Fuaran.Compute.Describe.Meaning
+record-field Fuaran.Compute.Describe.MethodCard.Outputs #4 : Fuaran.Compute.Describe.Outputs
+record-field Fuaran.Compute.Describe.MethodCard.Presentation #6 : Fuaran.Compute.Describe.Presentation
+record-field Fuaran.Compute.Describe.MethodCard.Signature #3 : Fuaran.Compute.Describe.Signature
+record-field Fuaran.Compute.Describe.OutputColumn.Meaning #1 : System.String
+record-field Fuaran.Compute.Describe.OutputColumn.Name #0 : System.String
+record-field Fuaran.Compute.Describe.Outputs.Diagnostics #1 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Diagnostic>
+record-field Fuaran.Compute.Describe.Outputs.Tables #0 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.ResultTable>
+record-field Fuaran.Compute.Describe.Outputs.Warnings #2 : Microsoft.FSharp.Collections.FSharpList`1<System.String>
+record-field Fuaran.Compute.Describe.Parameter.Default #4 : Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.Describe.DefaultValue>
+record-field Fuaran.Compute.Describe.Parameter.Meaning #1 : System.String
+record-field Fuaran.Compute.Describe.Parameter.Name #0 : System.String
+record-field Fuaran.Compute.Describe.Parameter.Required #3 : System.Boolean
+record-field Fuaran.Compute.Describe.Parameter.Type #2 : Fuaran.Compute.Describe.ParameterType
+record-field Fuaran.Compute.Describe.Presentation.BaseCard #1 : Microsoft.FSharp.Core.FSharpOption`1<System.String>
+record-field Fuaran.Compute.Describe.Presentation.Blocks #0 : Microsoft.FSharp.Collections.FSharpList`1<System.String>
+record-field Fuaran.Compute.Describe.ResultTable.Columns #2 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.OutputColumn>
+record-field Fuaran.Compute.Describe.ResultTable.Meaning #1 : System.String
+record-field Fuaran.Compute.Describe.ResultTable.Name #0 : System.String
+record-field Fuaran.Compute.Describe.RoleSpec.Levels #4 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Level>
+record-field Fuaran.Compute.Describe.RoleSpec.Many #3 : System.Boolean
+record-field Fuaran.Compute.Describe.RoleSpec.Meaning #1 : System.String
+record-field Fuaran.Compute.Describe.RoleSpec.Required #2 : System.Boolean
+record-field Fuaran.Compute.Describe.RoleSpec.Role #0 : Fuaran.Compute.Describe.Role
+record-field Fuaran.Compute.Describe.Signature.Parameters #1 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Parameter>
+record-field Fuaran.Compute.Describe.Signature.Refusals #4 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Condition>
+record-field Fuaran.Compute.Describe.Signature.Roles #2 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.RoleSpec>
+record-field Fuaran.Compute.Describe.Signature.Seed #3 : Microsoft.FSharp.Core.FSharpOption`1<System.String>
+record-field Fuaran.Compute.Describe.Signature.ToolName #0 : System.String
+record-field Fuaran.Compute.Describe.Worked.Example #1 : Fuaran.Compute.Describe.Example
+record-field Fuaran.Compute.Describe.Worked.Vector #0 : System.String
+type Fuaran.Compute.Describe.Alternative (record)
+type Fuaran.Compute.Describe.Applicability (record)
+type Fuaran.Compute.Describe.Argument (record)
+type Fuaran.Compute.Describe.Author (module)
+type Fuaran.Compute.Describe.Authored (record)
+type Fuaran.Compute.Describe.Band (record)
+type Fuaran.Compute.Describe.Binding (union)
+type Fuaran.Compute.Describe.Binding+Tags (type)
+type Fuaran.Compute.Describe.Check (union)
+type Fuaran.Compute.Describe.Check+MaxMissingPercent (type)
+type Fuaran.Compute.Describe.Check+MinColumns (type)
+type Fuaran.Compute.Describe.Check+MinRows (type)
+type Fuaran.Compute.Describe.Check+MinRowsPer (type)
+type Fuaran.Compute.Describe.Check+Tags (type)
+type Fuaran.Compute.Describe.Choice (union)
+type Fuaran.Compute.Describe.Choice+Judgement (type)
+type Fuaran.Compute.Describe.Choice+Tags (type)
+type Fuaran.Compute.Describe.Condition (record)
+type Fuaran.Compute.Describe.DefaultValue (union)
+type Fuaran.Compute.Describe.DefaultValue+Boolean (type)
+type Fuaran.Compute.Describe.DefaultValue+Integer (type)
+type Fuaran.Compute.Describe.DefaultValue+Number (type)
+type Fuaran.Compute.Describe.DefaultValue+String (type)
+type Fuaran.Compute.Describe.DefaultValue+Tags (type)
+type Fuaran.Compute.Describe.Derive (module)
+type Fuaran.Compute.Describe.Determinism (union)
+type Fuaran.Compute.Describe.Determinism+Tags (type)
+type Fuaran.Compute.Describe.Diagnostic (record)
+type Fuaran.Compute.Describe.Exactness (union)
+type Fuaran.Compute.Describe.Exactness+Tags (type)
+type Fuaran.Compute.Describe.Example (record)
+type Fuaran.Compute.Describe.Identity (record)
+type Fuaran.Compute.Describe.Interpretation (record)
+type Fuaran.Compute.Describe.Kernel (record)
+type Fuaran.Compute.Describe.Level (union)
+type Fuaran.Compute.Describe.Level+Tags (type)
+type Fuaran.Compute.Describe.MathCards (module)
+type Fuaran.Compute.Describe.MathKernels (module)
+type Fuaran.Compute.Describe.Meaning (record)
+type Fuaran.Compute.Describe.MethodCard (record)
+type Fuaran.Compute.Describe.MethodCardModule (module)
+type Fuaran.Compute.Describe.OutputColumn (record)
+type Fuaran.Compute.Describe.Outputs (record)
+type Fuaran.Compute.Describe.Parameter (record)
+type Fuaran.Compute.Describe.ParameterType (union)
+type Fuaran.Compute.Describe.ParameterType+Integer (type)
+type Fuaran.Compute.Describe.ParameterType+Number (type)
+type Fuaran.Compute.Describe.ParameterType+String (type)
+type Fuaran.Compute.Describe.ParameterType+Tags (type)
+type Fuaran.Compute.Describe.Presentation (record)
+type Fuaran.Compute.Describe.ResultTable (record)
+type Fuaran.Compute.Describe.Role (union)
+type Fuaran.Compute.Describe.Role+Tags (type)
+type Fuaran.Compute.Describe.RoleSpec (record)
+type Fuaran.Compute.Describe.Roster (module)
+type Fuaran.Compute.Describe.RosterFinding (union)
+type Fuaran.Compute.Describe.RosterFinding+Repeated (type)
+type Fuaran.Compute.Describe.RosterFinding+SharedId (type)
+type Fuaran.Compute.Describe.RosterFinding+Tags (type)
+type Fuaran.Compute.Describe.RosterFinding+Uncarded (type)
+type Fuaran.Compute.Describe.RosterFinding+Underived (type)
+type Fuaran.Compute.Describe.RosterFinding+Unpublished (type)
+type Fuaran.Compute.Describe.Signature (record)
+type Fuaran.Compute.Describe.Supply (union)
+type Fuaran.Compute.Describe.Supply+Bounded (type)
+type Fuaran.Compute.Describe.Supply+Tags (type)
+type Fuaran.Compute.Describe.Worked (record)
+union-case Fuaran.Compute.Describe.Binding.Kernel #0()
+union-case Fuaran.Compute.Describe.Binding.Routine #1()
+union-case Fuaran.Compute.Describe.Check.NewMaxMissingPercent #3(role: Fuaran.Compute.Describe.Role, percent: System.Int32)
+union-case Fuaran.Compute.Describe.Check.NewMinColumns #2(role: Fuaran.Compute.Describe.Role, columns: System.Int32)
+union-case Fuaran.Compute.Describe.Check.NewMinRows #0(rows: System.Int32)
+union-case Fuaran.Compute.Describe.Check.NewMinRowsPer #1(parameter: System.String, factor: System.Int32)
+union-case Fuaran.Compute.Describe.Choice.Mechanical #0()
+union-case Fuaran.Compute.Describe.Choice.NewJudgement #1(parameter: System.String, evidence: System.String, condition: Fuaran.Compute.Describe.Condition)
+union-case Fuaran.Compute.Describe.DefaultValue.NewBoolean #2(Item: System.Boolean)
+union-case Fuaran.Compute.Describe.DefaultValue.NewInteger #0(Item: System.Int32)
+union-case Fuaran.Compute.Describe.DefaultValue.NewNumber #1(Item: System.Double)
+union-case Fuaran.Compute.Describe.DefaultValue.NewString #3(Item: System.String)
+union-case Fuaran.Compute.Describe.Determinism.HostRounded #2()
+union-case Fuaran.Compute.Describe.Determinism.Pinned #0()
+union-case Fuaran.Compute.Describe.Determinism.SeededReplayable #1()
+union-case Fuaran.Compute.Describe.Exactness.HostRounded #1()
+union-case Fuaran.Compute.Describe.Exactness.Pinned #0()
+union-case Fuaran.Compute.Describe.Level.Binary #3()
+union-case Fuaran.Compute.Describe.Level.Nominal #2()
+union-case Fuaran.Compute.Describe.Level.Numeric #0()
+union-case Fuaran.Compute.Describe.Level.Ordinal #1()
+union-case Fuaran.Compute.Describe.ParameterType.Boolean #2()
+union-case Fuaran.Compute.Describe.ParameterType.NewInteger #0(minimum: Microsoft.FSharp.Core.FSharpOption`1<System.Int32>, maximum: Microsoft.FSharp.Core.FSharpOption`1<System.Int32>)
+union-case Fuaran.Compute.Describe.ParameterType.NewNumber #1(minimum: Microsoft.FSharp.Core.FSharpOption`1<System.Double>, maximum: Microsoft.FSharp.Core.FSharpOption`1<System.Double>)
+union-case Fuaran.Compute.Describe.ParameterType.NewString #3(admissible: Microsoft.FSharp.Collections.FSharpList`1<System.String>)
+union-case Fuaran.Compute.Describe.Role.Features #0()
+union-case Fuaran.Compute.Describe.Role.Group #2()
+union-case Fuaran.Compute.Describe.Role.Id #3()
+union-case Fuaran.Compute.Describe.Role.Wave #4()
+union-case Fuaran.Compute.Describe.Role.Weight #1()
+union-case Fuaran.Compute.Describe.RosterFinding.NewRepeated #2(package: System.String, operation: System.String)
+union-case Fuaran.Compute.Describe.RosterFinding.NewSharedId #4(id: System.String)
+union-case Fuaran.Compute.Describe.RosterFinding.NewUncarded #0(package: System.String, operation: System.String)
+union-case Fuaran.Compute.Describe.RosterFinding.NewUnderived #3(package: System.String, operation: System.String, reasons: Microsoft.FSharp.Collections.FSharpList`1<System.String>)
+union-case Fuaran.Compute.Describe.RosterFinding.NewUnpublished #1(package: System.String, operation: System.String)
+union-case Fuaran.Compute.Describe.Supply.Call #0()
+union-case Fuaran.Compute.Describe.Supply.Host #2()
+union-case Fuaran.Compute.Describe.Supply.NewBounded #1(minimum: Microsoft.FSharp.Core.FSharpOption`1<System.Double>, maximum: Microsoft.FSharp.Core.FSharpOption`1<System.Double>)

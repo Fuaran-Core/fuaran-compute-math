@@ -45,6 +45,8 @@
     <Compile Include="GlmSolversTests.fs" />
     <!-- Phase 618: the suite over Fuaran.Compute.Distributions. -->
     <Compile Include="DistributionsTests.fs" />
+    <!-- compute#1: the method cards of the five packages, met as data (D1000001.1). -->
+    <Compile Include="DescribeTests.fs" />
     <Compile Include="LawVectorExport.fs" />
     <!-- The package roster held to the tree (the README table, the release entry under
          docs/releases/ for the standing Version, the release tags), and the committed public-surface
@@ -69,6 +71,7 @@
     <ProjectReference Include="..\..\src\Fuaran.Compute.Distributions\Fuaran.Compute.Distributions.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.Compute.LinearAlgebra\Fuaran.Compute.LinearAlgebra.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.Compute.Regression\Fuaran.Compute.Regression.fsproj" />
+    <ProjectReference Include="..\..\src\Fuaran.Compute.Describe\Fuaran.Compute.Describe.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />

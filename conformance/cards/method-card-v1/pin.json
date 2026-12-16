@@ -1,0 +1,46 @@
+{
+  "family": "method-card/v1",
+  "_": "A copy of the published method card schemas a card is validated against, byte for byte as the format's release tag holds them. The suite checks each file against its digest here, and every card against the copy. Re-pin by copying the files from a newer tag and updating this record in the same change.",
+  "source": "Fuaran.MethodCards",
+  "tag": "v0.3.0",
+  "commit": "440a447298ef90d40309d3de59b0e63fee106191",
+  "directory": "schemas/v1",
+  "files": [
+    {
+      "file": "card.schema.json",
+      "sha256": "0c0bcb688fde5f3155618e4c114fb0796dc8f2a2ea161fb03672b2575fd9811e"
+    },
+    {
+      "file": "identity.schema.json",
+      "sha256": "1eb3d57afdc3858aaeca78528b7823eccaa5c15f795c37e0903905fe74ca6671"
+    },
+    {
+      "file": "meaning.schema.json",
+      "sha256": "29dd6990f783d4983cfd95ffc351d8725b1104bed3e2c9fd0622eac6bab84980"
+    },
+    {
+      "file": "applicability.schema.json",
+      "sha256": "1a69d0e0bdd62629639af2dc2cd81e91db289c87c3518ae5247da4baf0fa8f93"
+    },
+    {
+      "file": "signature.schema.json",
+      "sha256": "2e35930aeffe86bc6e89b1e190ba5023b81ba640b20ccf05f3ea8dc1e22494f0"
+    },
+    {
+      "file": "outputs.schema.json",
+      "sha256": "f11d563128f0459078a49570dd69fb079ced9d4725691953875bbb462127045a"
+    },
+    {
+      "file": "interpretation.schema.json",
+      "sha256": "3150f031287abea477dac654605ed525c65b5fcbf6a54ece0a5f3380c296720e"
+    },
+    {
+      "file": "presentation.schema.json",
+      "sha256": "2d16ca15f419f2939e9ee516917bc744e98db9486481ba5560efc5eeb06c089e"
+    },
+    {
+      "file": "examples.schema.json",
+      "sha256": "0aec1ef57a48da825fdea9d0b0c84dc2c4ec2d5dc9af2611a2a4147bf26717a5"
+    }
+  ]
+}

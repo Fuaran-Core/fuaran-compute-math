@@ -2,12 +2,13 @@
 
 Pinned numerics for F# and Fable: root finding, minimisation and damped iteration; the elementary and special
 functions; the normal, Student's t, chi-square and Fisher's F distributions; a dense column-major linear-algebra
-contract; and least squares and generalised linear models over it. **Every function is written in one pinned order**
+contract; and least squares and generalised linear models over it — with a method card for every method they publish.
+**Every function is written in one pinned order**
 — `+ − × ÷`, comparisons and the correctly rounded square root, with no fused multiply-add and no host mathematics
 call — so its answers are the same bits on .NET, under Fable and in every host that transcribes it, and a law-vector
 document per package holds those bits on .NET and under node.
 
-FSharp.Core-only and Fable-clean, over two packages of the [Fuaran.Core](https://github.com/Fuaran-Core/fuaran-core)
+FSharp.Core-only and Fable-clean (all but the method cards, `Fuaran.Compute.Describe`, which is .NET only), over two packages of the [Fuaran.Core](https://github.com/Fuaran-Core/fuaran-core)
 substrate. Apache-2.0.
 
 These packages shipped from the [Fuaran.Core.Compute](https://github.com/Fuaran-Core/fuaran-core-compute) repository
@@ -24,9 +25,10 @@ reference, only the producer it restores from. Why they moved is [`D804.1`](docs
 | **`Fuaran.Compute.Distributions`** | pinned probability distributions over the special functions (`DECISIONS.md` D79): the cumulative distribution function and the quantile of the standard normal (`Normal.cdf`, `Normal.quantile`, which are `Elementary`'s `normalCdf` and `normalQuantile` under the distribution's name), Student's t (`StudentT.cdf ν x`, `StudentT.quantile ν p`), the chi-square (`ChiSquare.cdf k x`, `ChiSquare.quantile k p`) and Fisher's F (`FisherF.cdf d1 d2 x`, `FisherF.quantile d1 d2 p`), at any degrees of freedom above zero, an integer or not. Each is `+ − × ÷ √`, comparisons and `Elementary`'s pinned functions in one order, so it answers the same bits on every host that transcribes it: the t and the F read the incomplete beta function, its complement and their inverses (D81) and iterate nothing; the chi-square quantile is `Root.bracketedNewton` on the incomplete gamma function under a stated `StoppingRule`. A lower tail keeps its relative accuracy, a quantile is odd about one half bit for bit, and the special-value table is stated on each function (NaN for a parameter that is not above zero and finite and for a probability outside `[0, 1]`; the distribution's bounds at `p = 0` and `p = 1`). The accuracy is measured against a fifty-digit reference and stated by range in D79 and, re-measured to a million degrees of freedom, in D81; it inherits the special functions' own. `DistributionsOperations.exactness` classifies every operation and `DistributionsLaws.laws` is the law family; no fused multiply-add and no host mathematics call | `Solvers`, `Elementary` |
 | **`Fuaran.Compute.LinearAlgebra`** | a small dense linear-algebra contract in which every operation runs in one pinned floating-point order, so its answers are byte-identical on .NET, under Fable and in every host that ports it (`DECISIONS.md` D49, D50): an opaque immutable column-major `Matrix` (`Matrix.init` / `identity` / `ofColumns` / `column` / `transpose`), vectors as the substrate's `Vector<float>` (a float column is an input without a copy), levels 1 to 3 in module `Blas` (`dot`, `axpy`, `scale`, `add`, `sub`, the scaled `norm2`, `gemv` in column-axpy order, `gemm` in per-element `k` order, `gram`), the checked `UpperTriangular` with `solveUpper` / `solveUpperT`, the one `Givens` rotation, the batch `QR.householder` / `QR.pivoted` with D49's one rank rule, the bit-exact matrix codec `LinAlgWire` (D51), typed `LinAlgError`s, canonical NaN out, every operation's exactness class (`Operations.exactness`), and `LinearAlgebraLaws.laws`; matrix operations only, depending on no other package here (D75); no fused multiply-add on any host | `Fuaran.Core.Column`, `Fuaran.Core.Wire` |
 | **`Fuaran.Compute.Regression`** | regression modelling over the matrix operations, every answer byte-identical on .NET, under Fable and in every host that ports it (`DECISIONS.md` D49, D75): least squares by a streaming Givens QR (`QRAccumulator`: O(p²) state, weighted rows, `LeastSquares.ofAccumulator` / `solve` with aliased columns reported), its bit-exact codec `RegressionWire` so a primed fit survives a restart (D51), generalised linear models by IRLS in `Glm` over `Fuaran.Compute.Elementary`'s pinned functions (`Glm.fit`, `Glm.nullDeviance`: Gaussian, Poisson, quasi-Poisson, Gamma, Tweedie, binomial, quasi-binomial, inverse Gaussian and negative binomial families under the identity, log, logit, probit, cloglog, inverse, inverse-square and square-root links, D55, D57, D58), sandwich standard errors HC0 to HC3 (`RobustVariant`, `LeastSquares.robustStandardErrors`, `Glm.robustStandardErrors`, D57), every operation's exactness class (`RegressionOperations.exactness`), and `RegressionLaws.laws`; no fused multiply-add on any host | `LinearAlgebra`, `Elementary`, `Solvers`, `Fuaran.Core.Column`, `Fuaran.Core.Wire` |
+| **`Fuaran.Compute.Describe`** | a method card for every method the five packages publish, in the published method card format (`method-card/v1`): what the method does, when it applies, its arguments, its outputs, how its answer is read and what must not be claimed from it, so a host can offer the method to an assistant without writing that text itself (D1000001.1). Each card's identity, exactness and signature are **derived** from its kernel — the package's exactness table and the compiled operation — never written by hand; `MathCards.cards`, `MathCards.card id`, `MethodCard.toWire` (the canonical text) and `MethodCard.hash`; the record, the derivation (`Derive`) and the roster law (`Roster`) are public for a package that ships cards of its own. .NET only: the derivation reads compiled metadata | `Solvers`, `Elementary`, `Distributions`, `LinearAlgebra`, `Regression`, `Fuaran.Core.Wire` |
 
 Dependency order, the order of the table and of `pack.ps1`: `Solvers` → `Elementary` → `Distributions` →
-`LinearAlgebra` → `Regression`. **This table is a derived roster, not a hand-kept list**: the suite holds its rows
+`LinearAlgebra` → `Regression` → `Describe`. **This table is a derived roster, not a hand-kept list**: the suite holds its rows
 equal to the packable projects under `src/`. A `DECISIONS.md` `D<n>` citation here and in the sources names the
 decision record of the Fuaran.Core.Compute repository, where these packages' contracts were made
 ([`D804.1`](docs/decisions/D0804.1.md) item 4).
@@ -38,7 +40,9 @@ above them: `Fuaran.Core.Column`, whose `Vector<float>` is every vector here (a 
 copy), and `Fuaran.Core.Wire`, the canonical JSON a matrix and an accumulator travel through. Both are taken **by
 package**, at one pin (`FuaranCoreVersion` in [`Directory.Packages.props`](Directory.Packages.props)), and the
 `Compute boundary` tests refuse a third — or any reference that is not a public package. `Solvers`, `Elementary` and
-`Distributions` take nothing of the substrate.
+`Distributions` take nothing of the substrate. `Fuaran.Compute.Describe` takes `Fuaran.Core.Wire` (the canonical writer a
+card is written through) and the five packages it describes, and meets the method card format as data: it takes no
+reference on the format's library.
 
 ## Law vectors
 
@@ -50,6 +54,25 @@ certifies against the same file. `dotnet run --project tests/Fuaran.Compute.Math
 The fifty-digit references the elementary, special and distribution vectors carry were computed by the Python scripts
 beside the suite (`SpecialReference/`, `DistributionsReference/`, `fixtures/glm-reference/`).
 
+## Method cards
+
+Every card is committed, in one canonical file, as
+[`conformance/cards/compute-math-cards.json`](conformance/cards/compute-math-cards.json): the bytes
+`MathCards.document` writes, which `--emit-laws` re-emits and the suite compares byte for byte. The suite validates
+every card against a copy of the format's published schemas pinned under
+[`conformance/cards/method-card-v1/`](conformance/cards/method-card-v1/) (each file held to the digest `pin.json`
+records), refuses a malformed card, and holds the **roster law** both ways: an operation a package's exactness table
+publishes with no card fails, and so does a card naming an operation no table publishes. A card's `definitionHash`
+is SHA-256 over its kernel's definition (the package, the operation, its exactness class, its parameters by name and
+type, its result type); when it moves, the card's version must be raised before `--emit-laws` will rewrite the file.
+
+**Adding cards.** A new operation in a package's exactness table fails the roster law until its card is written: add
+an `Author.card` entry to that package's card file under `src/Fuaran.Compute.Describe/` (one file per package, the
+operations in table order), state each kernel parameter as an argument the call carries (`Author.call`,
+`Author.bounded`) or one the host supplies (`Author.host`), name its refusals from the kernel's error cases, then
+re-emit. A new package is one entry in `MathKernels` (its exactness table, read as data), one card file, and one line
+in `MathAuthored.sets`.
+
 ## Building and testing
 
 Requirements: the .NET SDK pinned in [`global.json`](global.json), and node on `PATH`.
@@ -58,7 +81,7 @@ Requirements: the .NET SDK pinned in [`global.json`](global.json), and node on `
 ./run.ps1            # restore tools, format, sweep, build, test
 ./verify.ps1         # format-check + publication sweep + build + tests (the gate)
 ./verify.ps1 -Configuration Release   # the gate in Release, as the publish workflow runs it
-./pack.ps1           # the five packages into a local folder feed
+./pack.ps1           # the six packages into a local folder feed
 ```
 
 The substrate packages restore from nuget.org; `nuget.config` also names a local folder feed so a
@@ -67,9 +90,9 @@ maintainer's fresh pack of the substrate shadows the released package at the sam
 ## Releases
 
 A `v*` tag runs [`.github/workflows/publish-packages.yml`](.github/workflows/publish-packages.yml),
-which runs the gate in Release, packs every packable project under `src/` (the five in the table above)
+which runs the gate in Release, packs every packable project under `src/` (the six in the table above)
 with its snupkg of symbols, pushes them to nuget.org under **Trusted Publishing** — an OIDC exchange, no
-API key — and then asks nuget.org for each of the five ids at the tagged version.
+API key — and then asks nuget.org for each of the six ids at the tagged version.
 **The nuget.org trusted-publishing policy for THIS repository
 (`Fuaran-Core/fuaran-compute-math`, workflow `publish-packages.yml`) must be registered by the package
 owner before the first tag**; until it is, the run fails at the `NuGet/login` step. That failure
@@ -81,7 +104,10 @@ against the contract in [`STABILITY.md`](STABILITY.md).
 
 Every decision made in this repository is a file of its own under [`docs/decisions/`](docs/decisions/), named for the
 phase that made it and cited `D<phase>.<n>` ([`D804.1`](docs/decisions/D0804.1.md), the cut). The decisions these
-packages were built under before it are the Fuaran.Core.Compute repository's, cited `DECISIONS.md` `D<n>`.
+packages were built under before it are the Fuaran.Core.Compute repository's, cited `DECISIONS.md` `D<n>`. A phase of
+this repository's own track, `compute#<n>`, files its decisions as `D<1000000 + n>.<k>`
+([`D1000001.1`](docs/decisions/D1000001.1.md) is compute#1's), so its numbers can never collide with a phase number
+of that repository.
 
 ## License
 

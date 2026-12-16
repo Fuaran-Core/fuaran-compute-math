@@ -123,7 +123,19 @@ let internal roots: WireRoot list =
                 "regression / qrAccumulator (empty)",
                 Fuaran.Compute.Regression.RegressionWire.encodeAccumulator (
                     Fuaran.Compute.Regression.QRAccumulator.empty 0
-                ) ] } ]
+                ) ] }
+      // compute#1 — the method card encoder. A card is a closed record, so its documents are a
+      // specimen reaching every member the encoder writes (`DescribeTests.specimen`) and one card of
+      // the published set; the whole set is pinned byte for byte by its own emission test.
+      { Package = "Fuaran.Compute.Describe"
+        Label = "describe"
+        Docs =
+          fun () ->
+              [ "describe / specimen", Fuaran.Compute.Describe.MethodCard.toWire DescribeTests.specimen
+                "describe / compute.regression.glm.fit",
+                Fuaran.Compute.Describe.MathCards.card "compute.regression.glm.fit"
+                |> Option.map Fuaran.Compute.Describe.MethodCard.toWire
+                |> Option.defaultWith (fun () -> failwith "the GLM card is missing") ] } ]
 
 /// Packable packages that emit no wire document of their own, each with the reason. A package
 /// here that stops being packable, or that gains a root above, fails the roster test.

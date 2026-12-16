@@ -1,0 +1,66 @@
+{
+  "_": "A malformed method card, refused by the pinned schemas: the exponential's card with an id that is not lower-case, an exactness class the format does not have, its outputs part removed and a member the format does not have. The suite names each refusal.",
+  "family": "method-card/v1",
+  "identity": {
+    "id": "Compute.Elementary.Exp",
+    "version": "1.0.0",
+    "definitionHash": "sha256:0a0f99e1061def0620ecff11d62b2e026fcce7ec88f64fe3879774193b89e473",
+    "binding": "kernel",
+    "package": "Fuaran.Compute.Elementary",
+    "determinism": "Pinned",
+    "exactness": "Exact"
+  },
+  "meaning": {
+    "summary": "The exponential function, within one unit in the last place of the true value, the same bits on every host.",
+    "answers": "What is e raised to this power?",
+    "assumes": []
+  },
+  "applicability": {
+    "preconditions": [],
+    "doesNotApply": [],
+    "alternatives": [],
+    "choice": {
+      "kind": "Mechanical"
+    }
+  },
+  "signature": {
+    "toolName": "compute_elementary_exp",
+    "parameters": [
+      {
+        "name": "x",
+        "meaning": "The argument.",
+        "type": "number",
+        "required": true
+      }
+    ],
+    "roles": [],
+    "refusals": []
+  },
+  "interpretation": {
+    "rules": [
+      "The special-value table answers first: a NaN is NaN, an overflow is infinite and an underflow is zero."
+    ],
+    "say": [
+      "e raised to {x} is {result}."
+    ],
+    "neverSay": [
+      "a result as differing between hosts: the function answers the same bits on every host"
+    ]
+  },
+  "presentation": {
+    "blocks": [
+      "the value"
+    ]
+  },
+  "examples": [
+    {
+      "title": "e itself",
+      "call": {
+        "x": 1
+      },
+      "result": "2.7182818284590455",
+      "explanation": "The answer every host gives, pinned by the package's law vector `exp-one`."
+    }
+  ],
+  "notes": "a member the format does not have"
+}

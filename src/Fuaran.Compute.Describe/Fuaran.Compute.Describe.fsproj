@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Fuaran.Compute.Describe</PackageId>
+    <Description>Fuaran.Compute.Describe — a method card for every method the Fuaran.Compute mathematics packages publish: what it does, when it applies, its arguments, how to read its answer and what must not be claimed from it, in the published method card format (method-card/v1), so a host can offer a method to an assistant without writing that text itself. Each card's identity, exactness and signature are derived from its kernel — the package's exactness table and the compiled operation — and every published operation has exactly one card. The card record, its canonical wire form and hash, the derivation and the roster law are public, for a package that ships cards of its own. .NET only: the derivation reads compiled metadata.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The card record: the published format's eight parts. -->
+    <Compile Include="MethodCard.fs" />
+    <!-- The canonical wire form and the card's hash. -->
+    <Compile Include="CardWire.fs" />
+    <!-- Identity, exactness and signature derived from a kernel, and what an author writes. -->
+    <Compile Include="Derivation.fs" />
+    <!-- The roster law: one card per published operation, and no card naming none. -->
+    <Compile Include="Roster.fs" />
+    <Compile Include="Author.fs" />
+    <!-- The five packages' registries. -->
+    <Compile Include="Kernels.fs" />
+    <!-- The cards, one file per package, in the order of the package graph. -->
+    <Compile Include="SolversCards.fs" />
+    <Compile Include="ElementaryCards.fs" />
+    <Compile Include="SpecialCards.fs" />
+    <Compile Include="DistributionsCards.fs" />
+    <Compile Include="LinearAlgebraCards.fs" />
+    <Compile Include="RegressionCards.fs" />
+    <!-- The public surface over them: cards, card by id, the exported document. LAST. -->
+    <Compile Include="MathCards.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The five packages whose methods the cards describe: their exactness tables and their compiled
+         operations are the derivation's sources. -->
+    <ProjectReference Include="..\Fuaran.Compute.Solvers\Fuaran.Compute.Solvers.fsproj" />
+    <ProjectReference Include="..\Fuaran.Compute.Elementary\Fuaran.Compute.Elementary.fsproj" />
+    <ProjectReference Include="..\Fuaran.Compute.Distributions\Fuaran.Compute.Distributions.fsproj" />
+    <ProjectReference Include="..\Fuaran.Compute.LinearAlgebra\Fuaran.Compute.LinearAlgebra.fsproj" />
+    <ProjectReference Include="..\Fuaran.Compute.Regression\Fuaran.Compute.Regression.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The canonical writer a card is written through (and, beneath it, the SHA-256 its hash is). The
+         method card format's own library is NOT referenced: the cards meet the format as data. -->
+    <PackageReference Include="FSharp.Core" />
+    <PackageReference Include="Fuaran.Core.Wire" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Fuaran.Compute.Math.Tests" />
+  </ItemGroup>
+</Project>

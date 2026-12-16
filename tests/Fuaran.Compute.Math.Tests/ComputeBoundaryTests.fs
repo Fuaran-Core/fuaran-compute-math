@@ -39,7 +39,10 @@ let compute: Set<string> =
           "Fuaran.Compute.LinearAlgebra"
           // Phase 632: regression modelling, above LinearAlgebra, Elementary and the solvers; it takes
           // Column and (its accumulator codec) Wire.
-          "Fuaran.Compute.Regression" ]
+          "Fuaran.Compute.Regression"
+          // compute#1: the method cards, above all five; it takes Wire (the canonical writer a card is
+          // written through) and meets the card format as data, never by reference (D1000001.1).
+          "Fuaran.Compute.Describe" ]
 
 /// The packages at the bottom of the graph (DECISIONS.md D77 item 10): each takes FSharp.Core and
 /// nothing else — no substrate package, and no package of this repository, so anything here can call
@@ -324,6 +327,48 @@ let tests =
                     "Fuaran.Compute.LinearAlgebra", "Fuaran.Core.Wire"
                     "Fuaran.Compute.Regression", "Fuaran.Core.Wire" ] do
                   Expect.contains refs[name] below (sprintf "%s references %s" name below)
+
+          // compute#1 (D1000001.1): the cards meet the method card format as DATA — validated against a
+          // pinned copy of its published schemas — and never take its library, by package or by assembly.
+          testCase "the method card library is refused by package and by assembly, and nothing takes it"
+          <| fun _ ->
+              Expect.equal
+                  (violations (
+                      Map.ofList [ "Fuaran.Compute.Describe", ([ "Fuaran.Core.Wire"; "Fuaran.MethodCards" ], []) ]
+                  ))
+                  [ "Fuaran.Compute.Describe", "package Fuaran.MethodCards" ]
+                  "the card library taken by package is a violation"
+
+              Expect.equal
+                  (violations (Map.ofList [ "Fuaran.Compute.Describe", ([], [ "Fuaran.MethodCards" ]) ]))
+                  [ "Fuaran.Compute.Describe", "project Fuaran.MethodCards" ]
+                  "the card library taken by project is a violation"
+
+              Expect.equal
+                  (assemblyViolations (
+                      Map.ofList [ "Fuaran.Compute.Describe", [ "Fuaran.Core.Wire"; "Fuaran.MethodCards" ] ]
+                  ))
+                  [ "Fuaran.Compute.Describe", "Fuaran.MethodCards" ]
+                  "the card library's assembly is a violation"
+
+              let projects = projectReferences ()
+
+              for KeyValue(name, (packages, projectRefs)) in projects do
+                  Expect.isFalse
+                      (List.exists (fun r -> r = "Fuaran.MethodCards") (packages @ projectRefs))
+                      (sprintf "%s references the method card library" name)
+
+              let describe =
+                  match builtAssembly "Fuaran.Compute.Describe" with
+                  | Ok dll -> referencedAssemblies dll
+                  | Error e -> failtestf "%s" e
+
+              Expect.isFalse
+                  (List.contains "Fuaran.MethodCards" describe)
+                  "the built cards do not reference the card library"
+              // Not vacuous: the reader finds what the cards are built over.
+              Expect.contains describe "Fuaran.Core.Wire" "the cards reference Wire"
+              Expect.contains describe "Fuaran.Compute.Regression" "the cards reference the packages they describe"
 
           // Phase 633 (DECISIONS.md D77 item 10): the solvers sit below every package here, so that
           // the special functions' inverses and the distributions' quantiles can call them. A reference
