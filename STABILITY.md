@@ -34,7 +34,7 @@ floor never moves backwards across the change of producer.
 
 Every packable package carries a committed baseline of its public contract at
 [`api/<package>.txt`](api/), rendered from the built assembly's IL metadata; the wire-bearing
-packages (`LinearAlgebra`, `Regression`) also carry a wire-surface record under [`api/wire/`](api/wire/). The
+packages (`LinearAlgebra`, `Regression`, `Describe`) also carry a wire-surface record under [`api/wire/`](api/wire/). The
 `Public surface` family renders each package afresh on every gate run and diffs it against its baseline, and refuses
 a surface that moved while its baseline stood still — additive or breaking, a move whose baseline
 moved with it passes. Regenerate with:
