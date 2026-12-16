@@ -149,6 +149,9 @@
     <Compile Include="ConformanceVacuityTests.fs" />
     <Compile Include="PackageRosterTests.fs" />
     <Compile Include="PublicSurfaceTests.fs" />
+    <!-- Phase 795: every packable assembly's XML documentation file in this suite's output, and the
+         packaging contract Directory.Build.props states. After PackageRosterTests.fs, whose roster it reads. -->
+    <Compile Include="PackageDocsTests.fs" />
     <!-- The compute boundary, held from this side: the substrate by package, and only the four
          packages the strand stands on. After PublicSurfaceTests, whose assembly locator it reuses. -->
     <!-- The committed WIRE-surface baseline per wire-bearing package (api/wire/). Reads
