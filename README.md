@@ -1,0 +1,88 @@
+# Fuaran.Compute.Math
+
+Pinned numerics for F# and Fable: root finding, minimisation and damped iteration; the elementary and special
+functions; the normal, Student's t, chi-square and Fisher's F distributions; a dense column-major linear-algebra
+contract; and least squares and generalised linear models over it. **Every function is written in one pinned order**
+— `+ − × ÷`, comparisons and the correctly rounded square root, with no fused multiply-add and no host mathematics
+call — so its answers are the same bits on .NET, under Fable and in every host that transcribes it, and a law-vector
+document per package holds those bits on .NET and under node.
+
+FSharp.Core-only and Fable-clean, over two packages of the [Fuaran.Core](https://github.com/Fuaran-Core/fuaran-core)
+substrate. Apache-2.0.
+
+These packages shipped from the [Fuaran.Core.Compute](https://github.com/Fuaran-Core/fuaran-core-compute) repository
+through `0.53.0` (and its `0.54.0` draft), beside its dataframe packages, and are produced here from `0.55.0` on a
+version line of their own. **The package ids and the namespaces are unchanged**: a consumer changes no `open` and no
+reference, only the producer it restores from. Why they moved is [`D804.1`](docs/decisions/D0804.1.md).
+
+## Packages
+
+| Package | What it owns | Built over |
+|---|---|---|
+| **`Fuaran.Compute.Solvers`** | pinned root finding, one-dimensional minimisation and damped iteration at the bottom of the graph, generic over the caller's functions (`DECISIONS.md` D77): `StoppingRule`, the one value every solver takes (a cap and a test from a closed set: an absolute step, a relative change against a stated floor, a bracket width in units in the last place, a function value of exactly zero), with the answer naming the arm that stopped it and the iteration, and a cap reached answered as `NotConverged`, never as a convergence; `Root.bisect`; `Root.bracketedNewton` (Newton's step from the caller's `f` and `f′`, kept inside a bracket every iteration narrows, the midpoint taken instead when a step leaves the bracket or the last narrowing fell short of the fraction the caller states); `Root.integerSearch` (the smallest integer in a bracket at which a rising function reaches a target); `Minimise.goldenSection`, its two constants written as literals; and `Damped.iterate`, the accept-or-halve loop of an iteratively reweighted fit, given the caller's step, admissibility test, objective and midpoint. Each is `+ − × ÷` and comparisons in one order, with no fused multiply-add and no host mathematics call, so a solver given pinned functions makes the same decisions and answers the same bits on every host; every refusal is named (`RuleInvalid`, `BracketInvalid`, `NotFinite`, `NotConverged`, `StepRefused`, `HalvingExhausted`). `SolversOperations.exactness` classifies every operation and `SolversLaws.laws` is the law family | FSharp.Core only |
+| **`Fuaran.Compute.Elementary`** | the scalar pinned mathematics, one step above `Solvers` at the bottom of the graph (`DECISIONS.md` D52, D74): `Elementary.exp`, `ln`, `log10` and the float-exponent `pow`, each answered first by D43's special-value table (`expTable`, `lnTable`, `powTable`, published as data), and `erfc` with the normal distribution, density and quantile (`normalCdf`, `normalDensity`, `normalQuantile`, D58) — each one argument reduction and one polynomial in `+ − × ÷` and comparisons, within one ulp of the true value and byte-identical on every host that transcribes it; the pinned `sin`, `cos`, `sinCos`, `atan` and `atan2` (D84), each behind its own table (`sinTable`, `cosTable`, `atanTable`, `atan2Table`, IEEE 754's quadrant table in full), the argument reduced exactly at every finite double so a large one is answered as accurately as a small one, each form chosen by measurement against a fifty-digit reference and within one unit in the last place over the measured sample (a wider search of each function's worst inputs finds none a whole unit from the true value: D84 item 9); the pinned SplitMix64 generator `Rng` (`ofSeed`, `next`, `uniform53`, `below`, D76), computed in 16-bit limbs so every host draws the same bits; the pinned special functions `Special` (`gammaLn`, `gamma`, `betaLn`, `beta`, `regularizedGammaP`, `regularizedGammaQ`, `regularizedBeta`, `inverseRegularizedBeta`, `polygamma`, `digamma`, `trigamma`, D78, and the incomplete beta function's complement and its inverse, `regularizedBetaComplement` and `inverseRegularizedBetaComplement`, D81), each chosen by measurement against a fifty-digit reference with its accuracy stated by range, and the module where the next special function lands; every operation's exactness class (`ElementaryOperations.exactness`) and `ElementaryLaws.laws`; no fused multiply-add and no host mathematics call | `Solvers` |
+| **`Fuaran.Compute.Distributions`** | pinned probability distributions over the special functions (`DECISIONS.md` D79): the cumulative distribution function and the quantile of the standard normal (`Normal.cdf`, `Normal.quantile`, which are `Elementary`'s `normalCdf` and `normalQuantile` under the distribution's name), Student's t (`StudentT.cdf ν x`, `StudentT.quantile ν p`), the chi-square (`ChiSquare.cdf k x`, `ChiSquare.quantile k p`) and Fisher's F (`FisherF.cdf d1 d2 x`, `FisherF.quantile d1 d2 p`), at any degrees of freedom above zero, an integer or not. Each is `+ − × ÷ √`, comparisons and `Elementary`'s pinned functions in one order, so it answers the same bits on every host that transcribes it: the t and the F read the incomplete beta function, its complement and their inverses (D81) and iterate nothing; the chi-square quantile is `Root.bracketedNewton` on the incomplete gamma function under a stated `StoppingRule`. A lower tail keeps its relative accuracy, a quantile is odd about one half bit for bit, and the special-value table is stated on each function (NaN for a parameter that is not above zero and finite and for a probability outside `[0, 1]`; the distribution's bounds at `p = 0` and `p = 1`). The accuracy is measured against a fifty-digit reference and stated by range in D79 and, re-measured to a million degrees of freedom, in D81; it inherits the special functions' own. `DistributionsOperations.exactness` classifies every operation and `DistributionsLaws.laws` is the law family; no fused multiply-add and no host mathematics call | `Solvers`, `Elementary` |
+| **`Fuaran.Compute.LinearAlgebra`** | a small dense linear-algebra contract in which every operation runs in one pinned floating-point order, so its answers are byte-identical on .NET, under Fable and in every host that ports it (`DECISIONS.md` D49, D50): an opaque immutable column-major `Matrix` (`Matrix.init` / `identity` / `ofColumns` / `column` / `transpose`), vectors as the substrate's `Vector<float>` (a float column is an input without a copy), levels 1 to 3 in module `Blas` (`dot`, `axpy`, `scale`, `add`, `sub`, the scaled `norm2`, `gemv` in column-axpy order, `gemm` in per-element `k` order, `gram`), the checked `UpperTriangular` with `solveUpper` / `solveUpperT`, the one `Givens` rotation, the batch `QR.householder` / `QR.pivoted` with D49's one rank rule, the bit-exact matrix codec `LinAlgWire` (D51), typed `LinAlgError`s, canonical NaN out, every operation's exactness class (`Operations.exactness`), and `LinearAlgebraLaws.laws`; matrix operations only, depending on no other package here (D75); no fused multiply-add on any host | `Fuaran.Core.Column`, `Fuaran.Core.Wire` |
+| **`Fuaran.Compute.Regression`** | regression modelling over the matrix operations, every answer byte-identical on .NET, under Fable and in every host that ports it (`DECISIONS.md` D49, D75): least squares by a streaming Givens QR (`QRAccumulator`: O(p²) state, weighted rows, `LeastSquares.ofAccumulator` / `solve` with aliased columns reported), its bit-exact codec `RegressionWire` so a primed fit survives a restart (D51), generalised linear models by IRLS in `Glm` over `Fuaran.Compute.Elementary`'s pinned functions (`Glm.fit`, `Glm.nullDeviance`: Gaussian, Poisson, quasi-Poisson, Gamma, Tweedie, binomial, quasi-binomial, inverse Gaussian and negative binomial families under the identity, log, logit, probit, cloglog, inverse, inverse-square and square-root links, D55, D57, D58), sandwich standard errors HC0 to HC3 (`RobustVariant`, `LeastSquares.robustStandardErrors`, `Glm.robustStandardErrors`, D57), every operation's exactness class (`RegressionOperations.exactness`), and `RegressionLaws.laws`; no fused multiply-add on any host | `LinearAlgebra`, `Elementary`, `Solvers`, `Fuaran.Core.Column`, `Fuaran.Core.Wire` |
+
+Dependency order, the order of the table and of `pack.ps1`: `Solvers` → `Elementary` → `Distributions` →
+`LinearAlgebra` → `Regression`. **This table is a derived roster, not a hand-kept list**: the suite holds its rows
+equal to the packable projects under `src/`. A `DECISIONS.md` `D<n>` citation here and in the sources names the
+decision record of the Fuaran.Core.Compute repository, where these packages' contracts were made
+([`D804.1`](docs/decisions/D0804.1.md) item 4).
+
+## How it sits on the substrate
+
+`Fuaran.Compute.LinearAlgebra` and `Fuaran.Compute.Regression` stand on two `Fuaran.Core` packages and on nothing
+above them: `Fuaran.Core.Column`, whose `Vector<float>` is every vector here (a float column is an input without a
+copy), and `Fuaran.Core.Wire`, the canonical JSON a matrix and an accumulator travel through. Both are taken **by
+package**, at one pin (`FuaranCoreVersion` in [`Directory.Packages.props`](Directory.Packages.props)), and the
+`Compute boundary` tests refuse a third — or any reference that is not a public package. `Solvers`, `Elementary` and
+`Distributions` take nothing of the substrate.
+
+## Law vectors
+
+Each package's answers over authored hard inputs are committed under [`conformance/laws/`](conformance/laws/) —
+`solvers-laws.json`, `elementary-laws.json`, `distributions-laws.json`, `linear-algebra-laws.json` and
+`regression-laws.json`. The suite renders each document afresh on .NET and, through the Fable compiler the tool
+manifest pins, under node, and compares both with the committed file byte for byte; a host that ports a package
+certifies against the same file. `dotnet run --project tests/Fuaran.Compute.Math.Tests -- --emit-laws` re-emits them.
+The fifty-digit references the elementary, special and distribution vectors carry were computed by the Python scripts
+beside the suite (`SpecialReference/`, `DistributionsReference/`, `fixtures/glm-reference/`).
+
+## Building and testing
+
+Requirements: the .NET SDK pinned in [`global.json`](global.json), and node on `PATH`.
+
+```powershell
+./run.ps1            # restore tools, format, sweep, build, test
+./verify.ps1         # format-check + publication sweep + build + tests (the gate)
+./verify.ps1 -Configuration Release   # the gate in Release, as the publish workflow runs it
+./pack.ps1           # the five packages into a local folder feed
+```
+
+The substrate packages restore from nuget.org; `nuget.config` also names a local folder feed so a
+maintainer's fresh pack of the substrate shadows the released package at the same version.
+
+## Releases
+
+A `v*` tag runs [`.github/workflows/publish-packages.yml`](.github/workflows/publish-packages.yml),
+which runs the gate in Release, packs every packable project under `src/` (the five in the table above)
+with its snupkg of symbols, pushes them to nuget.org under **Trusted Publishing** — an OIDC exchange, no
+API key — and then asks nuget.org for each of the five ids at the tagged version.
+**The nuget.org trusted-publishing policy for THIS repository
+(`Fuaran-Core/fuaran-compute-math`, workflow `publish-packages.yml`) must be registered by the package
+owner before the first tag**; until it is, the run fails at the `NuGet/login` step. That failure
+reads like an authentication problem and is the missing registration. A branch push publishes
+nothing. [`docs/releases/`](docs/releases/README.md) records each version's changes by class, a file per change,
+against the contract in [`STABILITY.md`](STABILITY.md).
+
+## Decisions
+
+Every decision made in this repository is a file of its own under [`docs/decisions/`](docs/decisions/), named for the
+phase that made it and cited `D<phase>.<n>` ([`D804.1`](docs/decisions/D0804.1.md), the cut). The decisions these
+packages were built under before it are the Fuaran.Core.Compute repository's, cited `DECISIONS.md` `D<n>`.
+
+## License
+
+Apache-2.0 — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
