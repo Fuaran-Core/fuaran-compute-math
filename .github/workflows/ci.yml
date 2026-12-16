@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # Both configurations, because they ship differently: Debug is the contributor's own path
+  # (`./verify.ps1`), Release is what publish-packages verifies and then packs `--no-build`. A
+  # Release-only red (an optimiser-sensitive answer) shows on the commit that caused it, not on a tag
+  # push. Each leg runs the whole suite, whose node leg compiles every law family with the Fable
+  # compiler the tool manifest pins and holds each law-vector document byte for byte under node.
+  verify:
+    name: verify (${{ matrix.configuration }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    steps:
+      # The package-roster and surface checks read the repository's release TAGS: fetch the history
+      # and the tags, or a tag-less shallow clone reads as "nothing released yet".
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      # The node leg runs the Fable output under node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # nuget.config names a local folder feed two levels above the repository (the development
+      # loop's); NuGet refuses a missing folder source (NU1301), so an empty one is minted here and
+      # every Fuaran.Core package restores from nuget.org, exactly as an outside clone's does.
+      - name: Create the empty local feed directory
+        run: mkdir -p ../../local-nuget-feed
+      # The repository gate — the same command contributors run locally, so CI and local never
+      # diverge: tool restore + fantomas --check + the publication sweep + build + tests.
+      - name: Verify (./verify.ps1 -Configuration ${{ matrix.configuration }})
+        shell: pwsh
+        run: ./verify.ps1 -Configuration ${{ matrix.configuration }}

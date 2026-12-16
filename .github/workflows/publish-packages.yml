@@ -1,0 +1,119 @@
+name: publish-packages
+
+# Released distribution channel for this repository's five packages (Fuaran.Compute.Solvers,
+# Fuaran.Compute.Elementary, Fuaran.Compute.Distributions, Fuaran.Compute.LinearAlgebra,
+# Fuaran.Compute.Regression):
+# nuget.org — the public, no-auth-restore channel. Set <Version> in Directory.Build.props, commit,
+# then tag vX.Y.Z and push the tag to trigger this workflow. A branch push reaches no job here.
+# Re-runs of the same tag are idempotent (--skip-duplicate).
+#
+# BEFORE THE FIRST TAG: the nuget.org Trusted Publishing policy for THIS repository
+# (Fuaran-Core/fuaran-compute-math, workflow publish-packages.yml) must be registered by the package
+# owner. Until it is, the run fails at the NuGet/login step — which reads like an authentication
+# problem and is the missing registration. These five ids were published from the
+# Fuaran-Core/fuaran-core-compute repository through 0.53.0 (D804.1); a policy names a repository,
+# so that repository's policy does not cover a push from this one.
+#
+# A publish is the repository's own gate in Release, and the pack is `--no-build` over THAT output:
+# `verify.ps1 -Configuration Release` builds and runs the whole suite, the node leg included, and the
+# assemblies it verified are the assemblies that ship, not a second build of the same sources.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # `id-token: write` lets the job request the GitHub OIDC token that
+  # nuget.org's Trusted Publishing exchange turns into a short-lived API key.
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      # The gate below reads the repository's release TAGS (the package-roster and surface checks),
+      # exactly as ci.yml's does: the history and the tags, not a depth-1 clone.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # nuget.config names a local folder feed two levels above the repository (the development
+      # loop's); NuGet refuses a missing folder source (NU1301), so an empty one is minted here and
+      # every Fuaran.Core package restores from nuget.org.
+      - name: Create the empty local feed directory
+        run: mkdir -p ../../local-nuget-feed
+      # The tag names the version the packages carry, or nothing is published: a tag cut over a
+      # commit whose <Version> says otherwise would push packages the tag does not describe.
+      - name: The tag is the standing <Version>
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content -Raw Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ("v$version" -ne '${{ github.ref_name }}') {
+            Write-Host "the tag is ${{ github.ref_name }} and <Version> is $version"
+            exit 1
+          }
+      - name: Verify the Release build (./verify.ps1 -Configuration Release)
+        shell: pwsh
+        run: ./verify.ps1 -Configuration Release
+      - name: Pack what was verified (every packable src project, --no-build)
+        run: dotnet pack Fuaran.Compute.Math.slnx -c Release --no-build -o ${{ runner.temp }}/nupkgs
+      # Auth is Trusted Publishing (OIDC): a policy on nuget.org (repo owner / repo / this
+      # workflow's file name) exchanges the job's OIDC token for a 1-hour API key — no long-lived
+      # key secret to rotate.
+      - name: NuGet login (OIDC → temp API key)
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: ajwillshire # the policy creator (a nuget.org profile name is public, not a secret)
+      # The snupkg beside each nupkg is pushed with it.
+      - name: Push to nuget.org
+        run: >
+          dotnet nuget push "${{ runner.temp }}/nupkgs/*.nupkg"
+          --source https://api.nuget.org/v3/index.json
+          --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          --skip-duplicate
+      # A push nuget.org accepted is not yet a package a consumer can restore: ask the registry's
+      # package-content index for every one of the five ids at the version just pushed, and fail the
+      # run when one is still absent after indexing has had its time.
+      - name: Probe nuget.org for all five ids
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content -Raw Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $ids = @(
+            'Fuaran.Compute.Solvers'
+            'Fuaran.Compute.Elementary'
+            'Fuaran.Compute.Distributions'
+            'Fuaran.Compute.LinearAlgebra'
+            'Fuaran.Compute.Regression'
+          )
+          $missing = @($ids)
+          for ($attempt = 1; $attempt -le 30 -and $missing.Count -gt 0; $attempt++) {
+            $still = @()
+            foreach ($id in $missing) {
+              $url = "https://api.nuget.org/v3-flatcontainer/$($id.ToLowerInvariant())/index.json"
+              try {
+                $versions = (Invoke-RestMethod -Uri $url -TimeoutSec 30).versions
+              } catch {
+                $versions = @()
+              }
+              if ($versions -notcontains $version) { $still += $id }
+            }
+            $missing = $still
+            if ($missing.Count -gt 0) {
+              Write-Host "attempt ${attempt}: not yet served at ${version}: $($missing -join ', ')"
+              Start-Sleep -Seconds 60
+            }
+          }
+          if ($missing.Count -gt 0) {
+            Write-Host "nuget.org does not serve these ids at ${version}: $($missing -join ', ')"
+            exit 1
+          }
+          Write-Host "nuget.org serves all five ids at $version"
