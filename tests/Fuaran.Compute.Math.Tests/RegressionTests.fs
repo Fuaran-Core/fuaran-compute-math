@@ -116,7 +116,7 @@ let tests =
               | None -> ()
               | Some d ->
                   failtestf
-                      "%s is stale at line %d:\n  committed: %A\n  rendered:  %A\n  Remedy: dotnet run --project tests/Fuaran.Core.Compute.Tests -- --emit-laws"
+                      "%s is stale at line %d:\n  committed: %A\n  rendered:  %A\n  Remedy: dotnet run --project tests/Fuaran.Compute.Math.Tests -- --emit-laws"
                       RegressionVectors.fileName
                       d.Line
                       d.Committed

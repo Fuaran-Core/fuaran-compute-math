@@ -178,7 +178,7 @@ let tests =
               | None -> ()
               | Some d ->
                   failtestf
-                      "%s is stale at line %d:\n  committed: %A\n  rendered:  %A\n  Remedy: dotnet run --project tests/Fuaran.Core.Compute.Tests -- --emit-laws"
+                      "%s is stale at line %d:\n  committed: %A\n  rendered:  %A\n  Remedy: dotnet run --project tests/Fuaran.Compute.Math.Tests -- --emit-laws"
                       LinearAlgebraVectors.fileName
                       d.Line
                       d.Committed
@@ -244,7 +244,7 @@ let tests =
                   Path.Combine(
                       root,
                       "tests",
-                      "Fuaran.Core.Compute.Tests",
+                      "Fuaran.Compute.Math.Tests",
                       "LinearAlgebraNode",
                       "LinearAlgebraNode.fsproj"
                   )
@@ -255,12 +255,12 @@ let tests =
                       .Substring(0, 12)
                       .ToLowerInvariant()
 
-              // Keyed on the checkout, and mirroring the repository's layout under it, for the reasons
-              // PooledLawTests gives: the linked vector file lands beside the output directory.
+              // Keyed on the checkout, so two checkouts never share a scratch directory, and mirroring the
+              // repository's layout under it: the linked vector file lands beside the output directory.
               let scratch = Path.Combine(Path.GetTempPath(), "fuaran-compute-linalg-node-" + key)
 
               let out =
-                  Path.Combine(scratch, "tests", "Fuaran.Core.Compute.Tests", "LinearAlgebraNode")
+                  Path.Combine(scratch, "tests", "Fuaran.Compute.Math.Tests", "LinearAlgebraNode")
 
               if Directory.Exists scratch then
                   Directory.Delete(scratch, true)
@@ -280,17 +280,14 @@ let tests =
                   let lines = transcript.Replace("\r\n", "\n").Split('\n')
 
                   // Phase 630: the leg prints the elementary package's document beside this one, and since
-                  // Phase 632 the regression package's, since Phase 633 the solvers package's, since
-                  // Phase 618 the distributions package's, since Phase 727 the geometric algebra
-                  // package's, and since Phase 731 its op algebra's.
+                  // Phase 632 the regression package's, since Phase 633 the solvers package's, and since
+                  // Phase 618 the distributions package's.
                   for fileName in
                       [ LinearAlgebraVectors.fileName
                         ElementaryVectors.fileName
                         RegressionVectors.fileName
                         SolversVectors.fileName
-                        DistributionsVectors.fileName
-                        GeometricAlgebraVectors.fileName
-                        GeometricAlgebraOpsVectors.fileName ] do
+                        DistributionsVectors.fileName ] do
                       let first = Array.findIndex (fun l -> l = "BEGIN " + fileName) lines
                       let last = Array.findIndex (fun l -> l = "END " + fileName) lines
                       // The document ends in a newline and `printfn` adds one more: drop that one.

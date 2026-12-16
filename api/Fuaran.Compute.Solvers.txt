@@ -1,6 +1,6 @@
 # Fuaran.Compute.Solvers — public contract surface (Phase 183).
 # GENERATED from the built assembly's IL metadata. Do not hand-edit: regenerate with
-#   CORE_APPROVE_API=1 dotnet run --project tests/Fuaran.Core.Compute.Tests
+#   CORE_APPROVE_API=1 dotnet run --project tests/Fuaran.Compute.Math.Tests
 # and stage the baselines you meant to move BY NAME — the switch rewrites them all.
 # One ordinal-sorted line per externally-visible type, member, record field and union case.
 # See STABILITY.md "Public-surface baselines" for what each move class means.

@@ -38,8 +38,8 @@
   </ItemGroup>
   <ItemGroup>
     <!-- The suite holds the native kernels byte-equal to the portable ones. -->
-    <InternalsVisibleTo Include="Fuaran.Core.Compute.Tests" />
-    <!-- The benchmark harness times the portable rotation against the native one. -->
+    <InternalsVisibleTo Include="Fuaran.Compute.Math.Tests" />
+    <!-- The benchmark harness (the Fuaran.Core.Compute repository's) times the portable rotation against the native one. -->
     <InternalsVisibleTo Include="Fuaran.Core.Compute.Benchmarks.Node" />
     <!-- Phase 632 - regression modelling left this package for its own, and its unchanged bodies read
          the kernels (`Kernels.adopt`, `canonical`, `lend`, `norm2Pair`, `rotateNative`), the rank rule,

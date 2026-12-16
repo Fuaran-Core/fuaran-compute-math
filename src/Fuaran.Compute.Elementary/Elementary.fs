@@ -34,7 +34,7 @@ open System
 //  exactly. The two kernels are the Taylor polynomials `Special`'s reflections
 //  read; `atan` is fdlibm's `s_atan.c` with its published coefficients, and
 //  `atan2` carries its quotient's remainder. Every constant is printed by
-//  tests/Fuaran.Core.Compute.Tests/SpecialReference/trig_reference.py, which
+//  tests/Fuaran.Compute.Math.Tests/SpecialReference/trig_reference.py, which
 //  also computes every reference the trigonometric vectors carry; the accuracy
 //  measured for each is in D84 and benchmarks/results/.
 //

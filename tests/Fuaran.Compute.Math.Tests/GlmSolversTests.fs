@@ -21,7 +21,7 @@ module Fuaran.Compute.Tests.GlmSolversTests
 //  stop sooner.
 //
 //  The record is regenerated only with a decision that moves those bits:
-//    CORE_APPROVE_GLM_BITS=1 dotnet run --project tests/Fuaran.Core.Compute.Tests -- --filter "Phase 634 - Glm calls the solvers"
+//    CORE_APPROVE_GLM_BITS=1 dotnet run --project tests/Fuaran.Compute.Math.Tests -- --filter "Phase 634 - Glm calls the solvers"
 // ============================================================================
 
 open System
@@ -76,7 +76,7 @@ let private link (name: string) : GlmLink =
 let private referenceCases () : Case list =
     let path =
         Snapshots.repoFile (
-            Path.Combine("tests", "Fuaran.Core.Compute.Tests", "fixtures", "glm-reference", "general.json")
+            Path.Combine("tests", "Fuaran.Compute.Math.Tests", "fixtures", "glm-reference", "general.json")
         )
 
     use doc = JsonDocument.Parse(File.ReadAllText path)
@@ -190,7 +190,7 @@ let private render (c: Case) (label: string) (control: GlmControl) : string =
             g.Alternations
 
 let private recordPath () =
-    Snapshots.repoFile (Path.Combine("tests", "Fuaran.Core.Compute.Tests", "fixtures", "glm-reference", "glm-bits.txt"))
+    Snapshots.repoFile (Path.Combine("tests", "Fuaran.Compute.Math.Tests", "fixtures", "glm-reference", "glm-bits.txt"))
 
 let private rendered () : string list =
     [ for c in referenceCases () @ authoredCases () do

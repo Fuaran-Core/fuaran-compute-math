@@ -6,80 +6,11 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <!-- The repository root, the UTF-8 child-process reader, the committed conformance/ directory
-         and the shared-corpus lookup: the infrastructure the law-vector legs read. -->
-    <!-- Phase 423: the suite's total column-from-cells builder over Core 1.0.0's `Column.ofCells`. -->
-    <Compile Include="KitColumn.fs" />
+    <!-- The repository root, the UTF-8 child-process reader and the committed conformance/ directory:
+         the infrastructure the law-vector legs read. -->
     <Compile Include="Snapshots.fs" />
     <Compile Include="ChildProcess.fs" />
     <Compile Include="OwnedConformance.fs" />
-    <Compile Include="SiblingCorpus.fs" />
-    <!-- The law-family roster share this repository ships; early, because the roster, census
-         and vacuity checks below read it. -->
-    <Compile Include="KitRoster.fs" />
-    <!-- Phase 342: the transform vectors' declared sample, and the prepared-result law over it. Both
-         Fable-clean; the node benchmark harness compiles them too. -->
-    <Compile Include="TransformVectorSample.fs" />
-    <!-- Phase 604 - the declared pipelines the pipeline hash is held to on both hosts (Fable-clean; the
-         node leg links it). Before PooledLawTests.fs, which compares the node leg's hashes with these. -->
-    <Compile Include="PipelineHashSample.fs" />
-    <Compile Include="PreparedResultLaw.fs" />
-    <Compile Include="DataFrameTests.fs" />
-    <!-- Phase 626: the ColExpr authoring helpers build exactly the constructors' nodes. -->
-    <Compile Include="SyntaxTests.fs" />
-    <Compile Include="ConcurrentPipelinesTests.fs" />
-    <!-- Phase 375: the step as data, held byte-identical to the sequential member. The law is
-         Fable-clean; the node harness under benchmarks/results/ compiles it too. -->
-    <Compile Include="MorselHandOffLaw.fs" />
-    <Compile Include="MorselHandOffTests.fs" />
-    <!-- Phase 603: the pipeline-tree law vectors (Fable-clean; the node leg compiles them too), before
-         PooledLawTests.fs, which holds the node leg's render of them, and LawVectorExport.fs, which
-         writes their document. -->
-    <Compile Include="PipelineTreeVectors.fs" />
-    <!-- Phase 376: the worker pool's laws, Fable-clean; the node leg under Node/ compiles them too. -->
-    <Compile Include="PooledLaw.fs" />
-    <Compile Include="PooledLawTests.fs" />
-    <Compile Include="ColumnOpsTests.fs" />
-    <Compile Include="DeltaTests.fs" />
-    <Compile Include="IncrementalTests.fs" />
-    <Compile Include="IncrementalCorpusTests.fs" />
-    <Compile Include="ScalingTests.fs" />
-    <Compile Include="IncrementalTopNTests.fs" />
-    <!-- Phase 269 — the planner, pinned case by case. -->
-    <Compile Include="PlanTests.fs" />
-    <!-- Phase 277: decimal arithmetic in the evaluator. -->
-    <Compile Include="DecimalTests.fs" />
-    <Compile Include="DecimalVectorLaw.fs" />
-    <Compile Include="DecimalVectorTests.fs" />
-    <Compile Include="DateCompareTests.fs" />
-    <Compile Include="TimestampCompareTests.fs" />
-    <Compile Include="DecimalStrandTests.fs" />
-    <!-- Phase 281: the registered pipeline query. -->
-    <Compile Include="PipelineQueryTests.fs" />
-    <Compile Include="DeriveTypingTests.fs" />
-    <!-- Phase 739: the step reads and the verb names, and a go-red per wrong port. -->
-    <Compile Include="SchemaWalkReadsTests.fs" />
-    <!-- Phase 429: the unit rules, every refusal class, and a go-red per rule. -->
-    <Compile Include="UnitPropagationTests.fs" />
-    <Compile Include="FunctionsAndCurvesTests.fs" />
-    <!-- Phase 744: the knot parameter, its law family and a go-red per wrong port. -->
-    <Compile Include="KnotParamTests.fs" />
-    <Compile Include="FitTests.fs" />
-    <Compile Include="FitFamiliesTests.fs" />
-    <Compile Include="FitGeneralTests.fs" />
-    <Compile Include="PredictTests.fs" />
-    <!-- Phase 621: the seeded steps, KMeans and Bootstrap, over the pinned generator. -->
-    <Compile Include="SeededStepsTests.fs" />
-    <!-- Phase 617: the weighted aggregates over a weight column an Agg names. -->
-    <Compile Include="WeightedAggregateTests.fs" />
-    <Compile Include="IncrementalGroupByTests.fs" />
-    <Compile Include="IncrementalRefreshCostTests.fs" />
-    <Compile Include="IncrementalStateCodecTests.fs" />
-    <Compile Include="IncrementalWindowTests.fs" />
-    <Compile Include="PreparedEditRefreshTests.fs" />
-    <!-- Phase 250's composition, carried from the substrate's suite by Phase 261: deltaOf,
-         changedColumns and the sheet that drives Propagation over Incremental through them. -->
-    <Compile Include="PropagationCompositionTests.fs" />
     <!-- Phase 590: the linear-algebra law vectors (Fable-clean; the node leg under LinearAlgebraNode/
          compiles them too) and the suite over the package. Before LawVectorExport.fs, whose emitted
          list names the vector file. -->
@@ -106,14 +37,6 @@
          ElementaryVectors.fs, whose float cell they render through; before LinearAlgebraTests.fs, whose
          node leg compares their document. -->
     <Compile Include="DistributionsVectors.fs" />
-    <!-- Phase 727: the geometric algebra vectors (Fable-clean; the same node leg compiles them). After
-         ElementaryVectors.fs, whose float cell they render through; before LinearAlgebraTests.fs, whose
-         node leg compares their document. -->
-    <Compile Include="GeometricAlgebraVectors.fs" />
-    <!-- Phase 731: the op algebra's vectors (Fable-clean; the same node leg compiles them). After
-         GeometricAlgebraVectors.fs, whose cells they render through; before LinearAlgebraTests.fs, whose
-         node leg compares their document. -->
-    <Compile Include="GeometricAlgebraOpsVectors.fs" />
     <Compile Include="LinearAlgebraTests.fs" />
     <Compile Include="RegressionTests.fs" />
     <!-- Phase 633: the suite over Fuaran.Compute.Solvers. -->
@@ -122,92 +45,37 @@
     <Compile Include="GlmSolversTests.fs" />
     <!-- Phase 618: the suite over Fuaran.Compute.Distributions. -->
     <Compile Include="DistributionsTests.fs" />
-    <!-- Phase 727: the suite over Fuaran.Compute.GeometricAlgebra. -->
-    <Compile Include="GeometricAlgebraTests.fs" />
-    <!-- Phase 728: the conformal objects of the same package, and their go-red witnesses. -->
-    <Compile Include="ConformalTests.fs" />
-    <!-- Phase 729: the suite over the versors of Fuaran.Compute.GeometricAlgebra. -->
-    <Compile Include="VersorTests.fs" />
-    <!-- Phase 730: the specialised products of Fuaran.Compute.GeometricAlgebra, held to the general
-         product's bits, and the functions that reach them (DECISIONS.md D89). After VersorTests.fs,
-         whose dispatch it reads. -->
-    <Compile Include="SpecialisedProductTests.fs" />
-    <!-- Phase 731: the suite over Fuaran.Compute.GeometricAlgebraOps. After ConformalTests.fs, whose
-         source census and cell text it reads. -->
-    <Compile Include="GeometricAlgebraOpsTests.fs" />
     <Compile Include="LawVectorExport.fs" />
-    <Compile Include="LawVectorTests.fs" />
     <!-- The package roster held to the tree (the README table, the release entry under
-         docs/releases/ for the standing Version, the release tags), and the committed public-surface baseline per
-         package under api/, rendered from IL metadata and classified when it moves. -->
-    <!-- The families this repository ships, held to its assembly, its census and its reference
-         runs. WitnessTaking before Vacuity, which reuses its reference pipelines; after
-         LawVectorExport.fs, whose transform sample the census runs. -->
-    <Compile Include="ConformanceFamiliesTests.fs" />
-    <Compile Include="WitnessTakingFamiliesTests.fs" />
-    <Compile Include="SampleAdequacyTests.fs" />
-    <Compile Include="ConformanceVacuityTests.fs" />
+         docs/releases/ for the standing Version, the release tags), and the committed public-surface
+         baseline per package under api/, rendered from IL metadata and classified when it moves. -->
     <Compile Include="PackageRosterTests.fs" />
     <Compile Include="PublicSurfaceTests.fs" />
     <!-- Phase 795: every packable assembly's XML documentation file in this suite's output, and the
          packaging contract Directory.Build.props states. After PackageRosterTests.fs, whose roster it reads. -->
     <Compile Include="PackageDocsTests.fs" />
-    <!-- The compute boundary, held from this side: the substrate by package, and only the four
-         packages the strand stands on. After PublicSurfaceTests, whose assembly locator it reuses. -->
     <!-- The committed WIRE-surface baseline per wire-bearing package (api/wire/). Reads
          PublicSurfaceTests.fs and PackageRosterTests.fs, so it follows both. -->
     <Compile Include="WireSurfaceTests.fs" />
-    <!-- Phase 604 - the pipeline wire specification's corpus: the emitter and resolver over the
-         wire-surface harness's documents, and the certification against the specification's committed
-         corpus. After WireSurfaceTests.fs, whose harness the emitter reads. -->
-    <Compile Include="PipelineSpecCorpus.fs" />
-    <Compile Include="PipelineSpecTests.fs" />
-    <!-- Phase 603: the suite over Fuaran.Compute.PipelineTree. After WireSurfaceTests.fs, whose derived
-         document set is its every-Transform-case sample. -->
-    <Compile Include="PipelineTreeTests.fs" />
+    <!-- The boundary, held from this side: the substrate by package, and only the two packages these
+         stand on. After PublicSurfaceTests, whose assembly locator it reuses. -->
     <Compile Include="ComputeBoundaryTests.fs" />
-    <!-- The F* oracles as hosts: the extracted ColumnOps and Pipeline models run beside production
-         (the Proofs.Oracle family the proof leg's host step runs). -->
-    <Compile Include="ProofOracleTests.fs" />
-    <!-- The claims ladder held to the tree (Proofs.Ladder). After ProofOracleTests.fs, whose case
-         names the ladder reads. -->
-    <Compile Include="ProofsLadderTests.fs" />
-    <!-- The coverage declaration held to the tree, package by package and operation by operation
-         (Proofs.Coverage, Phase 432). After PackageRosterTests.fs, whose roster the package clause
-         reads. -->
-    <Compile Include="ProofCoverageTests.fs" />
     <Compile Include="GateReadsCensusTests.fs" />
-    <Compile Include="SelectTestsTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fuaran.Compute.Solvers\Fuaran.Compute.Solvers.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.Compute.Elementary\Fuaran.Compute.Elementary.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.Compute.Distributions\Fuaran.Compute.Distributions.fsproj" />
-    <ProjectReference Include="..\..\src\Fuaran.Compute.GeometricAlgebra\Fuaran.Compute.GeometricAlgebra.fsproj" />
-    <ProjectReference Include="..\..\src\Fuaran.Compute.GeometricAlgebraOps\Fuaran.Compute.GeometricAlgebraOps.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.Compute.LinearAlgebra\Fuaran.Compute.LinearAlgebra.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.Compute.Regression\Fuaran.Compute.Regression.fsproj" />
-    <ProjectReference Include="..\..\src\Fuaran.Compute.DataFrame\Fuaran.Compute.DataFrame.fsproj" />
-    <ProjectReference Include="..\..\src\Fuaran.Compute.ColumnOps\Fuaran.Compute.ColumnOps.fsproj" />
-    <ProjectReference Include="..\..\src\Fuaran.Compute.Conformance\Fuaran.Compute.Conformance.fsproj" />
-    <ProjectReference Include="..\..\src\Fuaran.Compute.PipelineQuery\Fuaran.Compute.PipelineQuery.fsproj" />
-    <ProjectReference Include="..\..\src\Fuaran.Compute.PipelineTree\Fuaran.Compute.PipelineTree.fsproj" />
-    <!-- The F*-extracted oracle (never packed; see proofs/README.md). -->
-    <ProjectReference Include="..\..\proofs\oracle\Fuaran.Core.Compute.Proofs.Oracle.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
     <PackageReference Include="Fuaran.Core.Column" />
-    <PackageReference Include="Fuaran.Core.Unit" />
     <PackageReference Include="Fuaran.Core.Wire" />
-    <PackageReference Include="Fuaran.Core.OpStream" />
+    <!-- TEST-ONLY: the corpus writer the law vectors are rendered through (CorpusFile). -->
     <PackageReference Include="Fuaran.Core.Conformance" />
-    <!-- TEST-ONLY: the composition suite drives the substrate's Propagation over a tree edited by
-         Ops. No packable project takes these (the Compute boundary tests read src/ only). -->
-    <PackageReference Include="Fuaran.Core.Propagation" />
-    <PackageReference Include="Fuaran.Core.Ops" />
-    <PackageReference Include="Fuaran.Core.Tree" />
     <PackageReference Include="Expecto" />
   </ItemGroup>
 </Project>

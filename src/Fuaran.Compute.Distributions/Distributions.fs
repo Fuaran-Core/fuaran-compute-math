@@ -22,7 +22,7 @@ open Fuaran.Compute.Elementary
 //  small one (Phase 636, DECISIONS.md D81).
 //
 //  The accuracy stated for each function is measured against a fifty-digit
-//  reference (`tests/Fuaran.Core.Compute.Tests/DistributionsReference/
+//  reference (`tests/Fuaran.Compute.Math.Tests/DistributionsReference/
 //  distributions_reference.py`, D79, D81 and benchmarks/results/), not proved,
 //  and it inherits the special functions' own (D78, D81).
 //

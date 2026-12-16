@@ -39,8 +39,8 @@
   </ItemGroup>
   <ItemGroup>
     <!-- The suite holds the accumulator's native fold byte-equal to the portable one. -->
-    <InternalsVisibleTo Include="Fuaran.Core.Compute.Tests" />
-    <!-- The benchmark harness times the accumulator over the portable rotation against the native one. -->
+    <InternalsVisibleTo Include="Fuaran.Compute.Math.Tests" />
+    <!-- The benchmark harness (the Fuaran.Core.Compute repository's) times the accumulator over the portable rotation against the native one. -->
     <InternalsVisibleTo Include="Fuaran.Core.Compute.Benchmarks.Node" />
   </ItemGroup>
 </Project>

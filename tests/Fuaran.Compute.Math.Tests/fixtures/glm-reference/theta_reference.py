@@ -7,7 +7,7 @@ nothing here is installed into the system Python and the environment is never co
     dotnet <bench>/Fuaran.Core.Compute.Benchmarks.Node.dll 5 glm > run.txt     (or the node leg)
     python theta_reference.py < run.txt
 
-The input is the benchmark's `glm` family (`benchmarks/Fuaran.Core.Compute.Benchmarks/GlmBench.fs`); only
+The input is the benchmark's `glm` family (`benchmarks/Fuaran.Core.Compute.Benchmarks/GlmBench.fs` in the Fuaran.Core.Compute repository); only
 the lines between `BEGIN glm-theta` and `END glm-theta` are read:
 
     means <case> <where> <y,...> <mu,...>                     the counts and the fixed means, as bit patterns

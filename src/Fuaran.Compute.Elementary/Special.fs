@@ -24,7 +24,7 @@ open Fuaran.Compute.Solvers
 //
 //  The two kernels' coefficients (`ln Γ` round its zeros at one and two, the
 //  digamma function round its positive root) are Chebyshev fits generated at
-//  fifty digits by `tests/Fuaran.Core.Compute.Tests/SpecialReference/
+//  fifty digits by `tests/Fuaran.Compute.Math.Tests/SpecialReference/
 //  special_reference.py`, which also computes every reference the vectors
 //  carry. The accuracy stated for each function is measured against that
 //  reference (D78, D81, D655.1 and benchmarks/results/), not proved.

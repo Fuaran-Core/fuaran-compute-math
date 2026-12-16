@@ -2,27 +2,25 @@ module Fuaran.Compute.Tests.GateReadsCensusTests
 
 // WHAT THIS REPOSITORY'S GATE READS — `gate-reads.json`, checked rather than trusted.
 //
-// Phase 892: retires the placeholder `**` wildcard in `gate-reads.json`. A tool that lands changes
+// Phase 892 (in the repository these packages were cut from; carried by Phase 804): no placeholder
+// `**` wildcard in `gate-reads.json`. A tool that lands changes
 // may stand on an earlier green run of `verify.ps1` across later commits only when none of them
 // touched a file the test suite or gate scripts open. `reads` names the non-default files the gate
-// opens beyond the .NET code-shaped default (sources, tests, proofs, build and project files, the
+// opens beyond the .NET code-shaped default (sources, tests, build and project files, the
 // gate entry scripts), and `notRead` waives, with a reason, any candidate path a static census
 // over-reports that a human has confirmed is not opened.
 //
 // Static census (following Fuaran.Core.Tests/GateReadsCensusTests.fs):
 //   * A test file reaches the repository only through a root locator (`repoRoot`, `projectDir`,
-//     `Snapshots.repoFile`, `OwnedConformance.root`, the walk to `Fuaran.Core.Compute.slnx`, or a
+//     `Snapshots.repoFile`, `OwnedConformance.root`, the walk to `Fuaran.Compute.Math.slnx`, or a
 //     directory walk over `d.FullName` / `dir.FullName`). In every file naming one, every quoted
 //     string matching a candidate file name or repo-relative path, and every `Path.Combine` prefix
 //     anchored at a locator, counts as a read.
 //   * `verify.ps1` and `run.ps1` are scanned for invoked helper scripts (`gates/check-publication-boundary.ps1`).
-//   * `proofs.json`'s `document` fields are checked against `reads` + `implied` because the ladder
-//     opens them through data rather than a test literal.
 //   * `gates/check-publication-boundary.ps1` sweeps `git ls-files` over all tracked files in `verify.ps1`
-//     and CI (`ci.yml`); excluding un-read benchmark records (`benchmarks/results/**`) and non-roster
-//     prose from `reads` makes them gate-inert for the test suite without omitting any file that tests/
-//     opens (`PackageRosterTests` opens `README.md`, `DECISIONS.md`, `STABILITY.md`, `docs/decisions/**`,
-//     `docs/releases/**`, and `fable-exclusions.json`).
+//     and CI (`ci.yml`); excluding non-roster prose from `reads` makes it gate-inert for the test suite
+//     without omitting any file that tests/ opens (`PackageRosterTests` opens `README.md`, `STABILITY.md`,
+//     `docs/decisions/**`, `docs/releases/**`, and `fable-exclusions.json`).
 
 open System
 open System.IO
@@ -30,7 +28,7 @@ open System.Text.Json
 open System.Text.RegularExpressions
 open Expecto
 
-let private solutionName = "Fuaran.Core.Compute.slnx"
+let private solutionName = "Fuaran.Compute.Math.slnx"
 let private recordName = "gate-reads.json"
 
 /// This file's own name: excluded from its own census, because its go-red fixtures quote paths on
@@ -79,10 +77,7 @@ let private everything = "**"
 let private implied =
     [ "src/**"
       "tests/**"
-      "proofs/**"
-      "tools/**"
       ".config/**"
-      "benchmarks/Fuaran.Core.Compute.Benchmarks/**"
       solutionName
       "Directory.Build.props"
       "Directory.Packages.props"
@@ -142,7 +137,7 @@ let private record =
 
 let private locator =
     Regex(
-        @"repoRoot|projectDir|Snapshots\.repoFile|OwnedConformance\.root|Fuaran\.Core\.Compute\.slnx|\b(d|dir)\.FullName",
+        @"repoRoot|projectDir|Snapshots\.repoFile|OwnedConformance\.root|Fuaran\.Compute\.Math\.slnx|\b(d|dir)\.FullName",
         RegexOptions.Compiled
     )
 
@@ -219,8 +214,6 @@ let scriptCensus (scripts: (string * string) list) (candidates: string list) : (
 
 // ── the real repository ──────────────────────────────────────────────────────────────────────────────
 
-// `wire-format-fixtures` and `Fuaran-Pipeline-Specification` are separate repositories checked out
-// under this root in CI: gitignored here, so nothing a commit to this repository can change.
 let private skippedDirs =
     set
         [ ".git"
@@ -230,10 +223,7 @@ let private skippedDirs =
           "node_modules"
           "fable_modules"
           ".fable"
-          ".fstar"
-          "TestResults"
-          "wire-format-fixtures"
-          "Fuaran-Pipeline-Specification" ]
+          "TestResults" ]
 
 let private files =
     lazy
@@ -268,31 +258,6 @@ let private allCensusHits () =
     @ scriptCensus (gateScripts ()) (candidates ())
     |> List.groupBy fst
     |> List.map (fun (p, xs) -> p, xs |> List.collect snd |> List.distinct)
-
-/// Every document `proofs.json` names — read by the suite through the ladder, so invisible to the
-/// literal census.
-let private ladderDocuments () : string list =
-    let p = Path.Combine(repoRoot.Value, "proofs.json")
-
-    if not (File.Exists p) then
-        []
-    else
-        use doc = JsonDocument.Parse(File.ReadAllText p)
-
-        let rec walk (e: JsonElement) : string list =
-            match e.ValueKind with
-            | JsonValueKind.Object ->
-                [ for prop in e.EnumerateObject() do
-                      if prop.Name = "document" && prop.Value.ValueKind = JsonValueKind.String then
-                          yield prop.Value.GetString()
-                      else
-                          yield! walk prop.Value ]
-            | JsonValueKind.Array ->
-                [ for x in e.EnumerateArray() do
-                      yield! walk x ]
-            | _ -> []
-
-        walk doc.RootElement |> List.distinct
 
 [<Tests>]
 let tests =
@@ -367,16 +332,6 @@ let tests =
                       (String.concat "\n  " unaccounted))
           }
 
-          test "THE SUITE — every document the proof ladder names is recorded as read" {
-              let reads = record.Value.Reads
-
-              let missing =
-                  ladderDocuments ()
-                  |> List.filter (fun d -> not (matchesAny implied d) && not (matchesAny reads d))
-
-              Expect.isEmpty missing (sprintf "proofs.json names documents the record does not read: %A" missing)
-          }
-
           test "THE SUITE — every recorded read names a file, so a rename cannot leave it stale" {
               let stale =
                   record.Value.Reads
@@ -399,14 +354,15 @@ let tests =
               Expect.isEmpty idle (sprintf "notRead entries no census hit needs any more — delete them: %A" idle)
           }
 
-          test "THE RECORD — archived benchmark results and non-roster prose remain gate-inert (outside reads)" {
+          test "THE RECORD — non-roster prose and the packing script remain gate-inert (outside reads)" {
               let reads = record.Value.Reads
 
               for inertPath in
-                  [ "benchmarks/results/2026-11-28-snapdragon-x1e80100-phase-655.md"
-                    "docs/incremental-evaluation.md"
-                    "docs/performance.md"
-                    "docs/units.md" ] do
+                  [ "CONTRIBUTING.md"
+                    "SECURITY.md"
+                    "NOTICE"
+                    "pack.ps1"
+                    ".github/workflows/ci.yml" ] do
                   Expect.isFalse
                       (matchesAny reads inertPath)
                       (sprintf "%s must stay outside `reads` so non-test edits remain gate-inert" inertPath)

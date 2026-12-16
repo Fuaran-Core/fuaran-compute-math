@@ -6,7 +6,7 @@ virtual environment exactly as `theta_reference.py` says; nothing is installed i
     dotnet <bench>/Fuaran.Core.Compute.Benchmarks.Node.dll 5 glm > run.txt     (or the node leg)
     python fit_reference.py < run.txt
 
-The input is the benchmark's `glm` family (`benchmarks/Fuaran.Core.Compute.Benchmarks/GlmBench.fs`); only the lines
+The input is the benchmark's `glm` family (`benchmarks/Fuaran.Core.Compute.Benchmarks/GlmBench.fs` in the Fuaran.Core.Compute repository); only the lines
 between `BEGIN glm-fits` and `END glm-fits` are read:
 
     fit <case> <y,...> ok <theta> <coefficients,...> <alternations>     the fit's answer, as bit patterns

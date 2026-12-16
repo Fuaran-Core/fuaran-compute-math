@@ -16,7 +16,7 @@ module Fuaran.Compute.Tests.PackageRosterTests
 // prose a person writes; a gate that generated that column would be describing the file
 // layout rather than the design.
 //
-// Ten properties, each with a go-red case beside it over synthetic input. The live case
+// Nine properties, each with a go-red case beside it over synthetic input. The live case
 // alone cannot show a classifier works — every one of these reads a real file that is
 // expected to be correct, so a classifier that matched nothing would pass all of them.
 //
@@ -31,17 +31,15 @@ module Fuaran.Compute.Tests.PackageRosterTests
 //      tagged, and the untagged standing `<Version>` is the DRAFT.
 //   7. Every slot is headed by its own version, and holds only entry files.
 //   8. STABILITY.md holds the contract and no release heading.
-//   9. DECISIONS.md is closed: it holds D1 to D91, each once, and every `## ` heading in it is one
-//      of those entries.
-//  10. Every name under `docs/decisions/` is a decision file, `D<phase>.<n>.md`, headed by its own
+//   9. Every name under `docs/decisions/` is a decision file, `D<phase>.<n>.md`, headed by its own
 //      name and phase, and a phase's decisions run from 1 with no gap.
 //
-// Properties 9 and 10 are Phase 735's (D735.1): the decision record left the one file every
-// change prepended to, for a file per decision named for the phase that made it, and they make
-// the old habit fail the gate rather than a review.
+// Property 9 is Phase 735's in the repository these packages were cut from (its D735.1): a decision is
+// a file of its own, named for the phase that made it, so two changes in flight never edit one file.
+// That repository's single-file record, which it closed at D91, was not carried here (D804.1).
 //
 // Phase 734 moved the record out of STABILITY.md into a directory per version with a file per
-// entry (DECISIONS.md D91), and properties 3 to 5 read it there. Properties 6 to 8 are that
+// entry, and properties 3 to 5 read it there. Properties 6 to 8 are that
 // phase's: 6 because `0.47.0` was found tagged under a DRAFT heading with properties 3 to 5
 // green, and 7 and 8 because a layout nothing reads is a layout that drifts back.
 //
@@ -202,7 +200,7 @@ let internal rosterDiff (packable: string list) (documented: string list) : stri
 let internal standingVersion (propsText: string) : string option =
     firstGroup (Regex @"<Version>([^<]*)</Version>") propsText
 
-/// The release record's directory, relative to the repository root (Phase 734, DECISIONS.md D91).
+/// The release record's directory, relative to the repository root (Phase 734).
 let internal releasesDir = Path.Combine("docs", "releases")
 
 /// One version's directory under `docs/releases/`, as read from the tree.
@@ -338,10 +336,10 @@ let internal staleDraftSentences (tags: Set<string>) (lines: string list) : (int
 /// `(major, minor, patch)`. ONE named constant, because the number is a judgement — it is
 /// the oldest slot whose record can still be written from evidence — and a judgement spelt
 /// in two places is a judgement that will disagree with itself. In this repository it is the
-/// FIRST version it emits (Phase 259): every earlier version of these packages was released
-/// from the Fuaran.Core repository and is recorded in that repository's release ledger, which
-/// this one's points to rather than restates.
-let internal entryHeaderFloor = (0, 33, 0)
+/// FIRST version it emits (Phase 804): every earlier version of these packages was released
+/// from the Fuaran.Core.Compute repository and is recorded in that repository's release record,
+/// which this one's points to rather than restates.
+let internal entryHeaderFloor = (0, 55, 0)
 
 /// True when every slot's heading reads DRAFT — the record's own statement that this repository has
 /// released nothing yet (Phase 259). It is what lets a clone holding NO release tag be read as "nothing
@@ -414,60 +412,8 @@ let internal readSlots (root: string) : ReleaseSlot list =
 
 // ---- the decision record (Phase 735, D735.1) -------------------------------
 
-/// The last number `DECISIONS.md` holds. The record is closed at it, and every decision since is a file under
-/// `docs/decisions/` (D735.1 item 5). ONE named constant, because it is the line between two records.
-let internal closedDecisionsLast = 91
-
 /// The directory a decision is written to from Phase 735 on, relative to the repository root.
 let internal decisionsDir = Path.Combine("docs", "decisions")
-
-let private decisionEntryRe =
-    Regex(@"^## \d{4}-\d{2}-\d{2} — D(\d{1,9}): \S", RegexOptions.Compiled)
-
-/// Findings against the closed record, each naming its line: a `## ` heading that is not an entry heading
-/// (`## <yyyy-mm-dd> — D<n>: <title>`, so an entry written in the new form lands here), an entry numbered
-/// above `last`, a number held twice, and a number from 1 to `last` the record no longer holds.
-let internal closedRecordFindings (last: int) (record: string) : string list =
-    let headings =
-        record.Replace("\r\n", "\n").Split('\n')
-        |> Array.toList
-        |> List.indexed
-        |> List.filter (fun (_, l) -> l.StartsWith("## ", StringComparison.Ordinal))
-        |> List.map (fun (i, l) -> i + 1, l)
-
-    let numbered =
-        headings
-        |> List.choose (fun (line, l) ->
-            let m = decisionEntryRe.Match l
-
-            if m.Success then
-                Some(line, int m.Groups[1].Value)
-            else
-                None)
-
-    let held = numbered |> List.map snd |> Set.ofList
-
-    [ for line, l in headings do
-          if not (decisionEntryRe.IsMatch l) then
-              yield
-                  sprintf
-                      "DECISIONS.md line %d is a `## ` heading and not an entry heading `## <yyyy-mm-dd> — D<n>: <title>`: %s"
-                      line
-                      (if l.Length > 100 then l.Substring(0, 100) + "…" else l)
-      for line, n in numbered do
-          if n < 1 || n > last then
-              yield sprintf "DECISIONS.md line %d adds D%d, and the record is closed at D%d" line n last
-      for n, at in numbered |> List.groupBy snd do
-          if at.Length > 1 then
-              yield
-                  sprintf
-                      "DECISIONS.md holds D%d %d times, at lines %s"
-                      n
-                      at.Length
-                      (at |> List.map (fst >> string) |> String.concat ", ")
-      for n in 1..last do
-          if not (held.Contains n) then
-              yield sprintf "DECISIONS.md no longer holds D%d: no entry of the closed record is renumbered or removed" n ]
 
 let private decisionFileRe =
     Regex(@"^D(\d{4,9})\.([1-9]\d{0,8})\.md$", RegexOptions.Compiled)
@@ -494,7 +440,7 @@ let internal decisionFileFindings (files: (string * string option) list) : strin
           if not (namedSet.Contains name) then
               yield
                   sprintf
-                      "docs/decisions/%s is not a decision file: a decision is `D<phase>.<n>.md`, the phase zero-padded to four digits and `<n>` from 1 (`D0735.1.md`)"
+                      "docs/decisions/%s is not a decision file: a decision is `D<phase>.<n>.md`, the phase zero-padded to four digits and `<n>` from 1 (`D0804.1.md`)"
                       name
       for name, phase, n, text in named do
           let lines = (defaultArg text "").Replace("\r\n", "\n").Split('\n') |> Array.toList
@@ -548,7 +494,7 @@ let private repoRoot () : string option =
     let rec climb (dir: string) (budget: int) : string option =
         if budget < 0 || isNull dir then
             None
-        elif File.Exists(Path.Combine(dir, "Fuaran.Core.Compute.slnx")) then
+        elif File.Exists(Path.Combine(dir, "Fuaran.Compute.Math.slnx")) then
             Some dir
         else
             match Directory.GetParent dir with
@@ -584,7 +530,7 @@ let private gitTags (root: string) : Result<Set<string>, string> =
 
 let private withRoot (f: string -> unit) =
     match repoRoot () with
-    | None -> failtest "could not locate the repository root (Fuaran.Core.Compute.slnx) from the CWD or the test binary"
+    | None -> failtest "could not locate the repository root (Fuaran.Compute.Math.slnx) from the CWD or the test binary"
     | Some root -> f root
 
 let private fileLines (path: string) =
@@ -689,36 +635,19 @@ let tests =
                           (String.concat ", " packable))
           }
 
-          test "DECISIONS.md is closed: it holds D1 to D91, each once, and nothing is added to it" {
-              // Phase 735 (D735.1): a decision since is a file of its own under docs/decisions/, so two
-              // changes in flight never edit one file or take one number. An entry added here is the old
-              // habit, and it is refused rather than read.
-              withRoot (fun root ->
-                  match
-                      closedRecordFindings closedDecisionsLast (File.ReadAllText(Path.Combine(root, "DECISIONS.md")))
-                  with
-                  | [] -> ()
-                  | found ->
-                      failtestf
-                          "%d finding(s) against the closed decision record:\n         %s\n       Remedy: a new decision is its own file, docs/decisions/D<phase>.<n>.md, cited D<phase>.<n>; DECISIONS.md holds D1 to D%d and is edited by no change (D735.1)."
-                          found.Length
-                          (String.concat "\n         " (List.truncate 10 found))
-                          closedDecisionsLast)
-          }
-
           test "every file under docs/decisions/ is a decision named for its phase and headed by its own name" {
               withRoot (fun root ->
                   let files = readDecisionFiles root
 
                   Expect.isTrue
-                      (files |> List.exists (fun (n, _) -> n = "D0735.1.md"))
-                      "docs/decisions/ holds D735.1, the decision that fixes its layout"
+                      (files |> List.exists (fun (n, _) -> n = "D0804.1.md"))
+                      "docs/decisions/ holds D804.1, the decision this repository's record starts from"
 
                   match decisionFileFindings files with
                   | [] -> ()
                   | found ->
                       failtestf
-                          "%d finding(s) under docs/decisions/:\n         %s\n       Remedy: a decision is docs/decisions/D<phase>.<n>.md, the phase zero-padded to four digits, headed `# D<phase>.<n>: <title>` with `**Date:** <yyyy-mm-dd>. **Phase:** <phase>.` on its third line (D735.1)."
+                          "%d finding(s) under docs/decisions/:\n         %s\n       Remedy: a decision is docs/decisions/D<phase>.<n>.md, the phase zero-padded to four digits, headed `# D<phase>.<n>: <title>` with `**Date:** <yyyy-mm-dd>. **Phase:** <phase>.` on its third line (CONTRIBUTING.md)."
                           found.Length
                           (String.concat "\n         " (List.truncate 10 found)))
           }
@@ -1108,47 +1037,6 @@ let tests =
                   "the untagged standing version not headed DRAFT is reported"
           }
 
-          test "the closed-record reader refuses an added, a new-form, a doubled and a removed entry" {
-              let record =
-                  String.concat
-                      "\n"
-                      [ "# decisions (newest first)"
-                        ""
-                        "A head note, which is not a heading."
-                        ""
-                        "## 2026-01-03 — D3: third"
-                        "### a sub-heading inside an entry is not an entry"
-                        "## 2026-01-02 — D2: second"
-                        "## 2026-01-01 — D1: first" ]
-
-              let withTop (heading: string) =
-                  record.Replace("## 2026-01-03", heading + "\n## 2026-01-03")
-
-              Expect.isEmpty (closedRecordFindings 3 record) "the closed record reads clean"
-
-              Expect.equal
-                  (closedRecordFindings 3 (withTop "## 2026-02-01 — D4: a new entry"))
-                  [ "DECISIONS.md line 5 adds D4, and the record is closed at D3" ]
-                  "an entry above the last number is refused by line"
-
-              Expect.equal
-                  (closedRecordFindings 3 (withTop "## 2026-02-01 — D735.1: the new form in the old file"))
-                  [ "DECISIONS.md line 5 is a `## ` heading and not an entry heading `## <yyyy-mm-dd> — D<n>: <title>`: ## 2026-02-01 — D735.1: the new form in the old file" ]
-                  "an entry in the new form written into the old file is refused"
-
-              Expect.equal
-                  (closedRecordFindings 3 (withTop "## 2026-02-01 — D2: second again"))
-                  [ "DECISIONS.md holds D2 2 times, at lines 5, 8" ]
-                  "a number taken twice is refused"
-
-              Expect.equal
-                  (closedRecordFindings 3 (record.Replace("## 2026-01-02 — D2: second\n", "")))
-                  [ "DECISIONS.md no longer holds D2: no entry of the closed record is renumbered or removed" ]
-                  "a removed entry is refused"
-
-              Expect.equal (closedRecordFindings 3 (record.Replace("\n", "\r\n"))) [] "CRLF line endings read the same"
-          }
-
           test "the decision-file reader refuses a misnamed file, a wrong header and a gap" {
               let decision (phase: int) (n: int) =
                   Some(
@@ -1168,7 +1056,7 @@ let tests =
 
               let notADecision name =
                   sprintf
-                      "docs/decisions/%s is not a decision file: a decision is `D<phase>.<n>.md`, the phase zero-padded to four digits and `<n>` from 1 (`D0735.1.md`)"
+                      "docs/decisions/%s is not a decision file: a decision is `D<phase>.<n>.md`, the phase zero-padded to four digits and `<n>` from 1 (`D0804.1.md`)"
                       name
 
               for name in

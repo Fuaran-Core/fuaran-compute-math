@@ -428,7 +428,7 @@ let tests =
               | None -> ()
               | Some d ->
                   failtestf
-                      "%s is stale at line %d:\n  committed: %A\n  rendered:  %A\n  Remedy: dotnet run --project tests/Fuaran.Core.Compute.Tests -- --emit-laws"
+                      "%s is stale at line %d:\n  committed: %A\n  rendered:  %A\n  Remedy: dotnet run --project tests/Fuaran.Compute.Math.Tests -- --emit-laws"
                       DistributionsVectors.fileName
                       d.Line
                       d.Committed
@@ -775,14 +775,12 @@ let tests =
                   [ typeof<Fuaran.Compute.Solvers.StoppingRule>.Assembly
                     typeof<Fuaran.Compute.Elementary.SpecialValue>.Assembly
                     typeof<Fuaran.Compute.LinearAlgebra.Matrix>.Assembly
-                    typeof<Fuaran.Compute.Regression.GlmFit>.Assembly
-                    typeof<Fuaran.Compute.Transform>.Assembly
-                    typeof<Fuaran.Compute.ColumnOp>.Assembly ]
+                    typeof<Fuaran.Compute.Regression.GlmFit>.Assembly ]
 
               Expect.equal
                   (others |> List.map (fun a -> a.GetName().Name) |> List.distinct |> List.length)
-                  6
-                  "six other packages are read"
+                  4
+                  "the four other packages are read"
 
               let clashes =
                   [ for a in others do
@@ -790,4 +788,4 @@ let tests =
                             if not t.IsNested && Set.contains (sourceName t) mine then
                                 yield a.GetName().Name + ": " + sourceName t ]
 
-              Expect.isEmpty clashes "no top-level name of the distributions is declared by another Compute package" ]
+              Expect.isEmpty clashes "no top-level name of the distributions is declared by another package here" ]
