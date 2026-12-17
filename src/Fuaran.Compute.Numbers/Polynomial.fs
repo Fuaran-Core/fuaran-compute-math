@@ -406,9 +406,13 @@ module Polynomial =
     /// one and two, which the method answers with no iteration.
     ///
     /// Each root is an exact root of a polynomial whose coefficients are near `p`'s (the method is backward
-    /// stable), which says little for an ill-conditioned root. How accurate a root is, at a multiple root
-    /// and where the roots are spread widely, and what a `+0` after the exact zero roots means, is stated once,
-    /// on the method card (`D1000008.1` item 7). A constant that is not zero has no roots and answers none.
+    /// stable), which says little for an ill-conditioned root. A root much smaller than the largest may be
+    /// answered wrongly: as `+0`, or as a non-zero real or complex number of either sign. Its error is bounded by
+    /// the matrix's scale, not by the root's own size, so neither its sign nor whether it is real can be
+    /// trusted. To check a root `r`, divide `evaluateComplex p r` by the derivative's `evaluateComplex` at `r`:
+    /// for a simple root that quotient is about the root's error, and one as large as the root means it was not
+    /// found. The measured figures, and the loss at a multiple root, are on the method card (`D1000008.1`
+    /// item 7). A constant that is not zero has no roots and answers none.
     ///
     /// Refused: the zero polynomial (`ZeroPolynomial`); `30 · max(10, n)` iterations with no split on the
     /// companion matrix of degree `n` (`NotConverged`, every iteration run); a root with a part beyond the

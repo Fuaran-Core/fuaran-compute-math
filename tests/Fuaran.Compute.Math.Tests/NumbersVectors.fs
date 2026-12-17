@@ -585,6 +585,23 @@ module NumbersVectors =
           // in `x² + 2¹⁰⁰ x + 2⁻⁸⁷⁸`, `2⁻¹⁰⁷⁸` apart, the small one is lost and answered `+0`.
           roots "roots-small-beside-large-kept" [ pow2 (-874); pow2 100; 1.0 ]
           roots "roots-small-beside-large-lost" [ pow2 (-878); pow2 100; 1.0 ]
+          // NOT accurate, and pinned as such (`D1000008.1` item 7): small roots lost beside much larger ones come
+          // out as numbers far from any true root. Three real roots near `−10⁻¹¹`, `−10⁻¹³` and `−10⁻¹⁴` beside one
+          // near `8.9 · 10¹¹`: two are answered as a complex pair near `10⁻¹⁹`.
+          roots
+              "roots-not-accurate-small-reals-answered-a-pair"
+              [ -1.1421427024443158e-26
+                -1.09602421468545e-12
+                -6.803186806739479
+                -887831468220.8408
+                1.0 ]
+          // A pair near `±5.4 · 10⁻¹⁰ i` beside a real root near `5.3 · 10²⁵⁰`: answered as two real roots near `±10⁶⁶`.
+          roots
+              "roots-not-accurate-small-pair-answered-real"
+              [ 5.879839199198882e+34
+                -6.846322128015615e-50
+                2.004115509197375e+53
+                -3.788931047610764e-198 ]
           // The cap: degree two needs no iteration and is answered with none allowed; a cubic is not.
           within "roots-within-no-iteration-degree-two" 0 [ 2.0; -3.0; 1.0 ]
           within "roots-within-no-iteration-cubic" 0 [ -6.0; 11.0; -6.0; 1.0 ]
