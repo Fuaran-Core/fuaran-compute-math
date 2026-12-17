@@ -299,6 +299,10 @@ module internal QRIteration =
         let half = Arith.lift ar 0.5
         // `2⁻⁵²`, the gap between one and the next double.
         let ulp = Arith.lift ar (1.0 / 4503599627370496.0)
+        // `2⁻⁵³⁸`, the first stage's backstop (item 6): a cut at `s ≤ 2⁻⁵³⁸ · tst` costs no eigenvalue its
+        // digits while it is above about `2⁻⁴⁸⁵` of `tst`, and the doubles decide the cut while `tst` is at least
+        // `2⁻⁴⁸⁴` of the block's largest entry.
+        let backstop = Arith.lift ar 1.1113793747425387e-162
         let threeQuarters = Arith.lift ar 0.75
         let sevenSixteenths = Arith.lift ar 0.4375
         let inline (+.) (a: 'T) (b: 'T) : 'T = Arith.add ar a b
@@ -345,7 +349,7 @@ module internal QRIteration =
                         let small = ulp *. tst
 
                         if atMost s small then
-                            if atMost s (ulp *. small) then
+                            if atMost s (backstop *. tst) then
                                 cut <- true
                             else
                                 let above = mag (at (k - 1) k)
