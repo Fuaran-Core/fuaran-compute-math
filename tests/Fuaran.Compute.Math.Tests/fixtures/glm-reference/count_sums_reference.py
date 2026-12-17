@@ -13,8 +13,11 @@ Each function here is evaluated on its own at each argument, never as a differen
 is raised to 100 or more by the recurrence (psi(z) = psi(z + 1) - 1/z, and alike), and the function is
 then its asymptotic series to sixty Bernoulli terms, whose truncation at 100 is below 1e-130. The two values
 are then subtracted at 110 digits. The worst cancellation over the measured range is in S1 at t = 2^20 and
-y = 2^12, about four digits, so the reference is good to far beyond a double. `selftest` checks it against
+y = 2^10, about five digits, so the reference is good to far beyond a double. `selftest` checks it against
 the finite sums themselves, summed exactly at 110 digits.
+
+    dotnet run --project tests/Fuaran.Compute.Math.Tests -- --count-sums-cases drawn 2400000 > drawn.txt
+    python count_sums_reference.py check < drawn.txt
 
     dotnet run --project tests/Fuaran.Compute.Math.Tests -- --count-sums-cases closed > closed.txt
     python count_sums_reference.py check < closed.txt
@@ -25,11 +28,12 @@ the finite sums themselves, summed exactly at 110 digits.
     python count_sums_reference.py references < cases.txt     # reads `<t> <y>`, writes `<t> <y> <S1> <S2> <L>`
     python count_sums_reference.py selftest
 
-Each input line is `<t> <y> <S1> <S2> <L>`, each an IEEE-754 binary64 bit pattern as sixteen lowercase hex
-digits. `check` prints, per sum, how many lines, the largest and the 99.9th-percentile relative distance
-from the reference in units of 2^-53, and the five worst lines; and the lines where the reference passes the
-largest float, which the answer must give as infinity. `bands` prints the largest relative distance per
-sum and per binade of the count.
+Each input line of `check` and `bands` is `<t> <y> <S1> <S2> <L>`, each an IEEE-754 binary64 bit pattern as
+sixteen lowercase hex digits. `check` scores the lines in parallel, one process a core, and prints per sum how many
+lines, the largest, the 99.9th-percentile and the median relative distance from the reference in units of 2^-53, how
+many lie above 8 units, and the twelve worst lines with their inputs' bit patterns; and the lines where the reference
+passes the largest float, which the answer must give as infinity. `bands` prints the largest relative distance per
+sum and per binade of the count. `selftest` measures against the larger of the exact sum and one.
 """
 import math
 import struct
@@ -157,22 +161,44 @@ def measure(row):
 NAMES = ["psi(t+y)-psi(t)", "psi'(t)-psi'(t+y)", "lnGamma(t+y)-lnGamma(t)"]
 
 
+def _score(lines):
+    """Per line: t, y, and per sum its distance (a float, or None past the largest float) and whether the
+    answer is infinite."""
+    getcontext().prec = 110
+    out = []
+    for line in lines:
+        parts = line.split()
+        if len(parts) != 5:
+            continue
+        row = tuple(from_hex(h) for h in parts)
+        t, y, d, pr = measure(row)
+        out.append((t, y, [None if v is None else float(v) for v in d], [math.isinf(a) for a, _ in pr]))
+    return out
+
+
+def _chunks(lines, size):
+    for i in range(0, len(lines), size):
+        yield lines[i : i + size]
+
+
 def check():
-    rows = [measure(r) for r in read()]
+    from multiprocessing import Pool
+
+    lines = sys.stdin.read().splitlines()
+    with Pool() as pool:
+        rows = [r for part in pool.imap(_score, _chunks(lines, 2000)) for r in part]
     for i, name in enumerate(NAMES):
-        scored = [(d[i], t, y) for t, y, d, _ in rows if d[i] is not None]
-        over = [(t, y, pr[i][0]) for t, y, d, pr in rows if d[i] is None]
-        scored.sort(key=lambda e: e[0], reverse=True)
+        scored = sorted(((d[i], t, y) for t, y, d, _ in rows if d[i] is not None), key=lambda e: e[0], reverse=True)
+        over = [inf[i] for _, _, d, inf in rows if d[i] is None]
         n = len(scored)
-        p999 = scored[n // 1000][0] if n else 0
-        print(f"{name}: {n} lines, largest {float(scored[0][0]):.3f} u, 99.9th percentile {float(p999):.3f} u")
-        for d, t, y in scored[:5]:
-            print(f"    {float(d):.3f} u at t = {t!r}, y = {y!r}")
+        print(
+            f"{name}: {n} lines, largest {scored[0][0]:.3f} u, 99.9th percentile {scored[n // 1000][0]:.3f} u, "
+            f"median {scored[n // 2][0]:.3f} u; above 8 u: {sum(1 for e in scored if e[0] > 8)}"
+        )
+        for d, t, y in scored[:12]:
+            print(f"    {d:.3f} u at t = {t!r}, y = {y!r}    worst {to_hex(t)} {to_hex(y)}")
         if over:
-            finite = [e for e in over if not math.isinf(e[2])]
-            print(f"    {len(over)} lines past the largest float, {len(finite)} of them answered finite")
-            for t, y, a in finite[:5]:
-                print(f"        finite {a!r} at t = {t!r}, y = {y!r}")
+            print(f"    {len(over)} lines past the largest float, {sum(1 for x in over if not x)} of them answered finite")
 
 
 def bands():
@@ -217,6 +243,6 @@ def selftest():
         sys.exit(1)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # the guard multiprocessing needs
     mode = sys.argv[1] if len(sys.argv) > 1 else "check"
     {"check": check, "bands": bands, "references": references, "selftest": selftest}[mode]()

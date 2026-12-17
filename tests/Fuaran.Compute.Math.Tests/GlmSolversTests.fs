@@ -395,13 +395,18 @@ let private countGrid =
     |> List.distinct
 
 /// One line per (θ, count): `<θ> <y> <ψ(θ+y) − ψ(θ)> <ψ′(θ) − ψ′(θ+y)> <ln Γ(θ+y) − ln Γ(θ)>`, each a bit
-/// pattern, over the grid and `draws` more pairs drawn log-uniformly over the bracket and the counts.
-/// `finite` answers the finite sums at counts up to `2¹⁶` instead, to measure them by.
-let countSumCases (finite: bool) (draws: int) : string list =
+/// pattern. `closed`: the grid, then `draws` pairs drawn log-uniformly over the bracket and the counts.
+/// `drawn`: `draws` pairs with full random mantissas, a quarter from each of four strata — θ over the
+/// whole bracket or over `[2⁻²⁰, 2⁻⁶]`, where the error is largest, crossed with counts over `[2¹⁰, 2¹⁰²⁴)` or
+/// `[2¹⁰, 2¹³)`; θ is `2^u` and the count `⌊2^v⌋`, `u` and `v` uniform. `finite`: the finite sums at counts up
+/// to `2¹⁶`, to measure them by.
+let countSumCases (mode: string) (draws: int) : seq<string> =
     let g = Fuaran.Compute.Elementary.Rng.ofSeed 1000013L 0
 
     let uniform () =
         Fuaran.Compute.Elementary.Rng.uniform53 g
+
+    let finite = (mode = "finite")
 
     let line (theta: float) (y: float) =
         let s1, s2, l =
@@ -412,26 +417,53 @@ let countSumCases (finite: bool) (draws: int) : string list =
 
         String.Join(" ", [ hex theta; hex y; hex s1; hex s2; hex l ])
 
-    let drawTheta () = Math.Pow(2.0, 40.0 * uniform () - 20.0)
+    let between (lo: float) (hi: float) = lo + (hi - lo) * uniform ()
+    let drawTheta () = Math.Pow(2.0, between -20.0 20.0)
+    let low = Math.Log2 Glm.countSumClosedFrom
 
-    if finite then
-        [ for theta in thetaGrid |> List.filter (fun t -> t = 1.0 || Math.Abs(Math.Log2 t % 2.0) = 0.0) do
-              for j in 0..64 -> line theta (Math.Round(Math.Pow(2.0, float j / 4.0))) ]
-        @ [ for _ in 1..draws -> line (drawTheta ()) (Math.Round(Math.Pow(2.0, 16.0 * uniform ()))) ]
-    else
+    match mode with
+    | "finite" ->
+        seq {
+            for theta in thetaGrid |> List.filter (fun t -> t = 1.0 || Math.Abs(Math.Log2 t % 2.0) = 0.0) do
+                for j in 0..64 -> line theta (Math.Round(Math.Pow(2.0, float j / 4.0)))
+
+            for _ in 1..draws -> line (drawTheta ()) (Math.Round(Math.Pow(2.0, 16.0 * uniform ())))
+        }
+    | "drawn" ->
+        seq {
+            for i in 0 .. draws - 1 do
+                let small = i % 2 = 1
+                let near = (i / 2) % 2 = 1
+
+                let theta =
+                    Math.Pow(2.0, (if small then between -20.0 -6.0 else between -20.0 20.0))
+
+                let y =
+                    Math.Floor(Math.Pow(2.0, (if near then between low 13.0 else between low 1024.0)))
+
+                yield line theta (if Double.IsInfinity y then Double.MaxValue else y)
+        }
+    | _ ->
         let top = Math.Log2 Double.MaxValue
-        let low = Math.Log2 Glm.countSumClosedFrom
 
-        [ for theta in thetaGrid do
-              for y in countGrid -> line theta y ]
-        @ [ for _ in 1..draws ->
+        seq {
+            for theta in thetaGrid do
+                for y in countGrid -> line theta y
+
+            for _ in 1..draws ->
                 let theta = drawTheta ()
                 let y = Math.Round(Math.Pow(2.0, low + (top - low) * uniform ()))
-                line theta (if Double.IsInfinity y then Double.MaxValue else y) ]
+                line theta (if Double.IsInfinity y then Double.MaxValue else y)
+        }
 
-/// The measured bound of the closed form, in units of `2⁻⁵³` relative to the sum: over the 673660 lines of
-/// `--count-sums-cases closed` the largest distances are 6.64 (ψ), 6.99 (ψ′) and 4.81 (ln Γ).
-let private countSumBound = 8.0
+/// The derived bound of each sum (ψ, ψ′, ln Γ), in units of `2⁻⁵³` relative to the sum: a first-order worst
+/// case over every rounding the sixteen summed terms and the closed form make, `Elementary.ln` within one unit
+/// in the last place (the release entry gives the accounting).
+let private countSumBound = [| 18.0; 20.0; 14.0 |]
+
+/// The measured worst of each sum: over 2400000 pairs drawn with full random mantissas
+/// (`--count-sums-cases drawn 2400000`), 9.868, 9.818 and 5.183 units of `2⁻⁵³`.
+let private countSumMeasured = [| 9.868; 9.818; 5.183 |]
 
 let private unit53 = 1.0 / 9007199254740992.0
 
@@ -473,10 +505,10 @@ let countSumTests =
                           (hex s1, hex s2, hex l)
                           (sprintf "θ %.17g, y %g" theta y)
 
-          testCase "from the threshold each sum is within its bound of the reference, and the bound is met"
+          testCase "from the threshold each sum is within its derived bound, and reaches its measured worst"
           <| fun () ->
               let rows = countSumReference ()
-              Expect.isGreaterThan rows.Length 400 "the recorded points are read"
+              Expect.isGreaterThan rows.Length 440 "the recorded points are read"
               let worst = Array.zeroCreate 3
 
               for r in rows do
@@ -492,15 +524,19 @@ let countSumTests =
 
                       Expect.isLessThanOrEqual
                           d
-                          countSumBound
+                          countSumBound[i]
                           (sprintf "sum %d at θ %.17g, y %.17g: %.17g against %.17g" i theta y answers[i] r[2 + i])
 
                       worst[i] <- max worst[i] d
 
-              // The bound is held from below too: the recorded worst points come within half of it, so a
-              // stated bound that drifted loose, or a reference that stopped reaching them, is seen.
+              // Held from below too: the recorded points include the measured worst, and the distance from
+              // the reference rounded once is within one unit of the true distance (half a unit in the last
+              // place of the reference), so a sum that moved, or a fixture that stopped reaching its worst, is seen.
               for i in 0..2 do
-                  Expect.isGreaterThan worst[i] (countSumBound / 2.0) (sprintf "the worst of sum %d meets the bound" i)
+                  Expect.isGreaterThan
+                      worst[i]
+                      (countSumMeasured[i] - 1.0)
+                      (sprintf "sum %d reaches its measured worst, %.3f: %.3f" i countSumMeasured[i] worst[i])
 
               // Past the float range the log-gamma difference is infinite, and answered so.
               Expect.isGreaterThan
@@ -518,9 +554,9 @@ let countSumTests =
                   |> Array.exists (fun r ->
                       let s1, s2, l = Glm.finiteCountSums r[0] r[1]
 
-                      distance s1 r[2] > countSumBound
-                      || distance s2 r[3] > countSumBound
-                      || distance l r[4] > countSumBound)
+                      distance s1 r[2] > countSumBound[0]
+                      || distance s2 r[3] > countSumBound[1]
+                      || distance l r[4] > countSumBound[2])
 
               Expect.isTrue outside "the bound tells the closed form from the finite sum"
 

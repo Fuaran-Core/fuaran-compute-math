@@ -885,10 +885,12 @@ module Glm =
         acc
 
     /// `2¹⁰`: a count below it is summed a term per unit, as it always was, so its answers keep their
-    /// bits; from it the sum is its closed form, whose work does not grow with the count. The finite sum's
-    /// rounding grows with the count (measured at counts in `[2¹⁰, 2¹¹)`: up to 59, 265 and 33 units of
-    /// `2⁻⁵³` for the three sums, against the closed form's 7 at most anywhere), so the threshold is as low
-    /// as it can be while every count an answer was recorded at, 829 the largest, stays below it.
+    /// bits; from it the sum is its closed form, whose work does not grow with the count. The closed form
+    /// is within 18, 20 and 14 units of `2⁻⁵³` of the three sums (ψ, ψ′, ln Γ), a first-order worst case
+    /// over its roundings; the largest measured, over 2400000 drawn points, are 9.9, 9.8 and 5.2. The
+    /// finite sum's rounding grows with the count (measured at counts in `[2¹⁰, 2¹¹)`: up to 59, 265 and
+    /// 33 units), so the threshold is as low as it can be while every count an answer was recorded at, 829
+    /// the largest, stays below it.
     let internal countSumClosedFrom = 1024.0
 
     /// The terms summed before the closed form takes over: it reads its argument at `θ + 16` and above,
