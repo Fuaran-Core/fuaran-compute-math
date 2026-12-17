@@ -1,6 +1,6 @@
 namespace Fuaran.Compute.Describe
 
-/// Each of the seven packages' kernels with the cards written for it.
+/// Each of the eight packages' kernels with the cards written for it.
 module internal MathAuthored =
 
     let sets: (Kernel * Authored list) list =
@@ -10,10 +10,11 @@ module internal MathAuthored =
           MathKernels.linearAlgebra, LinearAlgebraCards.authored
           MathKernels.regression, RegressionCards.authored
           MathKernels.probability, ProbabilityCards.authored
-          MathKernels.queueing, QueueingCards.authored ]
+          MathKernels.queueing, QueueingCards.authored
+          MathKernels.vectorAlgebra, VectorAlgebraCards.authored ]
 
 /// The method cards of `Fuaran.Compute.Solvers`, `.Elementary`, `.Distributions`, `.LinearAlgebra`,
-/// `.Regression`, `.Probability` and `.Queueing`: one per operation each package's exactness table publishes, in the order of the package
+/// `.Regression`, `.Probability`, `.Queueing` and `.VectorAlgebra`: one per operation each package's exactness table publishes, in the order of the package
 /// graph and of each table.
 [<RequireQualifiedAccess>]
 module MathCards =

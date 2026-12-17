@@ -6,7 +6,8 @@
 /// solvers package's: `SolversLaws.laws` and `solvers-laws.json`; since Phase 618 the
 /// distributions package's: `DistributionsLaws.laws` and `distributions-laws.json`; and since compute#2 the
 /// probability package's: `ProbabilityLaws.laws` and `probability-laws.json`; and since compute#4 the queueing
-/// package's: `QueueingLaws.laws` and `queueing-laws.json`.
+/// package's: `QueueingLaws.laws` and `queueing-laws.json`; and since compute#9 the vector-algebra package's:
+/// `VectorAlgebraLaws.laws` and `vector-algebra-laws.json`.
 ///
 ///   dotnet fable LinearAlgebraNode.fsproj -o <out>; node <out>/LinearAlgebraNode.js
 ///
@@ -18,7 +19,9 @@
 /// the distributions' operations on this host, nanoseconds a value by operation and family over the
 /// drawn sample (`DistributionsSample.cost`, D629.1 item 9), and runs no law; and since compute#5,
 /// `--factor-cost` prints the cost of the factorizations, milliseconds a call at orders 50 and 200
-/// (`LinearAlgebraVectors.factorCost`, D1000005.1 item 12), and runs no law.
+/// (`LinearAlgebraVectors.factorCost`, D1000005.1 item 12), and runs no law; and since compute#9,
+/// `--vector-cost` prints the cost of the vector algebra, nanoseconds an operation on struct records,
+/// reference records and plain arrays (`VectorAlgebraVectors.cost`, D1000009.1 item 9), and runs no law.
 module Fuaran.Compute.Tests.LinearAlgebraNode
 
 #if FABLE_COMPILER
@@ -30,6 +33,7 @@ open Fuaran.Compute.Solvers
 open Fuaran.Compute.Distributions
 open Fuaran.Compute.Probability
 open Fuaran.Compute.Queueing
+open Fuaran.Compute.VectorAlgebra
 open Fuaran.Compute.Tests
 
 /// Sets the exit code and lets node exit once stdout drains. `process.exit` would end the process at once,
@@ -45,9 +49,19 @@ let private argued (flag: string) : bool = jsNative
 let private now () : float = jsNative
 
 let private factorCostOnly = argued "--factor-cost"
-let private costOnly = argued "--distributions-cost" || factorCostOnly
+let private vectorCostOnly = argued "--vector-cost"
 
-if factorCostOnly then
+let private costOnly =
+    argued "--distributions-cost" || factorCostOnly || vectorCostOnly
+
+if vectorCostOnly then
+    // Once unmeasured, so the figures are of compiled code.
+    VectorAlgebraVectors.cost now 20000 1 |> ignore
+    let rows, _ = VectorAlgebraVectors.cost now 20000 20
+
+    for name, nanoseconds in rows do
+        printfn "%s %.1f" name nanoseconds
+elif factorCostOnly then
     // Once unmeasured, so the figures are of compiled code.
     LinearAlgebraVectors.factorCost now [ 50; 200 ] 1 |> ignore
 
@@ -71,6 +85,7 @@ let private failures =
         @ DistributionsLaws.laws 590 200
         @ ProbabilityLaws.laws 590 200
         @ QueueingLaws.laws 590 200
+        @ VectorAlgebraLaws.laws 590 200
         |> List.choose (fun (name, verdict) ->
             match verdict with
             | Ok() -> None
@@ -107,6 +122,10 @@ if not costOnly then
     printfn "BEGIN %s" QueueingVectors.fileName
     printfn "%s" (QueueingVectors.render ())
     printfn "END %s" QueueingVectors.fileName
+
+    printfn "BEGIN %s" VectorAlgebraVectors.fileName
+    printfn "%s" (VectorAlgebraVectors.render ())
+    printfn "END %s" VectorAlgebraVectors.fileName
 
     printfn "linear algebra laws under node: %s" (if List.isEmpty failures then "held" else "FAILED")
     exit (if List.isEmpty failures then 0 else 1)

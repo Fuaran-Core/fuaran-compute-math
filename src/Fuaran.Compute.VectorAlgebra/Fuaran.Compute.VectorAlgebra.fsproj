@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Fuaran.Compute.VectorAlgebra</PackageId>
+    <Description>Fuaran.Compute.VectorAlgebra — the small fixed-size vectors and matrices graphics and mechanics are written in, beside the geometric algebra, for a caller who thinks in vectors and matrices. Vec2, Vec3 and Vec4; Mat2, Mat3 and Mat4; the quaternion; and affine and projective transforms in two and three dimensions, the uneven scales, shears and perspective projections included. One set of conventions, stated on each type: column vectors and matrices acting on the left, entries listed column by column, right-handed space with angles counter-clockwise about the axis seen from its tip, quaternions W X Y Z (Hamilton), a camera looking down −Z and depth mapped to [0, 1]. Sums, dot and cross products, norms and unit vectors, the transpose, determinant, inverse and product; the quaternion product (the geometric algebra's rotor product, term for term and bit for bit), conjugate, rotation of a vector, conversion to and from a rotation matrix and an axis with an angle, and interpolation along the shorter arc; translation, rotation, scale, shear, look-at, perspective and orthographic projections, a point and a direction transformed apart. No intermediate leaves the range of the doubles while the answer lies in it: norms are scaled, products that overflow are formed again under an exact power of two, determinants and inverses are formed on exactly scaled columns, and a unit vector of a zero vector, the inverse of a singular matrix and a projection entry out of range are refused by name. Each answer is byte-identical on .NET, under Fable and in every host that transcribes it; no fused multiply-add. FSharp.Core and Fuaran.Compute.Elementary only; Fable-clean.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The types and their conventions (compute#9, docs/decisions/D1000009.1.md). -->
+    <Compile Include="Types.fs" />
+    <!-- Exact scaling by powers of two, and the overflow guard. -->
+    <Compile Include="Exact.fs" />
+    <Compile Include="Vectors.fs" />
+    <Compile Include="Matrices.fs" />
+    <Compile Include="Quaternion.fs" />
+    <Compile Include="Transforms.fs" />
+    <!-- Every public operation's exactness class, as data. -->
+    <Compile Include="VectorAlgebraOperations.fs" />
+    <!-- The law family over the operations above. LAST: it reads all of them. -->
+    <Compile Include="VectorAlgebraLaws.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The pinned sine, cosine and arc tangent. Nothing else of Compute, nothing of the substrate. -->
+    <ProjectReference Include="..\Fuaran.Compute.Elementary\Fuaran.Compute.Elementary.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+  </ItemGroup>
+</Project>

@@ -46,6 +46,10 @@ let compute: Set<string> =
           // compute#4: the queue and the networks, above Probability (the chain and its elimination) and
           // Distributions (the Poisson and the binomial); they take FSharp.Core and those two alone by project.
           "Fuaran.Compute.Queueing"
+          // compute#9: the vectors, matrices, quaternions and transforms, above Elementary (the pinned sine,
+          // cosine and arc tangent, and the generator the law family draws from); they take FSharp.Core and
+          // Elementary alone.
+          "Fuaran.Compute.VectorAlgebra"
           // compute#1: the method cards, above all the others; it takes Wire (the canonical writer a card is
           // written through) and meets the card format as data, never by reference (D1000001.1).
           "Fuaran.Compute.Describe" ]
@@ -72,7 +76,9 @@ let below: Map<string, Set<string>> =
           set
               [ "Fuaran.Compute.Probability"
                 "Fuaran.Compute.Distributions"
-                "Fuaran.Compute.Elementary" ] ]
+                "Fuaran.Compute.Elementary" ]
+          // compute#9: Elementary alone, by project and by assembly.
+          "Fuaran.Compute.VectorAlgebra", set [ "Fuaran.Compute.Elementary" ] ]
 
 /// The substrate packages these packages stand on — and nothing above them. `Fuaran.Core.Unit` is
 /// BELOW them, not above: a schema field carries a unit of measure, so `Fuaran.Core.Column` stands on it
@@ -576,4 +582,16 @@ let tests =
                       [ "Fuaran.Compute.Probability"
                         "Fuaran.Compute.Distributions"
                         "Fuaran.Compute.Elementary" ])
-                  "the networks' assembly references are Probability, Distributions and Elementary" ]
+                  "the networks' assembly references are Probability, Distributions and Elementary"
+
+              // compute#9: the vector algebra references Elementary alone, by project and by assembly.
+              Expect.equal
+                  (snd projects["Fuaran.Compute.VectorAlgebra"])
+                  [ "Fuaran.Compute.Elementary" ]
+                  "the vector algebra's project references Elementary alone"
+
+              Expect.equal
+                  (refs["Fuaran.Compute.VectorAlgebra"]
+                   |> List.filter (fun r -> r.StartsWith("Fuaran.", StringComparison.Ordinal)))
+                  [ "Fuaran.Compute.Elementary" ]
+                  "the vector algebra's assembly references Elementary alone" ]

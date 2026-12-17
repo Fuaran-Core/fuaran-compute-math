@@ -95,6 +95,7 @@ property Fuaran.Compute.Describe.MathKernels.probability : Fuaran.Compute.Descri
 property Fuaran.Compute.Describe.MathKernels.queueing : Fuaran.Compute.Describe.Kernel { get }
 property Fuaran.Compute.Describe.MathKernels.regression : Fuaran.Compute.Describe.Kernel { get }
 property Fuaran.Compute.Describe.MathKernels.solvers : Fuaran.Compute.Describe.Kernel { get }
+property Fuaran.Compute.Describe.MathKernels.vectorAlgebra : Fuaran.Compute.Describe.Kernel { get }
 record-field Fuaran.Compute.Describe.Alternative.Method #0 : System.String
 record-field Fuaran.Compute.Describe.Alternative.PreferWhen #1 : System.String
 record-field Fuaran.Compute.Describe.Applicability.Alternatives #2 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Describe.Alternative>

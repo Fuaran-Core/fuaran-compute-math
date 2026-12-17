@@ -1,0 +1,205 @@
+# Fuaran.Compute.VectorAlgebra — public contract surface (Phase 183).
+# GENERATED from the built assembly's IL metadata. Do not hand-edit: regenerate with
+#   CORE_APPROVE_API=1 dotnet run --project tests/Fuaran.Compute.Math.Tests
+# and stage the baselines you meant to move BY NAME — the switch rewrites them all.
+# One ordinal-sorted line per externally-visible type, member, record field and union case.
+# See STABILITY.md "Public-surface baselines" for what each move class means.
+ctor Fuaran.Compute.VectorAlgebra.Mat2..ctor(System.Double, System.Double, System.Double, System.Double)
+ctor Fuaran.Compute.VectorAlgebra.Mat3..ctor(System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double)
+ctor Fuaran.Compute.VectorAlgebra.Mat4..ctor(System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double)
+ctor Fuaran.Compute.VectorAlgebra.Quaternion..ctor(System.Double, System.Double, System.Double, System.Double)
+ctor Fuaran.Compute.VectorAlgebra.Vec2..ctor(System.Double, System.Double)
+ctor Fuaran.Compute.VectorAlgebra.Vec3..ctor(System.Double, System.Double, System.Double)
+ctor Fuaran.Compute.VectorAlgebra.Vec4..ctor(System.Double, System.Double, System.Double, System.Double)
+field Fuaran.Compute.VectorAlgebra.VectorAlgebraOperations+Exactness+Tags.HostRounded : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorAlgebraOperations+Exactness+Tags.Pinned : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.DegenerateView : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.DegenerateVolume : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.EntryOutOfRange : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.InvalidParameter : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.InverseOverflow : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.NoAxis : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.NotARotation : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.NotFinite : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.NotFiniteParameter : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.PointAtInfinity : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.PointOutOfRange : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.Singular : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.WrongLength : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.ZeroQuaternion : System.Int32 (literal)
+field Fuaran.Compute.VectorAlgebra.VectorError+Tags.ZeroVector : System.Int32 (literal)
+method Fuaran.Compute.VectorAlgebra.Mat2Module.add(Fuaran.Compute.VectorAlgebra.Mat2, Fuaran.Compute.VectorAlgebra.Mat2) : Fuaran.Compute.VectorAlgebra.Mat2
+method Fuaran.Compute.VectorAlgebra.Mat2Module.apply(Fuaran.Compute.VectorAlgebra.Mat2, Fuaran.Compute.VectorAlgebra.Vec2) : Fuaran.Compute.VectorAlgebra.Vec2
+method Fuaran.Compute.VectorAlgebra.Mat2Module.determinant(Fuaran.Compute.VectorAlgebra.Mat2) : System.Double
+method Fuaran.Compute.VectorAlgebra.Mat2Module.inverse(Fuaran.Compute.VectorAlgebra.Mat2) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Mat2, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Mat2Module.multiply(Fuaran.Compute.VectorAlgebra.Mat2, Fuaran.Compute.VectorAlgebra.Mat2) : Fuaran.Compute.VectorAlgebra.Mat2
+method Fuaran.Compute.VectorAlgebra.Mat2Module.ofArray(System.Double[]) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Mat2, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Mat2Module.scale(System.Double, Fuaran.Compute.VectorAlgebra.Mat2) : Fuaran.Compute.VectorAlgebra.Mat2
+method Fuaran.Compute.VectorAlgebra.Mat2Module.sub(Fuaran.Compute.VectorAlgebra.Mat2, Fuaran.Compute.VectorAlgebra.Mat2) : Fuaran.Compute.VectorAlgebra.Mat2
+method Fuaran.Compute.VectorAlgebra.Mat2Module.toArray(Fuaran.Compute.VectorAlgebra.Mat2) : System.Double[]
+method Fuaran.Compute.VectorAlgebra.Mat2Module.transpose(Fuaran.Compute.VectorAlgebra.Mat2) : Fuaran.Compute.VectorAlgebra.Mat2
+method Fuaran.Compute.VectorAlgebra.Mat3Module.add(Fuaran.Compute.VectorAlgebra.Mat3, Fuaran.Compute.VectorAlgebra.Mat3) : Fuaran.Compute.VectorAlgebra.Mat3
+method Fuaran.Compute.VectorAlgebra.Mat3Module.apply(Fuaran.Compute.VectorAlgebra.Mat3, Fuaran.Compute.VectorAlgebra.Vec3) : Fuaran.Compute.VectorAlgebra.Vec3
+method Fuaran.Compute.VectorAlgebra.Mat3Module.determinant(Fuaran.Compute.VectorAlgebra.Mat3) : System.Double
+method Fuaran.Compute.VectorAlgebra.Mat3Module.inverse(Fuaran.Compute.VectorAlgebra.Mat3) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Mat3, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Mat3Module.multiply(Fuaran.Compute.VectorAlgebra.Mat3, Fuaran.Compute.VectorAlgebra.Mat3) : Fuaran.Compute.VectorAlgebra.Mat3
+method Fuaran.Compute.VectorAlgebra.Mat3Module.ofArray(System.Double[]) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Mat3, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Mat3Module.scale(System.Double, Fuaran.Compute.VectorAlgebra.Mat3) : Fuaran.Compute.VectorAlgebra.Mat3
+method Fuaran.Compute.VectorAlgebra.Mat3Module.sub(Fuaran.Compute.VectorAlgebra.Mat3, Fuaran.Compute.VectorAlgebra.Mat3) : Fuaran.Compute.VectorAlgebra.Mat3
+method Fuaran.Compute.VectorAlgebra.Mat3Module.toArray(Fuaran.Compute.VectorAlgebra.Mat3) : System.Double[]
+method Fuaran.Compute.VectorAlgebra.Mat3Module.transpose(Fuaran.Compute.VectorAlgebra.Mat3) : Fuaran.Compute.VectorAlgebra.Mat3
+method Fuaran.Compute.VectorAlgebra.Mat4Module.add(Fuaran.Compute.VectorAlgebra.Mat4, Fuaran.Compute.VectorAlgebra.Mat4) : Fuaran.Compute.VectorAlgebra.Mat4
+method Fuaran.Compute.VectorAlgebra.Mat4Module.apply(Fuaran.Compute.VectorAlgebra.Mat4, Fuaran.Compute.VectorAlgebra.Vec4) : Fuaran.Compute.VectorAlgebra.Vec4
+method Fuaran.Compute.VectorAlgebra.Mat4Module.determinant(Fuaran.Compute.VectorAlgebra.Mat4) : System.Double
+method Fuaran.Compute.VectorAlgebra.Mat4Module.inverse(Fuaran.Compute.VectorAlgebra.Mat4) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Mat4, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Mat4Module.multiply(Fuaran.Compute.VectorAlgebra.Mat4, Fuaran.Compute.VectorAlgebra.Mat4) : Fuaran.Compute.VectorAlgebra.Mat4
+method Fuaran.Compute.VectorAlgebra.Mat4Module.ofArray(System.Double[]) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Mat4, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Mat4Module.scale(System.Double, Fuaran.Compute.VectorAlgebra.Mat4) : Fuaran.Compute.VectorAlgebra.Mat4
+method Fuaran.Compute.VectorAlgebra.Mat4Module.sub(Fuaran.Compute.VectorAlgebra.Mat4, Fuaran.Compute.VectorAlgebra.Mat4) : Fuaran.Compute.VectorAlgebra.Mat4
+method Fuaran.Compute.VectorAlgebra.Mat4Module.toArray(Fuaran.Compute.VectorAlgebra.Mat4) : System.Double[]
+method Fuaran.Compute.VectorAlgebra.Mat4Module.transpose(Fuaran.Compute.VectorAlgebra.Mat4) : Fuaran.Compute.VectorAlgebra.Mat4
+method Fuaran.Compute.VectorAlgebra.QuaternionModule.conjugate(Fuaran.Compute.VectorAlgebra.Quaternion) : Fuaran.Compute.VectorAlgebra.Quaternion
+method Fuaran.Compute.VectorAlgebra.QuaternionModule.multiply(Fuaran.Compute.VectorAlgebra.Quaternion, Fuaran.Compute.VectorAlgebra.Quaternion) : Fuaran.Compute.VectorAlgebra.Quaternion
+method Fuaran.Compute.VectorAlgebra.QuaternionModule.norm(Fuaran.Compute.VectorAlgebra.Quaternion) : System.Double
+method Fuaran.Compute.VectorAlgebra.QuaternionModule.normalise(Fuaran.Compute.VectorAlgebra.Quaternion) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Quaternion, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.QuaternionModule.ofAxisAngle(Fuaran.Compute.VectorAlgebra.Vec3, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Quaternion, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.QuaternionModule.ofMatrix(System.Double, Fuaran.Compute.VectorAlgebra.Mat3) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Quaternion, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.QuaternionModule.rotate(Fuaran.Compute.VectorAlgebra.Quaternion, Fuaran.Compute.VectorAlgebra.Vec3) : Fuaran.Compute.VectorAlgebra.Vec3
+method Fuaran.Compute.VectorAlgebra.QuaternionModule.slerp(System.Double, Fuaran.Compute.VectorAlgebra.Quaternion, Fuaran.Compute.VectorAlgebra.Quaternion) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Quaternion, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.QuaternionModule.toAxisAngle(Fuaran.Compute.VectorAlgebra.Quaternion) : Microsoft.FSharp.Core.FSharpResult`2<System.Tuple`2<Fuaran.Compute.VectorAlgebra.Vec3, System.Double>, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.QuaternionModule.toMatrix(Fuaran.Compute.VectorAlgebra.Quaternion) : Fuaran.Compute.VectorAlgebra.Mat3
+method Fuaran.Compute.VectorAlgebra.Transform2.direction(Fuaran.Compute.VectorAlgebra.Mat3, Fuaran.Compute.VectorAlgebra.Vec2) : Fuaran.Compute.VectorAlgebra.Vec2
+method Fuaran.Compute.VectorAlgebra.Transform2.orthographic(System.Double, System.Double, System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Mat3, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Transform2.point(Fuaran.Compute.VectorAlgebra.Mat3, Fuaran.Compute.VectorAlgebra.Vec2) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Vec2, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Transform2.rotation(System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Mat3, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Transform2.scale(Fuaran.Compute.VectorAlgebra.Vec2) : Fuaran.Compute.VectorAlgebra.Mat3
+method Fuaran.Compute.VectorAlgebra.Transform2.shear(System.Double, System.Double) : Fuaran.Compute.VectorAlgebra.Mat3
+method Fuaran.Compute.VectorAlgebra.Transform2.translation(Fuaran.Compute.VectorAlgebra.Vec2) : Fuaran.Compute.VectorAlgebra.Mat3
+method Fuaran.Compute.VectorAlgebra.Transform3.direction(Fuaran.Compute.VectorAlgebra.Mat4, Fuaran.Compute.VectorAlgebra.Vec3) : Fuaran.Compute.VectorAlgebra.Vec3
+method Fuaran.Compute.VectorAlgebra.Transform3.lookAt(Fuaran.Compute.VectorAlgebra.Vec3, Fuaran.Compute.VectorAlgebra.Vec3, Fuaran.Compute.VectorAlgebra.Vec3) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Mat4, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Transform3.ofQuaternion(Fuaran.Compute.VectorAlgebra.Quaternion) : Fuaran.Compute.VectorAlgebra.Mat4
+method Fuaran.Compute.VectorAlgebra.Transform3.orthographic(System.Double, System.Double, System.Double, System.Double, System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Mat4, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Transform3.perspective(System.Double, System.Double, System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Mat4, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Transform3.point(Fuaran.Compute.VectorAlgebra.Mat4, Fuaran.Compute.VectorAlgebra.Vec3) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Vec3, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Transform3.rotation(Fuaran.Compute.VectorAlgebra.Vec3, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Mat4, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Transform3.scale(Fuaran.Compute.VectorAlgebra.Vec3) : Fuaran.Compute.VectorAlgebra.Mat4
+method Fuaran.Compute.VectorAlgebra.Transform3.shear(System.Double, System.Double, System.Double, System.Double, System.Double, System.Double) : Fuaran.Compute.VectorAlgebra.Mat4
+method Fuaran.Compute.VectorAlgebra.Transform3.translation(Fuaran.Compute.VectorAlgebra.Vec3) : Fuaran.Compute.VectorAlgebra.Mat4
+method Fuaran.Compute.VectorAlgebra.Vec2Module.add(Fuaran.Compute.VectorAlgebra.Vec2, Fuaran.Compute.VectorAlgebra.Vec2) : Fuaran.Compute.VectorAlgebra.Vec2
+method Fuaran.Compute.VectorAlgebra.Vec2Module.dot(Fuaran.Compute.VectorAlgebra.Vec2, Fuaran.Compute.VectorAlgebra.Vec2) : System.Double
+method Fuaran.Compute.VectorAlgebra.Vec2Module.negate(Fuaran.Compute.VectorAlgebra.Vec2) : Fuaran.Compute.VectorAlgebra.Vec2
+method Fuaran.Compute.VectorAlgebra.Vec2Module.norm(Fuaran.Compute.VectorAlgebra.Vec2) : System.Double
+method Fuaran.Compute.VectorAlgebra.Vec2Module.normalise(Fuaran.Compute.VectorAlgebra.Vec2) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Vec2, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Vec2Module.scale(System.Double, Fuaran.Compute.VectorAlgebra.Vec2) : Fuaran.Compute.VectorAlgebra.Vec2
+method Fuaran.Compute.VectorAlgebra.Vec2Module.sub(Fuaran.Compute.VectorAlgebra.Vec2, Fuaran.Compute.VectorAlgebra.Vec2) : Fuaran.Compute.VectorAlgebra.Vec2
+method Fuaran.Compute.VectorAlgebra.Vec3Module.add(Fuaran.Compute.VectorAlgebra.Vec3, Fuaran.Compute.VectorAlgebra.Vec3) : Fuaran.Compute.VectorAlgebra.Vec3
+method Fuaran.Compute.VectorAlgebra.Vec3Module.cross(Fuaran.Compute.VectorAlgebra.Vec3, Fuaran.Compute.VectorAlgebra.Vec3) : Fuaran.Compute.VectorAlgebra.Vec3
+method Fuaran.Compute.VectorAlgebra.Vec3Module.dot(Fuaran.Compute.VectorAlgebra.Vec3, Fuaran.Compute.VectorAlgebra.Vec3) : System.Double
+method Fuaran.Compute.VectorAlgebra.Vec3Module.negate(Fuaran.Compute.VectorAlgebra.Vec3) : Fuaran.Compute.VectorAlgebra.Vec3
+method Fuaran.Compute.VectorAlgebra.Vec3Module.norm(Fuaran.Compute.VectorAlgebra.Vec3) : System.Double
+method Fuaran.Compute.VectorAlgebra.Vec3Module.normalise(Fuaran.Compute.VectorAlgebra.Vec3) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Vec3, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Vec3Module.scale(System.Double, Fuaran.Compute.VectorAlgebra.Vec3) : Fuaran.Compute.VectorAlgebra.Vec3
+method Fuaran.Compute.VectorAlgebra.Vec3Module.sub(Fuaran.Compute.VectorAlgebra.Vec3, Fuaran.Compute.VectorAlgebra.Vec3) : Fuaran.Compute.VectorAlgebra.Vec3
+method Fuaran.Compute.VectorAlgebra.Vec4Module.add(Fuaran.Compute.VectorAlgebra.Vec4, Fuaran.Compute.VectorAlgebra.Vec4) : Fuaran.Compute.VectorAlgebra.Vec4
+method Fuaran.Compute.VectorAlgebra.Vec4Module.dot(Fuaran.Compute.VectorAlgebra.Vec4, Fuaran.Compute.VectorAlgebra.Vec4) : System.Double
+method Fuaran.Compute.VectorAlgebra.Vec4Module.negate(Fuaran.Compute.VectorAlgebra.Vec4) : Fuaran.Compute.VectorAlgebra.Vec4
+method Fuaran.Compute.VectorAlgebra.Vec4Module.norm(Fuaran.Compute.VectorAlgebra.Vec4) : System.Double
+method Fuaran.Compute.VectorAlgebra.Vec4Module.normalise(Fuaran.Compute.VectorAlgebra.Vec4) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.VectorAlgebra.Vec4, Fuaran.Compute.VectorAlgebra.VectorError>
+method Fuaran.Compute.VectorAlgebra.Vec4Module.scale(System.Double, Fuaran.Compute.VectorAlgebra.Vec4) : Fuaran.Compute.VectorAlgebra.Vec4
+method Fuaran.Compute.VectorAlgebra.Vec4Module.sub(Fuaran.Compute.VectorAlgebra.Vec4, Fuaran.Compute.VectorAlgebra.Vec4) : Fuaran.Compute.VectorAlgebra.Vec4
+method Fuaran.Compute.VectorAlgebra.VectorAlgebraLaws.laws(System.Int32, System.Int32) : Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Microsoft.FSharp.Core.FSharpResult`2<Microsoft.FSharp.Core.Unit, System.String>>>
+method Fuaran.Compute.VectorAlgebra.VectorAlgebraOperations.exactnessOf(System.String) : Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.VectorAlgebra.VectorAlgebraOperations+Exactness>
+property Fuaran.Compute.VectorAlgebra.Mat2Module.identity : Fuaran.Compute.VectorAlgebra.Mat2 { get }
+property Fuaran.Compute.VectorAlgebra.Mat3Module.identity : Fuaran.Compute.VectorAlgebra.Mat3 { get }
+property Fuaran.Compute.VectorAlgebra.Mat4Module.identity : Fuaran.Compute.VectorAlgebra.Mat4 { get }
+property Fuaran.Compute.VectorAlgebra.QuaternionModule.identity : Fuaran.Compute.VectorAlgebra.Quaternion { get }
+property Fuaran.Compute.VectorAlgebra.VectorAlgebraOperations.exactness : Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Fuaran.Compute.VectorAlgebra.VectorAlgebraOperations+Exactness>> { get }
+record-field Fuaran.Compute.VectorAlgebra.Mat2.M00 #0 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat2.M01 #2 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat2.M10 #1 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat2.M11 #3 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat3.M00 #0 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat3.M01 #3 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat3.M02 #6 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat3.M10 #1 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat3.M11 #4 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat3.M12 #7 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat3.M20 #2 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat3.M21 #5 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat3.M22 #8 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M00 #0 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M01 #4 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M02 #8 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M03 #12 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M10 #1 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M11 #5 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M12 #9 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M13 #13 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M20 #2 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M21 #6 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M22 #10 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M23 #14 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M30 #3 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M31 #7 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M32 #11 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Mat4.M33 #15 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Quaternion.W #0 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Quaternion.X #1 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Quaternion.Y #2 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Quaternion.Z #3 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Vec2.X #0 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Vec2.Y #1 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Vec3.X #0 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Vec3.Y #1 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Vec3.Z #2 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Vec4.W #3 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Vec4.X #0 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Vec4.Y #1 : System.Double
+record-field Fuaran.Compute.VectorAlgebra.Vec4.Z #2 : System.Double
+type Fuaran.Compute.VectorAlgebra.Mat2 (record)
+type Fuaran.Compute.VectorAlgebra.Mat2Module (module)
+type Fuaran.Compute.VectorAlgebra.Mat3 (record)
+type Fuaran.Compute.VectorAlgebra.Mat3Module (module)
+type Fuaran.Compute.VectorAlgebra.Mat4 (record)
+type Fuaran.Compute.VectorAlgebra.Mat4Module (module)
+type Fuaran.Compute.VectorAlgebra.Quaternion (record)
+type Fuaran.Compute.VectorAlgebra.QuaternionModule (module)
+type Fuaran.Compute.VectorAlgebra.Transform2 (module)
+type Fuaran.Compute.VectorAlgebra.Transform3 (module)
+type Fuaran.Compute.VectorAlgebra.Vec2 (record)
+type Fuaran.Compute.VectorAlgebra.Vec2Module (module)
+type Fuaran.Compute.VectorAlgebra.Vec3 (record)
+type Fuaran.Compute.VectorAlgebra.Vec3Module (module)
+type Fuaran.Compute.VectorAlgebra.Vec4 (record)
+type Fuaran.Compute.VectorAlgebra.Vec4Module (module)
+type Fuaran.Compute.VectorAlgebra.VectorAlgebraLaws (module)
+type Fuaran.Compute.VectorAlgebra.VectorAlgebraOperations (module)
+type Fuaran.Compute.VectorAlgebra.VectorAlgebraOperations+Exactness (union)
+type Fuaran.Compute.VectorAlgebra.VectorAlgebraOperations+Exactness+Tags (type)
+type Fuaran.Compute.VectorAlgebra.VectorError (union)
+type Fuaran.Compute.VectorAlgebra.VectorError+EntryOutOfRange (type)
+type Fuaran.Compute.VectorAlgebra.VectorError+InvalidParameter (type)
+type Fuaran.Compute.VectorAlgebra.VectorError+InverseOverflow (type)
+type Fuaran.Compute.VectorAlgebra.VectorError+NotARotation (type)
+type Fuaran.Compute.VectorAlgebra.VectorError+NotFinite (type)
+type Fuaran.Compute.VectorAlgebra.VectorError+NotFiniteParameter (type)
+type Fuaran.Compute.VectorAlgebra.VectorError+PointOutOfRange (type)
+type Fuaran.Compute.VectorAlgebra.VectorError+Tags (type)
+type Fuaran.Compute.VectorAlgebra.VectorError+WrongLength (type)
+union-case Fuaran.Compute.VectorAlgebra.VectorAlgebraOperations+Exactness.HostRounded #1()
+union-case Fuaran.Compute.VectorAlgebra.VectorAlgebraOperations+Exactness.Pinned #0()
+union-case Fuaran.Compute.VectorAlgebra.VectorError.DegenerateView #10()
+union-case Fuaran.Compute.VectorAlgebra.VectorError.DegenerateVolume #11()
+union-case Fuaran.Compute.VectorAlgebra.VectorError.NewEntryOutOfRange #12(row: System.Int32, column: System.Int32)
+union-case Fuaran.Compute.VectorAlgebra.VectorError.NewInvalidParameter #7(name: System.String)
+union-case Fuaran.Compute.VectorAlgebra.VectorError.NewInverseOverflow #4(row: System.Int32, column: System.Int32)
+union-case Fuaran.Compute.VectorAlgebra.VectorError.NewNotARotation #8(measure: System.String, value: System.Double)
+union-case Fuaran.Compute.VectorAlgebra.VectorError.NewNotFinite #0(index: System.Int32)
+union-case Fuaran.Compute.VectorAlgebra.VectorError.NewNotFiniteParameter #6(name: System.String)
+union-case Fuaran.Compute.VectorAlgebra.VectorError.NewPointOutOfRange #14(index: System.Int32)
+union-case Fuaran.Compute.VectorAlgebra.VectorError.NewWrongLength #5(expected: System.Int32, actual: System.Int32)
+union-case Fuaran.Compute.VectorAlgebra.VectorError.NoAxis #9()
+union-case Fuaran.Compute.VectorAlgebra.VectorError.PointAtInfinity #13()
+union-case Fuaran.Compute.VectorAlgebra.VectorError.Singular #3()
+union-case Fuaran.Compute.VectorAlgebra.VectorError.ZeroQuaternion #2()
+union-case Fuaran.Compute.VectorAlgebra.VectorError.ZeroVector #1()

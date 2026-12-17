@@ -165,4 +165,30 @@ let main argv =
             printfn "%s %.0f" name nanoseconds
 
         0
+    // compute#9: the drawn sample the vector algebra's accuracy is measured over (D1000009.1 item 10),
+    // `<count>` inputs an operation (1000 where none is given):
+    //   dotnet run --project tests/Fuaran.Compute.Math.Tests -- --vector-measure-cases > sample.json
+    //   python tests/Fuaran.Compute.Math.Tests/VectorAlgebraReference/vector_reference.py --summary sample.json
+    | "--vector-measure-cases" :: rest ->
+        let count =
+            match rest with
+            | n :: _ -> int n
+            | [] -> 1000
+
+        printf "%s" (VectorAlgebraVectors.measureDocument count)
+        0
+    // compute#9: nanoseconds an operation of the vector algebra on .NET, on its struct records, on reference
+    // records and on plain arrays (D1000009.1 item 9). The node figures are
+    // `node LinearAlgebraNode.js --vector-cost` over the Fable build of the node leg.
+    | "--vector-cost" :: _ ->
+        let clock = System.Diagnostics.Stopwatch.StartNew()
+        let now () = clock.Elapsed.TotalMilliseconds
+        // Once unmeasured, so the figures are of compiled code.
+        VectorAlgebraVectors.cost now 20000 1 |> ignore
+        let rows, _ = VectorAlgebraVectors.cost now 20000 20
+
+        for name, nanoseconds in rows do
+            printfn "%s %.1f" name nanoseconds
+
+        0
     | _ -> runTestsInAssemblyWithCLIArgs [] argv

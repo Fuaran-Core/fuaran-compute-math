@@ -2,7 +2,7 @@ namespace Fuaran.Compute.Describe
 
 open Fuaran.Compute
 
-/// The registries of the seven packages this repository describes: each package's exactness table, read as
+/// The registries of the eight packages this repository describes: each package's exactness table, read as
 /// data. A further package joins by one entry here and one card file (README, "Describe").
 [<RequireQualifiedAccess>]
 module MathKernels =
@@ -98,7 +98,19 @@ module MathKernels =
                  | Queueing.QueueingOperations.Exactness.Pinned -> Exactness.Pinned
                  | Queueing.QueueingOperations.Exactness.HostRounded -> Exactness.HostRounded))
 
-    /// The seven, in the order of the package graph.
+    /// `Fuaran.Compute.VectorAlgebra`, from `VectorAlgebraOperations.exactness` (compute#9).
+    let vectorAlgebra: Kernel =
+        kernel
+            "Fuaran.Compute.VectorAlgebra"
+            typeof<VectorAlgebra.VectorError>
+            (VectorAlgebra.VectorAlgebraOperations.exactness
+             |> List.map (fun (op, e) ->
+                 op,
+                 match e with
+                 | VectorAlgebra.VectorAlgebraOperations.Exactness.Pinned -> Exactness.Pinned
+                 | VectorAlgebra.VectorAlgebraOperations.Exactness.HostRounded -> Exactness.HostRounded))
+
+    /// The eight, in the order of the package graph.
     let all: Kernel list =
         [ solvers
           elementary
@@ -106,4 +118,5 @@ module MathKernels =
           linearAlgebra
           regression
           probability
-          queueing ]
+          queueing
+          vectorAlgebra ]
