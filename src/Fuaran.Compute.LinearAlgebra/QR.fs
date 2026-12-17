@@ -25,6 +25,104 @@ type PivotedQR internal (r: UpperTriangular, permutation: int list, rank: int, a
     /// The original indices of the aliased columns, ascending.
     member _.Aliased: int list = aliased
 
+/// The Householder reflection the batch factorizations pin (D49 item 10, Phase 780), written once over an
+/// arithmetic (compute#6, `docs/decisions/D1000006.1.md` item 4): `QR.householder` and `QR.pivoted` run it
+/// in the doubles, and the Hessenberg reduction and the eigenvalue iteration run the same text in theirs.
+module internal Reflection =
+
+    /// The reflection that takes `x = w[o .. o + len − 1]` to a multiple of the first unit vector.
+    /// `α = norm2 x`; when `α = 0` nothing is reflected and the answer is `false`. Otherwise `v = x` with
+    /// `v₀ ← x₀ + σα` (`σ = −1` when `x₀ < 0`, else `1`), written to `v[0 .. len − 1]`; `out[0]` is `v · v`,
+    /// a left-to-right fold from `+0.0`, and `out[1]` is `−σα`, the entry the reflection leaves at the head
+    /// of `x`. Where `v · v` is not a normal float, `v` is first divided by `m = max |x_i|`, with
+    /// `v₀ = x₀ / m + σα / m` (Phase 780): the reflection is the same for any multiple of `v`. `w` is read
+    /// and not written.
+    let inline make<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (w: 'T[]) (o: int) (len: int) (v: 'T[]) (out: 'T[]) : bool =
+        let alpha = Kernels.norm2Of ar w o len
+
+        if Arith.isZero ar alpha then
+            false
+        else
+            let x0 = Kernels.get o w
+
+            let sa =
+                if Arith.less ar x0 (Arith.lift ar 0.0) then
+                    Arith.neg ar alpha
+                else
+                    alpha
+
+            for i in 0 .. len - 1 do
+                Kernels.set v i (Kernels.get (o + i) w)
+
+            Kernels.set v 0 (Arith.add ar x0 sa)
+            let plain = Kernels.dotOf ar v 0 1 v 0 len
+
+            // Phase 780: where `v · v` overflows, or falls below the least normal float (the two make
+            // the factor an `∞ / ∞` or a `0 / 0`), `v` is rebuilt divided by `m` and `v · v` formed
+            // again. Every `v · v` in the normal range takes the plain path, so its bits do not move.
+            let vtv =
+                if Arith.normal ar plain then
+                    plain
+                else
+                    let mutable m = Arith.lift ar 0.0
+
+                    for i in 0 .. len - 1 do
+                        let a = Arith.magnitude ar (Kernels.get (o + i) w)
+
+                        if Arith.less ar m a then
+                            m <- a
+
+                    for i in 0 .. len - 1 do
+                        Kernels.set v i (Arith.div ar (Kernels.get (o + i) w) m)
+
+                    Kernels.set v 0 (Arith.add ar (Arith.div ar x0 m) (Arith.div ar sa m))
+                    Kernels.dotOf ar v 0 1 v 0 len
+
+            Kernels.set out 0 vtv
+            Kernels.set out 1 (Arith.neg ar sa)
+            true
+
+    /// The reflection of `make` applied to the run `c[co + i · step]`, `i = 0 .. len − 1` (a run of a
+    /// column at step one, of a row at the row count): `f = (2 · (v · c)) / (v · v)`, the dot a
+    /// left-to-right fold from `+0.0`, then `c_i ← c_i − f · v_i`, `i` ascending. `two` is the arithmetic's 2.
+    let inline apply<'A, 'T when 'A :> IArith<'T>>
+        (ar: 'A)
+        (v: 'T[])
+        (vtv: 'T)
+        (two: 'T)
+        (c: 'T[])
+        (co: int)
+        (step: int)
+        (len: int)
+        : unit =
+        let d = Kernels.dotOf ar c co step v 0 len
+        let d2 = Arith.mul ar two d
+        let f = Arith.div ar d2 vtv
+
+        for i in 0 .. len - 1 do
+            let q = Arith.mul ar f (Kernels.get i v)
+            let at = co + i * step
+            Kernels.set c at (Arith.sub ar (Kernels.get at c) q)
+
+    /// `apply` to `count` runs in turn, run `t` starting at `co + t · jump`, `t` ascending: the columns of
+    /// a left application (`step` one, `jump` the row count) or the rows of a right one (`step` the row
+    /// count, `jump` one).
+    let inline applyAcross<'A, 'T when 'A :> IArith<'T>>
+        (ar: 'A)
+        (v: 'T[])
+        (vtv: 'T)
+        (c: 'T[])
+        (co: int)
+        (step: int)
+        (len: int)
+        (count: int)
+        (jump: int)
+        : unit =
+        let two = Arith.lift ar 2.0
+
+        for t in 0 .. count - 1 do
+            apply ar v vtv two c (co + t * jump) step len
+
 /// The batch factorizations (DECISIONS.md D49 item 10): secondary to the streaming kernel, pinned in
 /// their own order, and NOT byte-equal to it — a law holds the two within a tolerance. Both refuse a
 /// NaN or infinite entry as `NotFinite` (the first, in column-major order) before any arithmetic.
@@ -62,6 +160,7 @@ module QR =
             let w = Array.init (n * p) (fun k -> src[so + k])
             let perm = Array.init p id
             let v = Array.zeroCreate<float> n
+            let out = Array.zeroCreate<float> 2
 
             for k in 0 .. (min n p) - 1 do
                 if pivot then
@@ -86,52 +185,14 @@ module QR =
                         perm[best] <- t
 
                 let len = n - k
-                let alpha = Kernels.norm2 w (k * n + k) len
 
-                if alpha <> 0.0 then
-                    let x0 = w[k * n + k]
-                    let sigma = if x0 < 0.0 then -1.0 else 1.0
-                    let sa = sigma * alpha
-
-                    for i in 0 .. len - 1 do
-                        v[i] <- w[k * n + k + i]
-
-                    v[0] <- x0 + sa
-                    let plain = Kernels.dot v 0 v 0 len
-
-                    // Phase 780: where `v · v` overflows, or falls below the least normal float (the
-                    // two make `f` an `∞ / ∞` or a `0 / 0`), `v` is rebuilt divided by `m = max |a[k.., k]|`
-                    // and `v · v` formed again. The reflection is the same for any multiple of `v`, and
-                    // every `v · v` in the normal range takes the plain path, so its bits do not move.
-                    let vtv =
-                        if plain >= 2.2250738585072014e-308 && plain <= System.Double.MaxValue then
-                            plain
-                        else
-                            let mutable m = 0.0
-
-                            for i in 0 .. len - 1 do
-                                if abs w[k * n + k + i] > m then
-                                    m <- abs w[k * n + k + i]
-
-                            for i in 0 .. len - 1 do
-                                v[i] <- w[k * n + k + i] / m
-
-                            v[0] <- x0 / m + sa / m
-                            Kernels.dot v 0 v 0 len
-
-                    w[k * n + k] <- -sa
+                if Reflection.make Kernels.doubles w (k * n + k) len v out then
+                    w[k * n + k] <- out[1]
 
                     for i in k + 1 .. n - 1 do
                         w[k * n + i] <- 0.0
 
-                    for j in k + 1 .. p - 1 do
-                        let d = Kernels.dot v 0 w (j * n + k) len
-                        let d2 = 2.0 * d
-                        let f = d2 / vtv
-
-                        for i in 0 .. len - 1 do
-                            let q = f * v[i]
-                            w[j * n + k + i] <- w[j * n + k + i] - q
+                    Reflection.applyAcross Kernels.doubles v out[0] w ((k + 1) * n + k) 1 len (p - k - 1) n
 
             let r =
                 Matrix.init p p (fun i j ->

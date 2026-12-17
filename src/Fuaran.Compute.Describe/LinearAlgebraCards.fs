@@ -1,7 +1,8 @@
 namespace Fuaran.Compute.Describe
 
 /// The cards of `Fuaran.Compute.LinearAlgebra`, one per row of `Operations.exactness` (with compute#3's
-/// `Signal.convolve`, `D1000003.1`, and compute#5's factorizations, `D1000005.1`). Read against the
+/// `Signal.convolve`, `D1000003.1`, compute#5's factorizations, `D1000005.1`, and compute#6's
+/// eigenvalues, `D1000006.1`). Read against the
 /// decision that governs the package (D49 of the repository it was cut from): every sum is formed in a
 /// stated order from positive zero, each product rounded before it is added, so a result is the same bits
 /// on every host; a shape that does not fit is a typed refusal. Matrices and vectors are values of the host
@@ -93,6 +94,33 @@ module internal LinearAlgebraCards =
             "DecodeError"
             "the wire value holds a factor"
             "repair the wire value; the refusal names the member at fault"
+
+    // compute#6: the cases of `EigenError`, and what every eigenvalue answer is read by.
+    let private eigenNotFinite =
+        refusal
+            "NotFinite"
+            "every entry is finite"
+            "remove or repair the entry the refusal names, by row and column, the first in column-major order"
+
+    let private eigenOverflow =
+        refusal
+            "Overflow"
+            "every eigenvalue is within the double range"
+            "an eigenvalue is too large for a double to hold; divide the matrix by a power of two and multiply the eigenvalues back yourself; the refusal names the lowest position"
+
+    let private eigenvalues =
+        result
+            "The eigenvalues: one row for each, in the method's own order, which is pinned."
+            [ "real", "The real part."
+              "imaginary", "The imaginary part: zero for a real eigenvalue."
+              "iterations", "The QR iterations run, on all the eigenvalues together." ]
+
+    let private eigenRules =
+        [ "The order is the method's own, not a sorted one: position by position down the diagonal of the quasi-triangular form the iteration reaches. An upper-triangular matrix answers its diagonal in order."
+          "A complex eigenvalue is one of a conjugate pair at adjacent positions: the one with the positive imaginary part first, then its conjugate, with the same real part and the negated imaginary part bit for bit."
+          "Each eigenvalue is an exact eigenvalue of a matrix near the balanced one, within a small multiple of the unit roundoff times its size. That bounds the sum (the trace) and the product (the determinant), not each eigenvalue: an ill-conditioned eigenvalue is found less well, and one of a defective matrix of order n only to about the n-th root of the unit roundoff. Repeated eigenvalues need not come out as equal bits."
+          "The method runs in 53-digit arithmetic with an unbounded exponent, so no step overflows, underflows or rounds an entry away at any scale; the answer is the same bits on every host. Each part is rounded to a double once, at the end: a part smaller than half the least subnormal is answered as zero, and no zero is negative."
+          "The balancing reads binary exponents only and stops after 256 sweeps, so it brings a badly scaled matrix to scale without rounding it but cannot repair every scaling, and for some matrices balancing makes an eigenvalue less well conditioned." ]
 
     let private one (name: string) (meaning: string) = result meaning [ name, meaning ]
     let private vector = one "vector" "The resulting vector."
@@ -583,4 +611,37 @@ module internal LinearAlgebraCards =
               [ factorDecodeError ]
               (one "factor" "The factor.")
               []
-              [ "The factor is in {result}." ] ]
+              [ "The factor is in {result}." ]
+          // compute#6 (D1000006.1): the eigenvalues of a general real matrix.
+          op
+              "Eigenvalues.ofMatrix"
+              "The eigenvalues of a real square matrix, real and complex: the matrix is balanced by exact powers of two, reduced to upper Hessenberg form by Householder reflections, and iterated by the implicit double-shift QR method in real arithmetic, with an exceptional shift every tenth iteration that splits nothing, for at most 30 times the order (300 at least) iterations between one eigenvalue splitting off and the next."
+              "What are the eigenvalues of this matrix: its characteristic roots, its natural frequencies and decay rates, whether a linear system it drives is stable?"
+              [ m ]
+              [ notSquare
+                eigenNotFinite
+                refusal
+                    "NotConverged"
+                    "an eigenvalue splits off within the cap of iterations"
+                    "the iteration did not converge on this matrix: call Eigenvalues.ofMatrixWithin with a larger cap; the refusal names every iteration run. It is the method's own failure, never a value that left the double range"
+                eigenOverflow ]
+              eigenvalues
+              eigenRules
+              [ "The eigenvalues of the matrix are in {result}." ]
+          op
+              "Eigenvalues.ofMatrixWithin"
+              "The eigenvalues of a real square matrix by the method of Eigenvalues.ofMatrix, with the caller's cap on the QR iterations run between one eigenvalue splitting off and the next, in place of 30 times the order."
+              "What are the eigenvalues of this matrix, if the iteration is allowed this many steps for each?"
+              [ call "cap" "The most iterations between one split and the next; zero or less runs none."
+                m ]
+              [ notSquare
+                eigenNotFinite
+                refusal
+                    "NotConverged"
+                    "an eigenvalue splits off within the cap of iterations"
+                    "raise the cap; the refusal names every iteration run, which is zero when the cap allowed none"
+                eigenOverflow ]
+              eigenvalues
+              ("A matrix that needs no iteration (an upper triangle, any matrix of order two or less) is answered at any cap."
+               :: eigenRules)
+              [ "The eigenvalues of the matrix are in {result}." ] ]

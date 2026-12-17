@@ -150,6 +150,69 @@ type Matrix internal (rows: int, cols: int, storage: Vector<float>) =
     override _.GetHashCode() : int =
         (rows * 31 + cols) * 31 + storage.GetHashCode()
 
+/// The operations of an arithmetic over its number `'T`, so that a kernel written once runs in more than
+/// one (compute#6, `docs/decisions/D1000006.1.md` item 2). The arithmetics are `PlainDoubles` (the doubles
+/// as they are), `GuardedDoubles` (the doubles, noting whether a product or a quotient left the range in
+/// which a double is 53 digits) and `WideFloats` (53 digits with an exponent of their own). Each is a
+/// struct and each kernel is inlined where it is called, so the doubles pay for no indirection. The last
+/// two are beside the reduction that runs in them (`Hessenberg.fs`).
+type internal IArith<'T> =
+    /// The number of a double.
+    abstract Lift: x: float -> 'T
+    abstract Add: x: 'T * y: 'T -> 'T
+    abstract Sub: x: 'T * y: 'T -> 'T
+    abstract Mul: x: 'T * y: 'T -> 'T
+    abstract Div: x: 'T * y: 'T -> 'T
+    /// The correctly rounded square root.
+    abstract Root: x: 'T -> 'T
+    abstract Neg: x: 'T -> 'T
+    /// The absolute value.
+    abstract Magnitude: x: 'T -> 'T
+    /// `x < y`.
+    abstract Less: x: 'T * y: 'T -> bool
+    abstract IsZero: x: 'T -> bool
+    /// Whether a positive `x` is in the range where a double holds 53 digits; always, where the exponent is
+    /// the number's own.
+    abstract Normal: x: 'T -> bool
+    /// Whether the run so far is no longer the arithmetic it stands for, so its answer must not be used.
+    abstract Lost: bool
+
+/// `IArith`'s operations as functions, the arithmetic first.
+module internal Arith =
+
+    let inline lift<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (x: float) : 'T = ar.Lift x
+    let inline add<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (x: 'T) (y: 'T) : 'T = ar.Add(x, y)
+    let inline sub<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (x: 'T) (y: 'T) : 'T = ar.Sub(x, y)
+    let inline mul<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (x: 'T) (y: 'T) : 'T = ar.Mul(x, y)
+    let inline div<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (x: 'T) (y: 'T) : 'T = ar.Div(x, y)
+    let inline root<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (x: 'T) : 'T = ar.Root x
+    let inline neg<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (x: 'T) : 'T = ar.Neg x
+    let inline magnitude<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (x: 'T) : 'T = ar.Magnitude x
+    let inline less<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (x: 'T) (y: 'T) : bool = ar.Less(x, y)
+    let inline isZero<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (x: 'T) : bool = ar.IsZero x
+    let inline normal<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (x: 'T) : bool = ar.Normal x
+    let inline lost<'A, 'T when 'A :> IArith<'T>> (ar: 'A) : bool = ar.Lost
+
+/// The doubles as they are: every operation the host's own, rounded once (D49 item 2).
+[<Struct>]
+type internal PlainDoubles =
+    interface IArith<float> with
+        member _.Lift(x: float) : float = x
+        member _.Add(x: float, y: float) : float = x + y
+        member _.Sub(x: float, y: float) : float = x - y
+        member _.Mul(x: float, y: float) : float = x * y
+        member _.Div(x: float, y: float) : float = x / y
+        member _.Root(x: float) : float = sqrt x
+        member _.Neg(x: float) : float = -x
+        member _.Magnitude(x: float) : float = abs x
+        member _.Less(x: float, y: float) : bool = x < y
+        member _.IsZero(x: float) : bool = x = 0.0
+
+        member _.Normal(x: float) : bool =
+            x >= 2.2250738585072014e-308 && x <= System.Double.MaxValue
+
+        member _.Lost: bool = false
+
 /// The internal kernels: raw arrays in, raw arrays out, each in the order DECISIONS.md D49 pins. A
 /// public operation borrows its inputs' backing arrays, runs a kernel into a fresh array it owns, and
 /// adopts that array — so no input is copied and no output is shared.
@@ -157,21 +220,26 @@ module internal Kernels =
 
 #if FABLE_COMPILER
     /// `a[i]` with no bounds check under JavaScript (Phase 591), where Fable's shared checked helper
-    /// costs more than the rotation around it (the dataframe package's `Raw` measured the same in Phase
-    /// 326). Used only in the rotation loops, whose callers allocate every array they index.
+    /// costs more than the arithmetic around it (the dataframe package's `Raw` measured the same in Phase
+    /// 326). Used in the rotation loops, the triangular solves, the factorizations' inner loops, the
+    /// reflections and the eigenvalue iteration: every index a caller passes is within an array it
+    /// allocated or whose shape it checked.
     [<Fable.Core.Emit("$1[$0]")>]
-    let get (i: int) (a: float[]) : float = Fable.Core.Util.jsNative
+    let get (i: int) (a: 'T[]) : 'T = Fable.Core.Util.jsNative
 
     /// `a[i] <- v` with no bounds check under JavaScript; the same rule as `get`.
     [<Fable.Core.Emit("$0[$1] = $2")>]
-    let set (a: float[]) (i: int) (v: float) : unit = Fable.Core.Util.jsNative
+    let set (a: 'T[]) (i: int) (v: 'T) : unit = Fable.Core.Util.jsNative
 #else
     /// `a[i]`: the plain index on .NET.
-    let inline get (i: int) (a: float[]) : float = a[i]
+    let inline get (i: int) (a: 'T[]) : 'T = a[i]
 
     /// `a[i] <- v`: the plain index on .NET.
-    let inline set (a: float[]) (i: int) (v: float) : unit = a[i] <- v
+    let inline set (a: 'T[]) (i: int) (v: 'T) : unit = a[i] <- v
 #endif
+
+    /// The one witness of the doubles as they are.
+    let doubles: PlainDoubles = PlainDoubles()
 
     /// THE NaN a float leaves this package with (D49 item 5, D16): `Double.NaN`'s bit pattern.
     let canonical (x: float) : float =
@@ -203,8 +271,30 @@ module internal Kernels =
         let b = Vector.Unsafe.borrow v
         b.Array, b.Offset
 
+    /// `Σ x[xo + k · xs] · y[yo + k]` for `k = 0 .. n - 1`, folded left to right from `+0.0`, each product
+    /// rounded before it is added (D49 items 1 and 2), in the arithmetic `ar`. `xs` is the stride of `x`: one
+    /// for a run of a column, the row count for a run of a row.
+    let inline dotOf<'A, 'T when 'A :> IArith<'T>>
+        (ar: 'A)
+        (x: 'T[])
+        (xo: int)
+        (xs: int)
+        (y: 'T[])
+        (yo: int)
+        (n: int)
+        : 'T =
+        let mutable acc = Arith.lift ar 0.0
+
+        for k in 0 .. n - 1 do
+            let p = Arith.mul ar (get (xo + k * xs) x) (get (yo + k) y)
+            acc <- Arith.add ar acc p
+
+        acc
+
     /// `Σ x[xo + k] · y[yo + k]` for `k = 0 .. n - 1`, folded left to right from `+0.0`, each product
-    /// rounded before it is added (D49 items 1 and 2).
+    /// rounded before it is added (D49 items 1 and 2): `dotOf` in the doubles, bit for bit, which
+    /// `LinearAlgebraLaws` holds. The doubles keep a loop of their own because .NET runs the fold written
+    /// over an arithmetic at about half the speed (D1000006.1 item 2).
     let dot (x: float[]) (xo: int) (y: float[]) (yo: int) (n: int) : float =
         let mutable acc = 0.0
 
@@ -271,6 +361,30 @@ module internal Kernels =
     /// `gemvWith` over the native column update.
     let gemv (a: float[]) (ao: int) (rows: int) (cols: int) (x: float[]) (xo: int) : float[] =
         gemvWith axpyColumnNative a ao rows cols x xo
+
+    /// The scaled 2-norm of the finite `x[xo .. xo + n - 1]` (D49 item 4) in the arithmetic `ar`:
+    /// `m = max |x_i|`; `0` when `m = 0`; otherwise `m · √(Σ (x_i / m)²)`, the sum folded in index order.
+    let inline norm2Of<'A, 'T when 'A :> IArith<'T>> (ar: 'A) (x: 'T[]) (xo: int) (n: int) : 'T =
+        let zero = Arith.lift ar 0.0
+        let mutable m = zero
+
+        for k in 0 .. n - 1 do
+            let v = Arith.magnitude ar (get (xo + k) x)
+
+            if Arith.less ar m v then
+                m <- v
+
+        if Arith.isZero ar m then
+            zero
+        else
+            let mutable acc = zero
+
+            for k in 0 .. n - 1 do
+                let q = Arith.div ar (get (xo + k) x) m
+                let sq = Arith.mul ar q q
+                acc <- Arith.add ar acc sq
+
+            Arith.mul ar m (Arith.root ar acc)
 
     /// The scaled 2-norm of `x[xo .. xo + n - 1]` (D49 item 4): `m = max |x_i|`; NaN when any element is
     /// NaN; `+∞` when `m = +∞`; `0` when `m = 0`; otherwise `m · √(Σ (x_i / m)²)`, the sum folded in index
@@ -713,8 +827,18 @@ module internal Factoring =
 
         /// `x · 2^e` with its significand put in `[1, 2)`, exactly.
         let make (x: float) (e: int) : struct (float * int) =
+            let a = abs x
+
             if x = 0.0 then
                 struct (0.0, 0)
+            elif a >= 1.0 && a < 2.0 then
+                struct (x, e)
+            elif a >= 2.0 && a < 4.0 then
+                // A product of two significands: one halving, exact.
+                struct (x * 0.5, e + 1)
+            elif a >= 0.5 && a < 1.0 then
+                // A quotient of two significands: one doubling, exact.
+                struct (x * 2.0, e - 1)
             else
                 let k = Binary.exponent x
                 struct (Binary.ldexp x (-k), e + k)
@@ -732,6 +856,34 @@ module internal Factoring =
             elif a = 0.0 then struct (-b, eb)
             elif ea >= eb then make (a - Binary.ldexp b (eb - ea)) ea
             else make (Binary.ldexp a (ea - eb) - b) eb
+
+        let neg (struct (a: float, ea: int)) : struct (float * int) = struct (-a, ea)
+
+        /// `a + b`, as `sub` forms `a − (−b)`.
+        let add (u: struct (float * int)) (v: struct (float * int)) : struct (float * int) = sub u (neg v)
+
+        let magnitude (struct (a: float, ea: int)) : struct (float * int) = struct (abs a, ea)
+
+        /// The correctly rounded square root of a value that is not negative: an odd exponent gives one
+        /// binade to the significand, exactly, so the host's root of a double in `[1, 4)` is the whole of it.
+        let root (struct (a: float, ea: int)) : struct (float * int) =
+            if a = 0.0 then struct (0.0, 0)
+            elif ea % 2 = 0 then struct (sqrt a, ea / 2)
+            else struct (sqrt (a * 2.0), (ea - 1) / 2)
+
+        /// `a < b`.
+        let less (struct (a: float, ea: int)) (struct (b: float, eb: int)) : bool =
+            if a = 0.0 then b > 0.0
+            elif b = 0.0 then a < 0.0
+            elif a < 0.0 && b > 0.0 then true
+            elif a > 0.0 && b < 0.0 then false
+            elif a > 0.0 then ea < eb || (ea = eb && a < b)
+            else ea > eb || (ea = eb && a < b)
+
+        let isZero (struct (a: float, _: int)) : bool = a = 0.0
+
+        /// The double nearest the value: rounded once, an infinity beyond the largest double.
+        let toFloat (struct (a: float, ea: int)) : float = Binary.ldexp a ea
 
         /// `forward`'s order over values with their own exponents, in place.
         let forward (a: float[]) (o: int) (n: int) (y: struct (float * int)[]) : unit =

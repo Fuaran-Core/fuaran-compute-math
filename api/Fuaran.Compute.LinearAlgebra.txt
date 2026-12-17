@@ -6,6 +6,10 @@
 # See STABILITY.md "Public-surface baselines" for what each move class means.
 ctor Fuaran.Compute.LinearAlgebra.Determinant..ctor(System.Int32, System.Double, System.Int32)
 ctor Fuaran.Compute.LinearAlgebra.Dims..ctor(System.Int32, System.Int32)
+field Fuaran.Compute.LinearAlgebra.EigenError+Tags.NotConverged : System.Int32 (literal)
+field Fuaran.Compute.LinearAlgebra.EigenError+Tags.NotFinite : System.Int32 (literal)
+field Fuaran.Compute.LinearAlgebra.EigenError+Tags.NotSquare : System.Int32 (literal)
+field Fuaran.Compute.LinearAlgebra.EigenError+Tags.Overflow : System.Int32 (literal)
 field Fuaran.Compute.LinearAlgebra.Exactness+Tags.HostRounded : System.Int32 (literal)
 field Fuaran.Compute.LinearAlgebra.Exactness+Tags.Pinned : System.Int32 (literal)
 field Fuaran.Compute.LinearAlgebra.FactorError+Tags.GrowthOverflow : System.Int32 (literal)
@@ -45,6 +49,8 @@ method Fuaran.Compute.LinearAlgebra.Cholesky.factor(Fuaran.Compute.LinearAlgebra
 method Fuaran.Compute.LinearAlgebra.Cholesky.solve(Fuaran.Compute.LinearAlgebra.CholeskyFactor, Fuaran.Core.Vector`1<System.Double>) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Core.Vector`1<System.Double>, Fuaran.Compute.LinearAlgebra.FactorError>
 method Fuaran.Compute.LinearAlgebra.CholeskyFactor.Equals(System.Object) : System.Boolean
 method Fuaran.Compute.LinearAlgebra.CholeskyFactor.GetHashCode() : System.Int32
+method Fuaran.Compute.LinearAlgebra.EigenvaluesModule.ofMatrix(Fuaran.Compute.LinearAlgebra.Matrix) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.Eigenvalues, Fuaran.Compute.LinearAlgebra.EigenError>
+method Fuaran.Compute.LinearAlgebra.EigenvaluesModule.ofMatrixWithin(System.Int32, Fuaran.Compute.LinearAlgebra.Matrix) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.Eigenvalues, Fuaran.Compute.LinearAlgebra.EigenError>
 method Fuaran.Compute.LinearAlgebra.Givens.Equals(System.Object) : System.Boolean
 method Fuaran.Compute.LinearAlgebra.Givens.GetHashCode() : System.Int32
 method Fuaran.Compute.LinearAlgebra.GivensModule.apply(Fuaran.Compute.LinearAlgebra.Givens, System.Double, System.Double) : System.Tuple`2<System.Double, System.Double>
@@ -93,6 +99,10 @@ method Fuaran.Compute.LinearAlgebra.UpperTriangularModule.solveUpper(Fuaran.Comp
 method Fuaran.Compute.LinearAlgebra.UpperTriangularModule.solveUpperT(Fuaran.Compute.LinearAlgebra.UpperTriangular, Fuaran.Core.Vector`1<System.Double>) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Core.Vector`1<System.Double>, Fuaran.Compute.LinearAlgebra.LinAlgError>
 method Fuaran.Compute.LinearAlgebra.UpperTriangularModule.toMatrix(Fuaran.Compute.LinearAlgebra.UpperTriangular) : Fuaran.Compute.LinearAlgebra.Matrix
 property Fuaran.Compute.LinearAlgebra.CholeskyFactor.Order : System.Int32 { get }
+property Fuaran.Compute.LinearAlgebra.Eigenvalues.Count : System.Int32 { get }
+property Fuaran.Compute.LinearAlgebra.Eigenvalues.Imaginary : Fuaran.Core.Vector`1<System.Double> { get }
+property Fuaran.Compute.LinearAlgebra.Eigenvalues.Iterations : System.Int32 { get }
+property Fuaran.Compute.LinearAlgebra.Eigenvalues.Real : Fuaran.Core.Vector`1<System.Double> { get }
 property Fuaran.Compute.LinearAlgebra.Givens.Cos : System.Double { get }
 property Fuaran.Compute.LinearAlgebra.Givens.IsIdentity : System.Boolean { get }
 property Fuaran.Compute.LinearAlgebra.Givens.Radius : System.Double { get }
@@ -119,6 +129,14 @@ type Fuaran.Compute.LinearAlgebra.Cholesky (module)
 type Fuaran.Compute.LinearAlgebra.CholeskyFactor (type)
 type Fuaran.Compute.LinearAlgebra.Determinant (record)
 type Fuaran.Compute.LinearAlgebra.Dims (record)
+type Fuaran.Compute.LinearAlgebra.EigenError (union)
+type Fuaran.Compute.LinearAlgebra.EigenError+NotConverged (type)
+type Fuaran.Compute.LinearAlgebra.EigenError+NotFinite (type)
+type Fuaran.Compute.LinearAlgebra.EigenError+NotSquare (type)
+type Fuaran.Compute.LinearAlgebra.EigenError+Overflow (type)
+type Fuaran.Compute.LinearAlgebra.EigenError+Tags (type)
+type Fuaran.Compute.LinearAlgebra.Eigenvalues (type)
+type Fuaran.Compute.LinearAlgebra.EigenvaluesModule (module)
 type Fuaran.Compute.LinearAlgebra.Exactness (union)
 type Fuaran.Compute.LinearAlgebra.Exactness+Tags (type)
 type Fuaran.Compute.LinearAlgebra.FactorError (union)
@@ -163,6 +181,10 @@ type Fuaran.Compute.LinearAlgebra.QR (module)
 type Fuaran.Compute.LinearAlgebra.Signal (module)
 type Fuaran.Compute.LinearAlgebra.UpperTriangular (type)
 type Fuaran.Compute.LinearAlgebra.UpperTriangularModule (module)
+union-case Fuaran.Compute.LinearAlgebra.EigenError.NewNotConverged #2(iterations: System.Int32)
+union-case Fuaran.Compute.LinearAlgebra.EigenError.NewNotFinite #1(row: System.Int32, col: System.Int32)
+union-case Fuaran.Compute.LinearAlgebra.EigenError.NewNotSquare #0(dims: Fuaran.Compute.LinearAlgebra.Dims)
+union-case Fuaran.Compute.LinearAlgebra.EigenError.NewOverflow #3(index: System.Int32)
 union-case Fuaran.Compute.LinearAlgebra.Exactness.HostRounded #1()
 union-case Fuaran.Compute.LinearAlgebra.Exactness.Pinned #0()
 union-case Fuaran.Compute.LinearAlgebra.FactorError.NewGrowthOverflow #5(column: System.Int32)

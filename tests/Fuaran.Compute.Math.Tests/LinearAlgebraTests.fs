@@ -61,7 +61,8 @@ let private publishedOperations () : Set<string> =
               "LinAlgWire"
               "Signal"
               "Cholesky"
-              "LU" ]
+              "LU"
+              "Eigenvalues" ]
 
     typeof<Matrix>.Assembly.GetExportedTypes()
     |> Array.filter (fun t -> t.IsAbstract && t.IsSealed && t.Namespace = "Fuaran.Compute.LinearAlgebra")
@@ -605,3 +606,303 @@ let factorizations =
               refusedLU (lu [ one; two; one; one ] 2 "0,1" "0,0") // a multiplier larger than one
               // A member outside the closed set.
               refusedLU ((lu [ one ] 1 "0" "0").TrimEnd('}') + ",\"extra\":1}") ]
+
+// ---------------------------------------------------------------------------
+// compute#6 — the eigenvalues of a general real matrix (docs/decisions/D1000006.1.md):
+// what was worked by hand, the cap reached with its iterations named, the run that
+// answers on each side of each boundary of the arithmetic, the balancing's caps, and
+// the answers against the reference (LinearAlgebraReference/eigen_reference.py).
+
+/// The matrix of an authored eigenvalue vector.
+let private vectorMatrix (id: string) : Matrix =
+    LinearAlgebraVectors.mat (LinearAlgebraVectors.cases |> List.find (fun c -> c.Id = id)) "a"
+
+let private eigen (r: Result<'T, EigenError>) : 'T =
+    match r with
+    | Ok v -> v
+    | Error e -> failtestf "refused: %A" e
+
+/// A run at the standing cap, with its steps kept.
+let private stepsOf (m: Matrix) : Eigenvalues * EigenSteps =
+    Eigenvalues.solve (30 * max 10 m.Rows) false true m |> eigen
+
+/// The eigenvalues as pairs, sorted by real part and then imaginary part.
+let private sorted (e: Eigenvalues) : (float * float)[] =
+    Array.zip (Vector.toArray e.Real) (Vector.toArray e.Imaginary) |> Array.sort
+
+/// Every eigenvalue within `tolerance` of its reference, both sorted.
+let private near (tolerance: float) (reference: (float * float) list) (e: Eigenvalues) (why: string) =
+    let got = sorted e
+    Expect.equal got.Length reference.Length (why + ": the count")
+
+    for (gr, gi), (wr, wi) in Array.zip got (List.toArray (List.sort reference)) do
+        Expect.isTrue
+            (abs (gr - wr) <= tolerance && abs (gi - wi) <= tolerance)
+            (sprintf "%s: %g + %gi against the reference's %g + %gi" why gr gi wr wi)
+
+[<Tests>]
+let eigenvalues =
+    testList
+        "compute#6 - eigenvalues"
+        [ testCase "the eigenvalues answer what was worked by hand"
+          <| fun () ->
+              // [[2, 1], [1, 2]]: x = 2, p = 0, w = 1, q = 1, √q = 1, so 2 + 1 first, then 2 − 1/1; every step exact.
+              let e = Eigenvalues.ofMatrix (square 2 [ 2.0; 1.0; 1.0; 2.0 ]) |> eigen
+              Expect.equal (Vector.toArray e.Real) [| 3.0; 1.0 |] "3, then 1"
+              Expect.equal (Vector.toArray e.Imaginary) [| 0.0; 0.0 |] "both real"
+              Expect.equal e.Iterations 0 "an order of two needs no iteration"
+              Expect.equal e.Count 2 "two eigenvalues"
+
+              // A quarter turn: p = 0, w = −1, q = −1, so the pair 0 ± 1i, the positive imaginary part first.
+              let turn = Eigenvalues.ofMatrix (square 2 [ 0.0; 1.0; -1.0; 0.0 ]) |> eigen
+              Expect.equal (Vector.toArray turn.Real) [| 0.0; 0.0 |] "on the imaginary axis"
+              Expect.equal (Vector.toArray turn.Imaginary) [| 1.0; -1.0 |] "i, then −i"
+
+              // An upper triangle answers its diagonal in order, a negative zero as +0.
+              let t =
+                  Eigenvalues.ofMatrix (square 3 [ -0.0; 0.0; 0.0; 1e300; 7.0; 0.0; 5.0; -1e-300; -2.0 ])
+                  |> eigen
+
+              Expect.equal
+                  (Vector.toArray t.Real |> Array.map BitConverter.DoubleToInt64Bits)
+                  ([| 0.0; 7.0; -2.0 |] |> Array.map BitConverter.DoubleToInt64Bits)
+                  "the diagonal, in order"
+
+              let empty = Eigenvalues.ofMatrix (Matrix.init 0 0 (fun _ _ -> 0.0)) |> eigen
+              Expect.equal (empty.Count, empty.Iterations) (0, 0) "the empty matrix has no eigenvalues"
+
+          testCase "the cap is reached, and the refusal names the iterations run"
+          <| fun () ->
+              let c4 = vectorMatrix "eigenvalues-cyclic-4"
+              let whole = Eigenvalues.ofMatrix c4 |> eigen
+              Expect.equal whole.Iterations 16 "the cyclic shift of order four takes sixteen iterations"
+
+              // Its first split comes at the thirteenth iteration: a cap of twelve is reached, thirteen is enough.
+              Expect.equal
+                  (Eigenvalues.ofMatrixWithin 12 c4 |> Result.map ignore)
+                  (Error(EigenError.NotConverged 12))
+                  "a cap of twelve is reached, with twelve iterations run"
+
+              Expect.equal
+                  (Eigenvalues.ofMatrixWithin 13 c4 |> eigen |> _.Iterations)
+                  16
+                  "a cap of thirteen is enough: it bounds the iterations between two splits, not their sum"
+
+              // The iterations named are all of them, not those since the last split: below the cyclic shift
+              // sits a block that splits first, in `first` iterations of its own.
+              let easy = vectorMatrix "eigenvalues-lower-triangle"
+              let first = (Eigenvalues.ofMatrix easy |> eigen).Iterations
+              Expect.isGreaterThan first 0 "the lower block needs iterations"
+
+              let both =
+                  Matrix.init 7 7 (fun i j ->
+                      if i < 4 && j < 4 then c4[i, j]
+                      elif i >= 4 && j >= 4 then easy[i - 4, j - 4]
+                      else 0.0)
+
+              Expect.equal
+                  (Eigenvalues.ofMatrixWithin 12 both |> Result.map ignore)
+                  (Error(EigenError.NotConverged(first + 12)))
+                  "the refusal names every iteration run"
+
+              Expect.equal
+                  (Eigenvalues.ofMatrixWithin 0 c4 |> Result.map ignore)
+                  (Error(EigenError.NotConverged 0))
+                  "no iteration allowed, none run"
+
+          testCase "a cyclic shift splits only after the exceptional shift"
+          <| fun () ->
+              // The plain double shift of a cyclic shift is zero, and a QR step with a zero shift maps the
+              // matrix to itself: nothing splits in the first nine iterations, whatever the order. The
+              // tenth takes the exceptional shift.
+              for n in [ 3; 4; 5; 6; 8; 16 ] do
+                  let c = Matrix.init n n (fun i j -> if i = (j + 1) % n then 1.0 else 0.0)
+                  let e, steps = stepsOf c
+                  Expect.isGreaterThanOrEqual steps.Splits[0] 10 (sprintf "order %d: no split before the tenth" n)
+
+                  Expect.equal
+                      (Eigenvalues.ofMatrixWithin 9 c |> Result.map ignore)
+                      (Error(EigenError.NotConverged 9))
+                      (sprintf "order %d: nine plain iterations split nothing" n)
+
+                  // The n-th roots of one.
+                  for re, im in sorted e do
+                      Expect.floatClose Accuracy.high (re * re + im * im) 1.0 (sprintf "order %d: on the unit circle" n)
+
+          testCase "each side of each boundary of the arithmetic is answered by the run it names"
+          <| fun () ->
+              let wide (id: string) = (stepsOf (vectorMatrix id) |> snd).Wide
+              Expect.isFalse (wide "eigenvalues-general-4x4") "an ordinary matrix: the doubles"
+              Expect.isFalse (wide "eigenvalues-unit-scale-exact") "a subnormal entry the unit scale holds: the doubles"
+              Expect.isTrue (wide "eigenvalues-unit-scale-would-round") "an entry the unit scale would round: wide"
+              Expect.isFalse (wide "eigenvalues-product-at-the-least-normal") "a product of 2^-1022: the doubles"
+              Expect.isTrue (wide "eigenvalues-product-below-the-least-normal") "a product of 2^-1024: wide"
+
+              Expect.isFalse
+                  (wide "eigenvalues-chain-22")
+                  "2^500 and 2^-500, which the balancing brings to one scale: the doubles"
+
+              Expect.isTrue (wide "eigenvalues-spanning-the-range") "1e300 beside 1e-300, which no scale holds: wide"
+
+              Expect.isFalse
+                  (wide "eigenvalues-at-the-largest-double")
+                  "the top of the range, at the unit scale: the doubles"
+
+              // Whichever run answers, the other arithmetic gives the same bits.
+              for c in LinearAlgebraVectors.cases |> List.filter (fun c -> c.Op = "eigenvalues") do
+                  let m = LinearAlgebraVectors.mat c "a"
+                  let cap = 30 * max 10 m.Rows
+
+                  match Eigenvalues.solve cap false false m, Eigenvalues.solve cap true false m with
+                  | Ok(e, _), Ok(w, _) ->
+                      Expect.equal
+                          (Vector.toArray e.Real |> Array.map BitConverter.DoubleToInt64Bits)
+                          (Vector.toArray w.Real |> Array.map BitConverter.DoubleToInt64Bits)
+                          (c.Id + ": the real parts")
+
+                      Expect.equal
+                          (Vector.toArray e.Imaginary |> Array.map BitConverter.DoubleToInt64Bits)
+                          (Vector.toArray w.Imaginary |> Array.map BitConverter.DoubleToInt64Bits)
+                          (c.Id + ": the imaginary parts")
+
+                      Expect.equal e.Iterations w.Iterations (c.Id + ": the iterations")
+                  | Error x, Error y -> Expect.equal x y (c.Id + ": the refusal")
+                  | _ -> failtestf "%s: one arithmetic answered and the other refused" c.Id
+
+          testCase "the watched doubles flag exactly the results that are not the unbounded arithmetic's"
+          <| fun () ->
+              let flagged (f: IArith<float> -> float) : bool =
+                  let flag = [| false |]
+                  f (GuardedDoubles flag) |> ignore
+                  flag[0]
+
+              let least = Binary.pow2 -1022
+              let top = Double.MaxValue
+              // A product at the least normal double is 53 digits; below it, it is not.
+              Expect.isFalse (flagged (fun a -> a.Mul(Binary.pow2 -511, Binary.pow2 -511))) "2^-1022"
+              Expect.isTrue (flagged (fun a -> a.Mul(Binary.pow2 -511, Binary.pow2 -512))) "2^-1023"
+              Expect.isTrue (flagged (fun a -> a.Mul(Double.Epsilon, 0.25))) "a product rounded to zero"
+              Expect.isFalse (flagged (fun a -> a.Mul(0.0, Double.Epsilon))) "the zero of a zero operand"
+              Expect.isFalse (flagged (fun a -> a.Mul(top, 1.0))) "the largest double"
+              Expect.isTrue (flagged (fun a -> a.Mul(top, 2.0))) "a product beyond it"
+              Expect.isFalse (flagged (fun a -> a.Div(least, 1.0))) "a quotient at the least normal"
+              Expect.isTrue (flagged (fun a -> a.Div(least, 2.0))) "a quotient below it"
+              Expect.isFalse (flagged (fun a -> a.Div(0.0, 5.0))) "the zero of a zero numerator"
+              Expect.isTrue (flagged (fun a -> a.Div(top, 0.5))) "a quotient beyond the largest double"
+              Expect.isTrue (flagged (fun a -> a.Div(1.0, 0.0))) "a division by zero"
+              Expect.isTrue (flagged (fun a -> a.Div(0.0, 0.0))) "a NaN"
+              // A sum among the subnormals is exact; one beyond the largest double is not finite.
+              Expect.isFalse (flagged (fun a -> a.Add(Double.Epsilon, Double.Epsilon))) "an exact subnormal sum"
+              Expect.isFalse (flagged (fun a -> a.Sub(least, least * 0.5))) "an exact subnormal difference"
+              Expect.isFalse (flagged (fun a -> a.Add(top, -top))) "an exact zero"
+              Expect.isTrue (flagged (fun a -> a.Add(top, top))) "a sum beyond the largest double"
+              Expect.isTrue (flagged (fun a -> a.Sub(-top, top))) "a difference beyond it"
+
+              // The flag is never cleared.
+              let flag = [| false |]
+              let a = GuardedDoubles flag :> IArith<float>
+              a.Mul(top, 2.0) |> ignore
+              a.Mul(1.0, 1.0) |> ignore
+              Expect.isTrue a.Lost "once lost, lost"
+
+          testCase "the balancing is exact, stops at its caps and never raises the largest entry"
+          <| fun () ->
+              let _, s22 = stepsOf (vectorMatrix "eigenvalues-chain-22")
+              let _, s24 = stepsOf (vectorMatrix "eigenvalues-chain-24-balancing-stops")
+              Expect.equal s22.Sweeps 236 "order 22 ends of itself, within the cap"
+              Expect.equal s24.Sweeps Balancing.sweepCap "order 24 stops at the cap"
+
+              // The steps of the exponents alone, over exponents no double has: a step that would put a
+              // shift beyond the cap is not taken, and one at the cap is.
+              let none = Balancing.none
+              let at = 2 * Balancing.shiftCap
+              Expect.equal (Balancing.shifts [| none; 0; at; none |] 2 |> fst) [| Balancing.shiftCap; 0 |] "at the cap"
+
+              Expect.equal
+                  (Balancing.shifts [| none; 0; at + 2; none |] 2 |> fst)
+                  [| 0; 0 |]
+                  "beyond the cap: not taken"
+
+              // The largest exponent of the balanced matrix is never above the given one's.
+              for id in
+                  [ "eigenvalues-badly-scaled"
+                    "eigenvalues-companion-degree-20"
+                    "eigenvalues-chain-22"
+                    "eigenvalues-spanning-pair" ] do
+                  let m = vectorMatrix id
+                  let e = Balancing.exponents (Matrix.toColumnMajor m) 0 m.Rows
+                  let d, _ = Balancing.shifts e m.Rows
+
+                  Expect.isLessThanOrEqual
+                      (Balancing.top e m.Rows d)
+                      (Balancing.top e m.Rows (Array.zeroCreate m.Rows))
+                      (id + ": the largest entry is not raised")
+
+          testCase "the reduction's reflection is the batch QR's"
+          <| fun () ->
+              // The first step reflects the first column below its diagonal, as QR.householder reflects that
+              // column alone: the subdiagonal entry it leaves is that R's one entry, less its sign.
+              let m = vectorMatrix "eigenvalues-general-4x4"
+              let _, steps = stepsOf m
+              Expect.equal steps.Shifts [| 0; 0; 0; 0 |] "already balanced"
+
+              let below =
+                  Matrix.init 3 1 (fun i _ -> m[i + 1, 0])
+                  |> QR.householder
+                  |> Result.defaultWith (failtestf "%A")
+                  |> UpperTriangular.toMatrix
+
+              Expect.equal
+                  (BitConverter.DoubleToInt64Bits(abs steps.Hessenberg[1]))
+                  (BitConverter.DoubleToInt64Bits below[0, 0])
+                  "one kernel, one bit pattern"
+
+              Expect.equal
+                  (steps.Hessenberg[2], steps.Hessenberg[3], steps.Hessenberg[7])
+                  (0.0, 0.0, 0.0)
+                  "exact zeros below"
+
+          testCase "the answers are the reference's"
+          <| fun () ->
+              // mpmath at 120 digits (LinearAlgebraReference/eigen_reference.py --values eigenvalues-general-4x4).
+              near
+                  1e-14
+                  [ -2.1975169774394248, 0.0
+                    1.084364463773217, 0.0
+                    2.268531406431242, 0.0
+                    6.8446211072349658, 0.0 ]
+                  (Eigenvalues.ofMatrix (vectorMatrix "eigenvalues-general-4x4") |> eigen)
+                  "the general 4x4"
+
+              // The same matrix scaled out of all proportion answers the same.
+              near
+                  1e-14
+                  [ -2.1975169774394248, 0.0
+                    1.084364463773217, 0.0
+                    2.268531406431242, 0.0
+                    6.8446211072349658, 0.0 ]
+                  (Eigenvalues.ofMatrix (vectorMatrix "eigenvalues-badly-scaled") |> eigen)
+                  "the badly scaled 4x4"
+
+              // The chains, whose entries are 2^500 and 2^-500: 2 cos(k pi / (n + 1)), in closed form.
+              for id, n in [ "eigenvalues-chain-22", 22; "eigenvalues-chain-24-balancing-stops", 24 ] do
+                  near
+                      1e-13
+                      [ for k in 1..n -> 2.0 * Math.Cos(float k * Math.PI / float (n + 1)), 0.0 ]
+                      (Eigenvalues.ofMatrix (vectorMatrix id) |> eigen)
+                      id
+
+              // The cyclic shift of order 24: the 24th roots of one.
+              near
+                  1e-13
+                  [ for k in 0..23 -> Math.Cos(float k * Math.PI / 12.0), Math.Sin(float k * Math.PI / 12.0) ]
+                  (Eigenvalues.ofMatrix (vectorMatrix "eigenvalues-cyclic-24") |> eigen)
+                  "the cyclic shift of order 24"
+
+              // The defective matrix: one eigenvalue, 1, four times, found to about the fourth root of 2^-53.
+              let jordan = Eigenvalues.ofMatrix (vectorMatrix "eigenvalues-defective") |> eigen
+
+              for re, im in sorted jordan do
+                  let distance = sqrt ((re - 1.0) * (re - 1.0) + im * im)
+                  Expect.isLessThan distance 1e-3 "within the fourth root of the rounding unit"
+                  Expect.isGreaterThan distance 1e-6 "and no nearer: the matrix is defective" ]

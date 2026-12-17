@@ -1173,6 +1173,460 @@ module LinearAlgebraLaws =
 
         check held (fun () -> sprintf "a factor of order %d did not round-trip through its codec" n)
 
+    // ---- compute#6 (D1000006.1): the eigenvalues of a general real matrix ------------------------
+
+    let private eok (r: Result<'T, EigenError>) : 'T =
+        match r with
+        | Ok v -> v
+        | Error e -> failwithf "the eigenvalues of a drawn matrix were refused: %A" e
+
+    /// The cap `Eigenvalues.ofMatrix` runs at.
+    let private eigenCap (n: int) : int = 30 * max 10 n
+
+    /// A square matrix of order `n` of a drawn kind: dense; dense and then scaled as `D⁻¹ · A · D` by
+    /// drawn powers of two, exactly; small whole numbers with many zeros, where eigenvalues repeat and
+    /// matrices are defective; upper Hessenberg; or a permutation with drawn signs, whose eigenvalues
+    /// lie on the unit circle, where the plain shift stalls.
+    let private eigenMatrix (d: Draw) (n: int) : Matrix =
+        match d.Int 0 5 with
+        | 0
+        | 1 -> matrix d n n
+        | 2 ->
+            let e = Array.init n (fun _ -> d.Int -30 30)
+            let a = matrix d n n
+            Matrix.init n n (fun i j -> a[i, j] * pow2 (e[j] - e[i]))
+        | 3 ->
+            let a =
+                Array.init (n * n) (fun _ -> if d.Unit() < -0.5 then 0.0 else float (d.Int -3 3))
+
+            Matrix.init n n (fun i j -> a[j * n + i])
+        | 4 ->
+            let a = matrix d n n
+            Matrix.init n n (fun i j -> if i > j + 1 then 0.0 else a[i, j])
+        | _ ->
+            let p = Array.init n id
+
+            for i in 0 .. n - 2 do
+                let j = d.Int i (n - 1)
+                let t = p[i]
+                p[i] <- p[j]
+                p[j] <- t
+
+            let s = Array.init n (fun _ -> if d.Unit() < 0.0 then -1.0 else 1.0)
+            Matrix.init n n (fun i j -> if p[j] = i then s[j] else 0.0)
+
+    /// The shape every answer has: `n` of each part, each finite and no zero negative; a positive
+    /// imaginary part followed at once by its negation beside the same real part, bit for bit, and no
+    /// negative one without that before it.
+    let private wellFormed (n: int) (e: Eigenvalues) : bool =
+        let re, im = vecBits e.Real, vecBits e.Imaginary
+
+        let plain (x: float) =
+            abs x <= Double.MaxValue && bits x <> bits -0.0
+
+        e.Count = n
+        && re.Length = n
+        && im.Length = n
+        && e.Iterations >= 0
+        && Array.forall plain re
+        && Array.forall plain im
+        && Array.forall
+            id
+            (Array.init n (fun k ->
+                if im[k] > 0.0 then
+                    k + 1 < n && bits im[k + 1] = bits (-im[k]) && bits re[k + 1] = bits re[k]
+                elif im[k] < 0.0 then
+                    k > 0 && im[k - 1] > 0.0
+                else
+                    true))
+
+    /// The balanced matrix of a run, each entry rounded once.
+    let private balanced (a: Matrix) (s: EigenSteps) : Matrix =
+        Matrix.init a.Rows a.Cols (fun i j -> Binary.ldexp a[i, j] (s.Shifts[j] - s.Shifts[i]))
+
+    /// The eigenvalues are those of a matrix within the method's backward error of the balanced matrix
+    /// `B`, so their sum is its trace within `64 · n² · u · ‖B‖` and their product its determinant within
+    /// `64 · n² · u · ‖B‖ⁿ`, `‖B‖` the Frobenius norm; the imaginary parts cancel exactly in order. The
+    /// determinant is LU's.
+    let private eigenSumAndProduct (d: Draw) =
+        let n = d.Int 1 8
+        let a = eigenMatrix d n
+        let e, steps = Eigenvalues.solve (eigenCap n) false false a |> eok
+        let b = balanced a steps
+        let re, im = vecBits e.Real, vecBits e.Imaginary
+        let mutable squares = 0.0
+        let mutable trace = 0.0
+
+        for i in 0 .. n - 1 do
+            trace <- trace + b[i, i]
+
+            for j in 0 .. n - 1 do
+                squares <- squares + b[i, j] * b[i, j]
+
+        let frobenius = sqrt squares
+        let mutable power = 1.0
+        let mutable pr = 1.0
+        let mutable pi = 0.0
+
+        for k in 0 .. n - 1 do
+            power <- power * frobenius
+            let r = pr * re[k] - pi * im[k]
+            let i = pr * im[k] + pi * re[k]
+            pr <- r
+            pi <- i
+
+        let det =
+            let t = LU.factor b |> fok |> LU.determinant
+            Binary.ldexp (float t.Sign * t.Significand) t.Exponent
+
+        let eps = 64.0 * float (n * n) * u
+
+        check
+            (wellFormed n e
+             && abs (Array.fold (+) 0.0 re - trace) <= eps * frobenius
+             && Array.fold (+) 0.0 im = 0.0
+             && abs (pr - det) <= eps * power
+             && abs pi <= eps * power)
+            (fun () ->
+                sprintf
+                    "eigenvalues of order %d: sum %g against trace %g, product %g + %gi against determinant %g, at norm %g"
+                    n
+                    (Array.fold (+) 0.0 re)
+                    trace
+                    pr
+                    pi
+                    det
+                    frobenius)
+
+    /// An upper triangle answers its diagonal in order, bit for bit (a zero as `+0`), with no iteration
+    /// and a split at every row from the last, whatever lies above the diagonal and wherever in the
+    /// double range its entries are. And the reduction leaves an upper Hessenberg matrix as it is.
+    let private eigenOfTriangle (d: Draw) =
+        let n = d.Int 0 8
+        let special = [| 0.0; -0.0; 1.0; -1.0; Double.MaxValue; Double.Epsilon |]
+
+        let cells = Array.init (n * n) (fun _ -> anywhere d special)
+
+        let t = Matrix.init n n (fun i j -> if i > j then 0.0 else cells[j * n + i])
+        let e, steps = Eigenvalues.solve (eigenCap n) false true t |> eok
+        let positive (x: float) = if x = 0.0 then 0.0 else x
+        let diagonal = Array.init n (fun k -> positive t[k, k])
+
+        let splits =
+            Array.init (3 * n) (fun k ->
+                match k % 3 with
+                | 0 -> 0
+                | 1 -> n - 1 - k / 3
+                | _ -> 1)
+
+        let h = eigenMatrix d n
+
+        let hess = Matrix.init n n (fun i j -> if i > j + 1 then 0.0 else h[i, j])
+
+        let _, hsteps = Eigenvalues.solve (eigenCap n) false true hess |> eok
+        let hb = balanced hess hsteps
+
+        check
+            (wellFormed n e
+             && sameBits (vecBits e.Real) diagonal
+             && sameBits (vecBits e.Imaginary) (Array.zeroCreate n)
+             && e.Iterations = 0
+             && steps.Splits = splits
+             && sameBits hsteps.Hessenberg (Array.map positive (Matrix.toColumnMajor hb)))
+            (fun () -> sprintf "an upper triangle or a Hessenberg matrix of order %d was not answered as it stands" n)
+
+    /// Every entry multiplied by one power of two multiplies every eigenvalue by it, bit for bit, in the
+    /// same iterations: the method reads a matrix's scale only as an exponent.
+    let private eigenScalesExactly (d: Draw) =
+        let n = d.Int 1 7
+        let a = eigenMatrix d n
+        let k = d.Int -400 400
+        let scaled = Matrix.init n n (fun i j -> Binary.ldexp a[i, j] k)
+        let e = Eigenvalues.ofMatrix a |> eok
+        let s = Eigenvalues.ofMatrix scaled |> eok
+
+        let moved (v: Vector<float>) =
+            vecBits v |> Array.map (fun x -> Binary.ldexp x k)
+
+        check
+            (sameBits (moved e.Real) (vecBits s.Real)
+             && sameBits (moved e.Imaginary) (vecBits s.Imaginary)
+             && e.Iterations = s.Iterations)
+            (fun () -> sprintf "the eigenvalues of order %d did not scale exactly by 2^%d" n k)
+
+    /// A dense matrix of order `n` whose entries have drawn binary exponents in `−span .. span`: at
+    /// `span` 300 every entry is exactly a double at the unit scale, and products of entries leave the
+    /// double range at both ends, so the run in the doubles is thrown away.
+    let private eigenSpread (d: Draw) (n: int) (span: int) : Matrix =
+        let a = Array.init (n * n) (fun _ -> Binary.ldexp (d.Unit()) (d.Int -span span))
+        Matrix.init n n (fun i j -> a[j * n + i])
+
+    /// The run in the doubles and the run over values with exponents of their own are one method: the
+    /// same eigenvalues, iterations, splits and Hessenberg form, bit for bit, or the same refusal, at the
+    /// standing cap and at a drawn small one, over matrices of every kind and over ones whose products
+    /// leave the double range. Keeping the steps changes no bit.
+    let private eigenPlainIsWide (d: Draw) =
+        let n = d.Int 0 6
+
+        let a =
+            match d.Int 0 3 with
+            | 0 -> eigenSpread d n 300
+            | 1 -> eigenSpread d n 520
+            | _ -> eigenMatrix d n
+
+        let cap = if d.Unit() < 0.0 then d.Int 0 8 else eigenCap n
+        let plain = Eigenvalues.solve cap false false a
+        let kept = Eigenvalues.solve cap false true a
+        let wide = Eigenvalues.solve cap true true a
+
+        let same =
+            match plain, kept, wide with
+            | Ok(e1, s1), Ok(e2, s2), Ok(e3, s3) ->
+                sameBits (vecBits e1.Real) (vecBits e2.Real)
+                && sameBits (vecBits e1.Real) (vecBits e3.Real)
+                && sameBits (vecBits e1.Imaginary) (vecBits e2.Imaginary)
+                && sameBits (vecBits e1.Imaginary) (vecBits e3.Imaginary)
+                && e1.Iterations = e2.Iterations
+                && e1.Iterations = e3.Iterations
+                && s1.Splits = s2.Splits
+                && s1.Splits = s3.Splits
+                && s1.Shifts = s3.Shifts
+                && s3.Wide
+                && sameBits s2.Hessenberg s3.Hessenberg
+            | Error x, Error y, Error z -> x = y && y = z
+            | _ -> false
+
+        check same (fun () -> sprintf "the two arithmetics disagree at order %d and cap %d" n cap)
+
+    /// The values with exponents of their own are the doubles' arithmetic wherever a double holds the
+    /// result: each sum, difference, product, quotient and root of drawn doubles, rounded back, is the
+    /// double operation's bits (a zero of either sign as `+0`), and the order is the doubles' order.
+    let private wideIsTheDoubles (d: Draw) =
+        let draw () =
+            let v = Binary.ldexp (1.0 + abs (d.Unit())) (d.Int -200 200)
+            if d.Unit() < 0.0 then -v else v
+
+        let x = if d.Unit() < -0.9 then 0.0 else draw ()
+        let y = if d.Unit() < -0.9 then 0.0 else draw ()
+        // A neighbour of `x`, so sums cancel.
+        let near = x * (1.0 + float (d.Int -4 4) * 2.0 * u)
+        let w = Factoring.Wide.make
+        let back = Factoring.Wide.toFloat
+
+        let pairs =
+            [ "sum", back (Factoring.Wide.add (w x 0) (w y 0)), x + y
+              "difference", back (Factoring.Wide.sub (w x 0) (w y 0)), x - y
+              "cancelling difference", back (Factoring.Wide.sub (w x 0) (w near 0)), x - near
+              "cancelling sum", back (Factoring.Wide.add (w x 0) (w -near 0)), x + -near
+              "product", back (Factoring.Wide.mul (w x 0) (w y 0)), x * y
+              "root", back (Factoring.Wide.root (w (abs x) 0)), sqrt (abs x)
+              "magnitude", back (Factoring.Wide.magnitude (w x 0)), abs x
+              "negation", back (Factoring.Wide.neg (w x 0)), -x ]
+            @ (if y = 0.0 then
+                   []
+               else
+                   [ "quotient", back (Factoring.Wide.div (w x 0) (w y 0)), x / y ])
+
+        let ordered =
+            Factoring.Wide.less (w x 0) (w y 0) = (x < y)
+            && Factoring.Wide.less (w x 0) (w near 0) = (x < near)
+            && Factoring.Wide.less (w near 0) (w x 0) = (near < x)
+            && not (Factoring.Wide.less (w x 0) (w x 0))
+
+        // A zero there has no sign, so a zero of either sign is compared as `+0`.
+        match
+            pairs
+            |> List.filter (fun (_, got, want) -> bits (got + 0.0) <> bits (want + 0.0))
+        with
+        | [] -> check ordered (fun () -> sprintf "the order of %g, %g and %g is not the doubles'" x y near)
+        | (name, got, want) :: _ -> Some(sprintf "the %s of %g and %g: %g against the double's %g" name x y got want)
+
+    /// The dot and the scaled norm written once over an arithmetic are the doubles' own kernels, bit for
+    /// bit, in each arithmetic: the doubles as they are, the watched doubles (which lose nothing on
+    /// ordinary values), and values with exponents of their own, rounded back.
+    let private foldsAreOneFold (d: Draw) =
+        let n = d.Int 0 12
+        let x = Array.init n (fun _ -> d.Unit())
+        let y = Array.init n (fun _ -> d.Unit())
+        let flag = [| false |]
+        let watched = GuardedDoubles flag
+        let wide = WideFloats()
+
+        let lift (a: float[]) =
+            Array.map (fun v -> Factoring.Wide.make v 0) a
+
+        let dot = Kernels.dot x 0 y 0 n
+        let norm = Kernels.norm2 x 0 n
+
+        let dots =
+            [ Kernels.dotOf Kernels.doubles x 0 1 y 0 n
+              Kernels.dotOf watched x 0 1 y 0 n
+              Factoring.Wide.toFloat (Kernels.dotOf wide (lift x) 0 1 (lift y) 0 n) ]
+
+        let norms =
+            [ Kernels.norm2Of Kernels.doubles x 0 n
+              Kernels.norm2Of watched x 0 n
+              Factoring.Wide.toFloat (Kernels.norm2Of wide (lift x) 0 n) ]
+
+        check
+            (List.forall (fun v -> bits v = bits dot) dots
+             && List.forall (fun v -> bits v = bits norm) norms
+             && not flag[0])
+            (fun () -> sprintf "a fold of length %d over an arithmetic is not the doubles' own" n)
+
+    /// Entries drawn from the whole double range, signed zeros and its two ends among them: every answer
+    /// is well formed, and the only refusal is an eigenvalue beyond the largest double.
+    let private eigenStaysFinite (d: Draw) =
+        let n = d.Int 0 5
+
+        let special =
+            [| 0.0
+               -0.0
+               1.0
+               -1.0
+               Double.MaxValue
+               -Double.MaxValue
+               Double.Epsilon
+               pow2 -1022 |]
+
+        let cells = Array.init (n * n) (fun _ -> anywhere d special)
+
+        let a = Matrix.init n n (fun i j -> cells[j * n + i])
+
+        let held =
+            match Eigenvalues.ofMatrix a with
+            | Ok e -> wellFormed n e
+            | Error(EigenError.Overflow k) -> k >= 0 && k < n
+            | Error _ -> false
+
+        check held (fun () -> sprintf "a matrix of order %d from the whole range was not answered or refused truly" n)
+
+    /// `√x` of a reference value that is not negative, rounded once.
+    let private xSqrt (a: Ext) : Ext =
+        if a.M = 0.0 then
+            a
+        elif a.E % 2 = 0 then
+            { M = sqrt a.M; E = a.E / 2 }
+        else
+            { M = sqrt (a.M * 2.0)
+              E = (a.E - 1) / 2 }
+
+    /// Order two, where the truth is in reach of the reference arithmetic: for `[[a, b], [c, d]]` with
+    /// entries anywhere in the double range, and `s = max(|a|, |d|, √|b·c|)`, the eigenvalues sum to
+    /// `a + d` within `16u · s` and multiply to `a·d − b·c` within `16u · s²`, each bound with the half
+    /// unit of the least subnormal an answer may have been rounded by. An `Overflow` is admitted only
+    /// where `3s` reaches the top of the range; nothing else is refused.
+    let private eigenOfOrderTwo (d: Draw) =
+        let special =
+            [| 0.0
+               -0.0
+               1.0
+               -1.0
+               Double.MaxValue
+               -Double.MaxValue
+               Double.Epsilon
+               pow2 -1022 |]
+
+        let a = anywhere d special
+        let b = anywhere d special
+        let c = anywhere d special
+        let dd = anywhere d special
+
+        let m =
+            Matrix.init 2 2 (fun i j ->
+                if i = 0 then
+                    (if j = 0 then a else b)
+                else
+                    (if j = 0 then c else dd))
+
+        let trace = xAdd (ext a) (ext dd)
+        let bc = xMul (ext b) (ext c)
+        let det = xAdd (xMul (ext a) (ext dd)) (xNeg bc)
+        let root = xSqrt (xAbs bc)
+        let larger (x: Ext) (y: Ext) = if xLe x y then y else x
+        let s = larger (larger (xAbs (ext a)) (xAbs (ext dd))) root
+        let tol = xMul { M = 1.0; E = -49 } s
+        let least = ext Double.Epsilon
+
+        let held =
+            match Eigenvalues.ofMatrix m with
+            | Ok e ->
+                let re, im = vecBits e.Real, vecBits e.Imaginary
+                let sum = xAdd (ext re[0]) (ext re[1])
+
+                let product =
+                    if im[0] = 0.0 then
+                        xMul (ext re[0]) (ext re[1])
+                    else
+                        xAdd (xMul (ext re[0]) (ext re[0])) (xMul (ext im[0]) (ext im[0]))
+
+                let size = xAdd (xAdd (xAbs (ext re[0])) (xAbs (ext re[1]))) (xAbs (ext im[0]))
+
+                wellFormed 2 e
+                && xLe (xAdd sum (xNeg trace)) (xAdd tol least)
+                && xLe (xAdd product (xNeg det)) (xAdd (xMul tol s) (xMul least (xAdd size least)))
+            | Error(EigenError.Overflow _) -> xLe overflowAt (xMul { M = 1.5; E = 1 } s)
+            | Error _ -> false
+
+        check held (fun () -> sprintf "[[%g, %g], [%g, %g]] was not answered or refused truly" a b c dd)
+
+    /// Every refusal, reached by a drawn input and answered as stated: a matrix that is not square, with
+    /// its shape; the first entry that is not finite, in column-major order; a cap of no iterations on a
+    /// matrix that needs one, with none run, and a cap of one, with the iterations run named; and an
+    /// eigenvalue beyond the largest double, the lowest position.
+    let private eigenRefusals (d: Draw) =
+        let n = d.Int 1 6
+        let a = matrix d n n
+        let wide = matrix d n (n + 1)
+        let at = d.Int 0 (n - 1)
+        let other = d.Int 0 (n - 1)
+        let later = d.Int 0 (n * n - 1)
+        let first = other * n + at
+
+        let bad =
+            Matrix.init n n (fun i j ->
+                let k = j * n + i
+
+                if k = first then Double.NaN
+                elif k > first && k = later then Double.PositiveInfinity
+                else a[i, j])
+
+        // A circulant shift of order `n + 2`, at least three: no eigenvalue splits without an iteration.
+        let order = n + 2
+
+        let shift =
+            Matrix.init order order (fun i j -> if i = (j + 1) % order then 1.0 else 0.0)
+
+        // `M · [[1, 1], [1, 1]]` beside a drawn diagonal below it: the eigenvalue `2M` is at position
+        // `at` or the next, the lowest of the pair the block answers.
+        let top = Double.MaxValue
+
+        let beyond =
+            Matrix.init (n + 1) (n + 1) (fun i j ->
+                if (i = at || i = at + 1) && (j = at || j = at + 1) then top
+                elif i = j then a[i % n, i % n]
+                else 0.0)
+
+        let refused (r: Result<Eigenvalues, EigenError>) (e: EigenError) =
+            match r with
+            | Error x -> x = e
+            | Ok _ -> false
+
+        let expected: (string * bool) list =
+            [ "square", refused (Eigenvalues.ofMatrix wide) (EigenError.NotSquare wide.Dims)
+              "finite", refused (Eigenvalues.ofMatrix bad) (EigenError.NotFinite(at, other))
+              "no iteration", refused (Eigenvalues.ofMatrixWithin 0 shift) (EigenError.NotConverged 0)
+              "below no iteration", refused (Eigenvalues.ofMatrixWithin -3 shift) (EigenError.NotConverged 0)
+              "one iteration", refused (Eigenvalues.ofMatrixWithin 1 shift) (EigenError.NotConverged 1)
+              "overflow", refused (Eigenvalues.ofMatrix beyond) (EigenError.Overflow at) ]
+
+        match expected |> List.filter (snd >> not) with
+        | [] -> None
+        | failed ->
+            Some(
+                sprintf "eigenvalue refusals not answered as stated: %s" (failed |> List.map fst |> String.concat ", ")
+            )
+
     /// The laws, by name, each run at `count` iterations drawn from `seed`.
     let laws (seed: int) (count: int) : (string * Result<unit, string>) list =
         [ "transpose is an involution, byte for byte", transposeInvolution
@@ -1205,5 +1659,16 @@ module LinearAlgebraLaws =
           "a permuted diagonal's determinant is exact far beyond the double range", determinantIsExact
           "an input at the ends of the double range is answered or refused truly, never non-finite", extremesStayFinite
           "every factorization refusal is answered as stated", factorRefusals
-          "a factor round-trips through its codec, byte for byte", factorCodecsRoundTrip ]
+          "a factor round-trips through its codec, byte for byte", factorCodecsRoundTrip
+          // compute#6 (D1000006.1).
+          "the eigenvalues sum to the trace and multiply to the determinant within their bounds", eigenSumAndProduct
+          "an upper triangle answers its diagonal, and a Hessenberg matrix is reduced to itself, byte for byte",
+          eigenOfTriangle
+          "the eigenvalues scale exactly by a power of two", eigenScalesExactly
+          "the eigenvalues in the doubles are those over unbounded exponents, byte for byte", eigenPlainIsWide
+          "values with exponents of their own are the doubles wherever a double holds the result", wideIsTheDoubles
+          "a fold written over an arithmetic is the doubles' own, byte for byte", foldsAreOneFold
+          "a matrix from the whole double range has well-formed eigenvalues or one beyond the range", eigenStaysFinite
+          "an order-two matrix anywhere in the double range is answered or refused truly", eigenOfOrderTwo
+          "every eigenvalue refusal is answered as stated", eigenRefusals ]
         |> List.map (fun (name, body) -> name, law seed count body)

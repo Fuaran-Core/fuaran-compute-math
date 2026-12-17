@@ -61,7 +61,10 @@ module Operations =
           "LinAlgWire.luToJson", Exactness.Pinned
           "LinAlgWire.luOfJson", Exactness.Pinned
           "LinAlgWire.encodeLU", Exactness.Pinned
-          "LinAlgWire.decodeLU", Exactness.Pinned ]
+          "LinAlgWire.decodeLU", Exactness.Pinned
+          // compute#6 (D1000006.1): the eigenvalues of a general real matrix.
+          "Eigenvalues.ofMatrix", Exactness.Pinned
+          "Eigenvalues.ofMatrixWithin", Exactness.Pinned ]
 
     /// The class of one operation, or `None` for a name this package does not publish.
     let exactnessOf (operation: string) : Exactness option =

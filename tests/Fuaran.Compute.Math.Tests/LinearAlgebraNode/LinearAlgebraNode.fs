@@ -22,7 +22,9 @@
 /// `--factor-cost` prints the cost of the factorizations, milliseconds a call at orders 50 and 200
 /// (`LinearAlgebraVectors.factorCost`, D1000005.1 item 12), and runs no law; and since compute#9,
 /// `--vector-cost` prints the cost of the vector algebra, nanoseconds an operation on struct records,
-/// reference records and plain arrays (`VectorAlgebraVectors.cost`, D1000009.1 item 9), and runs no law.
+/// reference records and plain arrays (`VectorAlgebraVectors.cost`, D1000009.1 item 9), and runs no law;
+/// and since compute#6, `--eigen-cost` prints the cost of the eigenvalues, milliseconds a call at orders 10,
+/// 50 and 100, with the iterations run (`LinearAlgebraVectors.eigenCost`, D1000006.1 item 12), and runs no law.
 module Fuaran.Compute.Tests.LinearAlgebraNode
 
 #if FABLE_COMPILER
@@ -53,10 +55,21 @@ let private now () : float = jsNative
 let private factorCostOnly = argued "--factor-cost"
 let private vectorCostOnly = argued "--vector-cost"
 
-let private costOnly =
-    argued "--distributions-cost" || factorCostOnly || vectorCostOnly
+let private eigenCostOnly = argued "--eigen-cost"
 
-if vectorCostOnly then
+let private costOnly =
+    argued "--distributions-cost"
+    || factorCostOnly
+    || vectorCostOnly
+    || eigenCostOnly
+
+if eigenCostOnly then
+    // Once unmeasured, so the figures are of compiled code.
+    LinearAlgebraVectors.eigenCost now [ 10; 50; 100 ] 1 |> ignore
+
+    for name, milliseconds in LinearAlgebraVectors.eigenCost now [ 10; 50; 100 ] 10 do
+        printfn "%s %.3f" name milliseconds
+elif vectorCostOnly then
     // Once unmeasured, so the figures are of compiled code.
     VectorAlgebraVectors.cost now 20000 1 |> ignore
     let rows, _ = VectorAlgebraVectors.cost now 20000 20
