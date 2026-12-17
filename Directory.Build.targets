@@ -1,0 +1,23 @@
+<Project>
+  <!-- A package that reads a sibling's internals asks for exactly the sibling version it was built with
+       (docs/decisions/D1000012.2.md). An internal member is no contract, so a later sibling may change it, and a
+       mixed install would then fail at run time with a missing method. `dotnet pack` writes a project reference as
+       an open minimum (`0.57.0` or later); this target rewrites it to the exact range (`[0.57.0]`) when the
+       referenced project grants this one its internals. The grant is read from the referenced project file, so the
+       `InternalsVisibleTo` line is the one place the relationship is written.
+
+       The item and the target it follows are the SDK's own and carry no promise of stability, so
+       gates/check-package-ranges.ps1 packs every project on each gate run and reads the ranges back. -->
+  <Target Name="FuaranExactSiblingVersions" AfterTargets="_GetProjectReferenceVersions" Condition="'@(_ProjectReferencesWithVersions)' != ''">
+    <PropertyGroup>
+      <_FuaranGrantLine>InternalsVisibleTo Include="$(AssemblyName)"</_FuaranGrantLine>
+    </PropertyGroup>
+    <ItemGroup>
+      <_FuaranGrantingSibling Include="@(_ProjectReferencesWithVersions)" Condition="$([System.IO.File]::ReadAllText('%(FullPath)').Contains('$(_FuaranGrantLine)'))" />
+      <_ProjectReferencesWithVersions Remove="@(_FuaranGrantingSibling)" />
+      <_ProjectReferencesWithVersions Include="@(_FuaranGrantingSibling)">
+        <ProjectVersion>[%(_FuaranGrantingSibling.ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
+</Project>

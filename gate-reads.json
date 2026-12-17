@@ -1,7 +1,7 @@
 {
   "kind": "gateReads",
   "landingAnnouncements": false,
-  "_": "Phase 804: the non-default files opened by Fuaran.Compute.Math.Tests and verify.ps1/run.ps1. `PackageRosterTests` opens `README.md`, `STABILITY.md`, `docs/decisions/**`, `docs/releases/**` and `fable-exclusions.json`; `PublicSurfaceTests` and `WireSurfaceTests` open `api/**`; the law-vector legs open `conformance/**`; `verify.ps1` and `run.ps1` invoke `gates/check-publication-boundary.ps1`. Non-test prose (`CONTRIBUTING.md`, `SECURITY.md`, `NOTICE`, `.github/**`) and `pack.ps1` are not opened by `tests/` and are gate-inert (the whole-tree publication-boundary sweep in `verify.ps1` still runs in CI on every push and pull request). `builds` names what the gate builds. Checked, not trusted: tests/Fuaran.Compute.Math.Tests/GateReadsCensusTests.fs.",
+  "_": "Phase 804: the non-default files opened by Fuaran.Compute.Math.Tests and verify.ps1/run.ps1. `PackageRosterTests` opens `README.md`, `STABILITY.md`, `docs/decisions/**`, `docs/releases/**` and `fable-exclusions.json`; `PublicSurfaceTests` and `WireSurfaceTests` open `api/**`; the law-vector legs open `conformance/**`; `verify.ps1` and `run.ps1` invoke `gates/check-publication-boundary.ps1`, and `verify.ps1` invokes `gates/check-package-ranges.ps1`. Non-test prose (`CONTRIBUTING.md`, `SECURITY.md`, `NOTICE`, `.github/**`) and `pack.ps1` are not opened by `tests/` and are gate-inert (the whole-tree publication-boundary sweep in `verify.ps1` still runs in CI on every push and pull request). `builds` names what the gate builds. Checked, not trusted: tests/Fuaran.Compute.Math.Tests/GateReadsCensusTests.fs.",
   "reads": [
     "README.md",
     "STABILITY.md",
@@ -10,6 +10,7 @@
     "docs/decisions/**",
     "docs/releases/**",
     "fable-exclusions.json",
+    "gates/check-package-ranges.ps1",
     "gates/check-publication-boundary.ps1"
   ],
   "notRead": [],

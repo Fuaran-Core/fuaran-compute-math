@@ -1,5 +1,5 @@
 # fuaran-compute-math — the repository's verify gate: the "is the repo green" command.
-# Format check, publication-boundary sweep, build and the Expecto suite (whose node leg compiles the
+# Format check, publication-boundary sweep, build, package-range check and the Expecto suite (whose node leg compiles the
 # law families with Fable and holds every law-vector document byte for byte under node), in that
 # order; a non-zero exit on the first failing stage.
 #
@@ -66,6 +66,15 @@ $global:LASTEXITCODE = 0
 dotnet build Fuaran.Compute.Math.slnx --nologo -c $Configuration
 if ($LASTEXITCODE -ne 0) { Fail-GateLeg 'build' 'dotnet build Fuaran.Compute.Math.slnx' $LASTEXITCODE }
 Write-Host 'GATE-LEG build passed=1 failed=0'
+
+# The versions the packages ask of one another, read from the packages (docs/decisions/D1000012.2.md).
+$global:LASTEXITCODE = 0
+pwsh -NoProfile -File ./gates/check-package-ranges.ps1 -Configuration $Configuration
+if ($LASTEXITCODE -ne 0) {
+    Write-Host '==== verify: the package-range check FAILED' -ForegroundColor Red
+    Fail-GateLeg 'package-ranges' 'package-range check' $LASTEXITCODE
+}
+Write-Host 'GATE-LEG package-ranges passed=1 failed=0'
 
 $testDll = Join-Path $PSScriptRoot "tests/Fuaran.Compute.Math.Tests/bin/$Configuration/net10.0/Fuaran.Compute.Math.Tests.dll"
 if (-not (Test-Path -LiteralPath $testDll)) {

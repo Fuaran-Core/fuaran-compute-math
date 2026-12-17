@@ -14,6 +14,11 @@ carries advances it, because the number is what tells a consumer what adopting i
 move is not an argument — the `Public surface` family computes it from the committed baselines under
 [`api/`](api/) (below).
 
+**Raise the packages together.** `Regression`, `Probability` and `Numbers` call internal functions of `LinearAlgebra`,
+which no public baseline covers, so from `0.57.0` each asks for exactly the `LinearAlgebra` it was released with
+([`D1000012.2`](docs/decisions/D1000012.2.md)). Two of them from different releases are refused at restore; a newer
+`LinearAlgebra` referenced on its own restores with the warning NU1608, which should be read as an error.
+
 A release is a `v*` tag, which runs the publish workflow (see the README's release section). Every
 version this repository has released has a slot under [`docs/releases/`](docs/releases/README.md)
 headed by it; the `Package roster` family holds the record to the repository's release tags, and
