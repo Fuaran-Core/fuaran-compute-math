@@ -91,6 +91,7 @@ property Fuaran.Compute.Describe.MathKernels.all : Microsoft.FSharp.Collections.
 property Fuaran.Compute.Describe.MathKernels.distributions : Fuaran.Compute.Describe.Kernel { get }
 property Fuaran.Compute.Describe.MathKernels.elementary : Fuaran.Compute.Describe.Kernel { get }
 property Fuaran.Compute.Describe.MathKernels.linearAlgebra : Fuaran.Compute.Describe.Kernel { get }
+property Fuaran.Compute.Describe.MathKernels.numbers : Fuaran.Compute.Describe.Kernel { get }
 property Fuaran.Compute.Describe.MathKernels.probability : Fuaran.Compute.Describe.Kernel { get }
 property Fuaran.Compute.Describe.MathKernels.queueing : Fuaran.Compute.Describe.Kernel { get }
 property Fuaran.Compute.Describe.MathKernels.regression : Fuaran.Compute.Describe.Kernel { get }

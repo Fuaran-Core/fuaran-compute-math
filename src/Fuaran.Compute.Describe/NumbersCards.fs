@@ -1,0 +1,590 @@
+namespace Fuaran.Compute.Describe
+
+/// The cards of `Fuaran.Compute.Numbers` (compute#7, `D1000007.1`), one per row of
+/// `NumbersOperations.exactness`. Every operation is pinned: each is `+ − × ÷`, the correctly rounded square
+/// root and the pinned exponential, logarithm, sine, cosine and arc tangent, in one stated order, so a result is
+/// the same bits on every host. A complex number, a dual number, a polynomial and a rational function are
+/// values of the host program, which a call cannot carry (`D1000001.1` item 4), so the host supplies each; a
+/// real point is a call argument. Every card states the package's conventions once, and every limit plainly:
+/// where an answer is the double nearest a value below the least normal double, where it is infinity, and
+/// where it is refused. The answers are pairs and lists, so the cards carry no worked example: the law vectors
+/// hold the answers.
+module internal NumbersCards =
+
+    open Author
+
+    let private pinned =
+        "a result as differing between hosts: every operation is formed in a stated order, the same bits on every host"
+
+    let private conventions =
+        [ "a complex number is its real and imaginary parts, a dual number its value and its derivative"
+          "a polynomial's coefficients are listed lowest power first, the constant term first, with no trailing zero; the zero polynomial has none"
+          "a rational function is a numerator and a denominator polynomial, never reduced" ]
+
+    let private notFinite =
+        refusal
+            "NotFinite"
+            "every part of every operand is finite"
+            "repair the part the refusal names: its argument and its index (0 the real part or value, 1 the imaginary part or derivative, or the coefficient's power)"
+
+    let private zeroDivisor =
+        refusal
+            "ZeroDivisor"
+            "the divisor is not zero"
+            "a quotient by zero has no value; supply a divisor with a non-zero part"
+
+    let private quotientOverflow =
+        refusal
+            "QuotientOverflow"
+            "every part of the answer lies within the range of the doubles"
+            "the true answer's part, named by its index, is beyond the largest double; rescale the operands"
+
+    let private outsideDomain =
+        refusal
+            "OutsideDomain"
+            "the value lies in the function's domain"
+            "the real logarithm needs a value above zero and the real root one not below zero; use the complex function for the rest"
+
+    let private noDerivative =
+        refusal
+            "NoDerivative"
+            "the function has a finite derivative at the value"
+            "the square root's derivative at zero is infinite; move the value off zero"
+
+    let private coefficientOverflow =
+        refusal
+            "CoefficientOverflow"
+            "every coefficient of the answer lies within the range of the doubles"
+            "the true coefficient named by its part and power is beyond the largest double; rescale the operands"
+
+    let private coefficientUnderflow =
+        refusal
+            "CoefficientUnderflow"
+            "no coefficient of the answer is rounded below the least normal double"
+            "the coefficient named by its part and power would be rounded away in the subnormals; rescale the operands"
+
+    let private zeroPolynomialDivisor =
+        refusal
+            "ZeroPolynomialDivisor"
+            "the divisor, or the denominator, is not the zero polynomial"
+            "a quotient by the zero polynomial has no value; supply a non-zero divisor"
+
+    let private atPole =
+        refusal
+            "AtPole"
+            "the denominator at the point is certainly not zero"
+            "the denominator's computed value lies within its error bound of zero, both named; the point is a pole or too close to one to tell"
+
+    let private subnormals =
+        "an answer below the least normal double is the double nearest the true value, rounded once"
+
+    let private op operation summary answers arguments refusals outputs rules say neverSay : Authored =
+        let c = card operation summary answers
+
+        { c with
+            Meaning = { c.Meaning with Assumes = conventions }
+            Arguments = arguments
+            Refusals = refusals
+            Outputs = outputs
+            Interpretation = reading rules say (pinned :: neverSay)
+            Presentation = shown [ "the answer" ] }
+
+    let private a what = host "a" ("the first " + what)
+    let private b what = host "b" ("the second " + what)
+    let private z = host "z" "the complex number"
+    let private dual = host "a" "the dual number: a value and its derivative"
+    let private p = host "p" "the polynomial"
+    let private r = host "r" "the rational function"
+
+    let private complexResult meaning =
+        result meaning [ "re", "The real part."; "im", "The imaginary part." ]
+
+    let private dualResult meaning =
+        result meaning [ "value", "The value."; "derivative", "The derivative." ]
+
+    let private polynomialResult meaning =
+        result meaning [ "coefficients", "The coefficients, lowest power first." ]
+
+    let private rationalResult meaning =
+        result
+            meaning
+            [ "numerator", "The numerator's coefficients, lowest power first."
+              "denominator", "The denominator's coefficients, lowest power first." ]
+
+    let private scalarResult meaning column = result meaning [ column, meaning ]
+
+    let private complexCards: Authored list =
+        [ op
+              "Complex.add"
+              "The sum of two complex numbers, part by part: one rounded sum each."
+              "What is the sum of these two complex numbers?"
+              [ a "complex number"; b "complex number" ]
+              []
+              (complexResult "The sum.")
+              [ "A part beyond the largest double is infinity, as IEEE 754 answers." ]
+              [ "The sum is {result}." ]
+              []
+
+          op
+              "Complex.sub"
+              "The difference of two complex numbers, part by part: one rounded difference each."
+              "What is this complex number minus that one?"
+              [ a "complex number"; b "complex number" ]
+              []
+              (complexResult "The difference.")
+              [ "A part beyond the largest double is infinity, as IEEE 754 answers." ]
+              [ "The difference is {result}." ]
+              []
+
+          op
+              "Complex.multiply"
+              "The product of two complex numbers, each part a difference or sum of two products formed exactly and rounded once."
+              "What is the product of these two complex numbers?"
+              [ a "complex number"; b "complex number" ]
+              []
+              (complexResult "The product.")
+              [ "Each part is within two units in the last place of its own true value, even where its products cancel."
+                "A part is infinity only where its true value is beyond the largest double, never because a product overflowed."
+                subnormals
+                "An operand with an infinite or NaN part is multiplied by the plain formula, as IEEE 754 answers it." ]
+              [ "The product is {result}." ]
+              []
+
+          op
+              "Complex.divide"
+              "The quotient of two complex numbers, formed over values with exponents of their own so no intermediate overflows, underflows or is rounded away."
+              "What is this complex number divided by that one?"
+              [ a "complex number"; b "complex number" ]
+              [ notFinite; zeroDivisor; quotientOverflow ]
+              (complexResult "The quotient.")
+              [ "Each part is the true quotient's part rounded once, within a few units in the last place of the quotient's larger part, at every pair of finite operands, the least subnormal and the largest double included."
+                subnormals
+                "A part beyond the largest double is refused, naming the part, never answered infinity." ]
+              [ "The quotient is {result}." ]
+              [ "that a part is zero because the plain formula's squares underflowed: no part is rounded away before the last step" ]
+
+          op
+              "Complex.conjugate"
+              "The complex conjugate: the imaginary part negated, exactly."
+              "What is the conjugate of this complex number?"
+              [ z ]
+              []
+              (complexResult "The conjugate.")
+              []
+              [ "The conjugate is {result}." ]
+              []
+
+          op
+              "Complex.modulus"
+              "The modulus, the square root of the sum of the parts' squares, formed over values with exponents of their own so no square overflows or underflows."
+              "How large is this complex number?"
+              [ z ]
+              []
+              (scalarResult "The modulus." "modulus")
+              [ "The modulus is within one unit in the last place of its true value at every finite operand."
+                "It is infinity where its true value is beyond the largest double, or where either part is infinite (even if the other is NaN); NaN where a part is NaN and neither is infinite."
+                subnormals ]
+              [ "The modulus is {result}." ]
+              []
+
+          op
+              "Complex.argument"
+              "The argument, the angle from the positive real axis, in the interval from minus pi to pi: the pinned two-argument arc tangent of the imaginary over the real part."
+              "What is the angle of this complex number?"
+              [ z ]
+              []
+              (scalarResult "The argument, in radians." "argument")
+              [ "On the negative real axis the sign of the imaginary part's zero chooses pi or minus pi."
+                "At zero the answer is the signed zero or pi the two-argument arc tangent's table states." ]
+              [ "The argument is {result} radians." ]
+              []
+
+          op
+              "Complex.exp"
+              "The complex exponential: e to the real part, times the cosine and the sine of the imaginary part, the real factor kept with an exponent of its own."
+              "What is e raised to this complex number?"
+              [ z ]
+              []
+              (complexResult "The exponential.")
+              [ "A part is infinity only where its true value is beyond the largest double; e to a real part above 709 is not by itself an overflow."
+                subnormals
+                "A part with an infinite or NaN operand answers NaN in both parts." ]
+              [ "The exponential is {result}." ]
+              []
+
+          op
+              "Complex.log"
+              "The principal complex logarithm: the logarithm of the modulus and the argument, the branch cut along the negative real axis."
+              "What is the natural logarithm of this complex number?"
+              [ z ]
+              []
+              (complexResult "The logarithm.")
+              [ "The real part keeps its relative accuracy where the modulus is near one: it is formed from the squared modulus minus one, exactly, not from a squared modulus rounded to one."
+                "On the cut the sign of the imaginary part's zero chooses pi or minus pi as the imaginary part."
+                "At zero the real part is minus infinity; an infinite or NaN operand answers NaN in both parts." ]
+              [ "The logarithm is {result}." ]
+              []
+
+          op
+              "Complex.sqrt"
+              "The principal square root: the real part not negative, the branch cut along the negative real axis, by Kahan's formula over values with exponents of their own."
+              "What is the square root of this complex number?"
+              [ z ]
+              []
+              (complexResult "The square root.")
+              [ "The root is answered at every finite operand, the largest and the least subnormal included, with no intermediate overflow or underflow."
+                "On the cut the sign of the imaginary part's zero chooses the sign of the imaginary part."
+                "The root of zero is zero with the imaginary part's sign; an infinite or NaN operand answers NaN in both parts." ]
+              [ "The square root is {result}." ]
+              [] ]
+
+    let private dualCards: Authored list =
+        [ op
+              "Dual.add"
+              "The sum of two dual numbers: the values summed and the derivatives summed."
+              "What is the sum, and its derivative?"
+              [ a "dual number"; b "dual number" ]
+              []
+              (dualResult "The sum.")
+              [ "A part beyond the largest double is infinity, as IEEE 754 answers." ]
+              [ "The sum is {result}." ]
+              []
+
+          op
+              "Dual.sub"
+              "The difference of two dual numbers: the values and the derivatives subtracted."
+              "What is the difference, and its derivative?"
+              [ a "dual number"; b "dual number" ]
+              []
+              (dualResult "The difference.")
+              [ "A part beyond the largest double is infinity, as IEEE 754 answers." ]
+              [ "The difference is {result}." ]
+              []
+
+          op
+              "Dual.multiply"
+              "The product of two dual numbers by the product rule, the derivative a sum of two products formed exactly and rounded once."
+              "What is the product, and its derivative?"
+              [ a "dual number"; b "dual number" ]
+              []
+              (dualResult "The product.")
+              [ "The derivative is within two units in the last place of its true value, and infinity only where that is beyond the largest double." ]
+              [ "The product is {result}." ]
+              []
+
+          op
+              "Dual.divide"
+              "The quotient of two dual numbers by the quotient rule, formed over values with exponents of their own so neither the value's square nor any product overflows or underflows."
+              "What is the quotient, and its derivative?"
+              [ a "dual number"; b "dual number" ]
+              [ notFinite; zeroDivisor; quotientOverflow ]
+              (dualResult "The quotient.")
+              [ "Each part is its true value rounded once."
+                subnormals
+                "A part beyond the largest double is refused, naming it: index 0 the value, 1 the derivative." ]
+              [ "The quotient is {result}." ]
+              [ "that a derivative is zero or infinite because the divisor's square left the range: it never does" ]
+
+          op
+              "Dual.exp"
+              "The exponential of a dual number: e to the value, and the derivative times e to the value formed with an exponent of its own."
+              "What is e raised to this value, and its derivative?"
+              [ dual ]
+              []
+              (dualResult "The exponential.")
+              [ "The derivative is infinity only where its true value is beyond the largest double, and is formed from e to the value before rounding, so a value whose exponential is subnormal still gives a normal derivative its full precision."
+                subnormals
+                "A NaN operand answers NaN." ]
+              [ "The exponential is {result}." ]
+              []
+
+          op
+              "Dual.ln"
+              "The natural logarithm of a dual number: the pinned logarithm of the value, and the derivative over the value."
+              "What is the logarithm of this value, and its derivative?"
+              [ dual ]
+              [ notFinite; outsideDomain; quotientOverflow ]
+              (dualResult "The logarithm.")
+              [ "The derivative is the true quotient rounded once; one beyond the largest double is refused, never answered infinity."
+                subnormals ]
+              [ "The logarithm is {result}." ]
+              []
+
+          op
+              "Dual.sqrt"
+              "The square root of a dual number: the root of the value, and the derivative over twice the root."
+              "What is the square root of this value, and its derivative?"
+              [ dual ]
+              [ notFinite; outsideDomain; noDerivative; quotientOverflow ]
+              (dualResult "The square root.")
+              [ "The derivative is the true quotient rounded once; one beyond the largest double is refused."
+                subnormals
+                "A value of zero is refused NoDerivative: the derivative there is infinite." ]
+              [ "The square root is {result}." ]
+              []
+
+          op
+              "Dual.sin"
+              "The sine of a dual number: the pinned sine of the value, and the derivative times its cosine."
+              "What is the sine of this value, and its derivative?"
+              [ dual ]
+              []
+              (dualResult "The sine.")
+              [ "A NaN or infinite value answers NaN." ]
+              [ "The sine is {result}." ]
+              []
+
+          op
+              "Dual.cos"
+              "The cosine of a dual number: the pinned cosine of the value, and minus the derivative times its sine."
+              "What is the cosine of this value, and its derivative?"
+              [ dual ]
+              []
+              (dualResult "The cosine.")
+              [ "A NaN or infinite value answers NaN." ]
+              [ "The cosine is {result}." ]
+              []
+
+          op
+              "Dual.atan"
+              "The arc tangent of a dual number: the pinned arc tangent of the value, and the derivative over one plus the value's square, formed with an exponent of its own."
+              "What is the arc tangent of this value, and its derivative?"
+              [ dual ]
+              []
+              (dualResult "The arc tangent.")
+              [ "The derivative is the true quotient rounded once, even where the value's square is beyond the largest double."
+                subnormals
+                "An infinite value answers its limit, plus or minus pi over two, with a zero derivative." ]
+              [ "The arc tangent is {result}." ]
+              [] ]
+
+    let private polynomialCards: Authored list =
+        [ op
+              "Polynomial.ofCoefficients"
+              "A polynomial from its coefficients, lowest power first; trailing zeros are dropped, so the zero polynomial has no coefficient."
+              "What polynomial has these coefficients?"
+              [ host "coefficients" "the coefficients, lowest power first" ]
+              [ notFinite ]
+              (polynomialResult "The polynomial.")
+              [ "A negative zero coefficient is stored as zero." ]
+              [ "The polynomial is {result}." ]
+              []
+
+          op
+              "Polynomial.coefficients"
+              "A polynomial's coefficients, lowest power first, with no trailing zero."
+              "What are this polynomial's coefficients?"
+              [ p ]
+              []
+              (polynomialResult "The coefficients.")
+              []
+              [ "The coefficients are {result}." ]
+              []
+
+          op
+              "Polynomial.degree"
+              "A polynomial's degree: the highest power with a non-zero coefficient, minus one for the zero polynomial."
+              "What is this polynomial's degree?"
+              [ p ]
+              []
+              (scalarResult "The degree." "degree")
+              []
+              [ "The degree is {result}." ]
+              []
+
+          op
+              "Polynomial.add"
+              "The sum of two polynomials, power by power, trailing zeros dropped."
+              "What is the sum of these two polynomials?"
+              [ a "polynomial"; b "polynomial" ]
+              [ coefficientOverflow ]
+              (polynomialResult "The sum.")
+              [ "A coefficient beyond the largest double is refused, naming its power."
+                subnormals ]
+              [ "The sum is {result}." ]
+              []
+
+          op
+              "Polynomial.sub"
+              "The difference of two polynomials, power by power, trailing zeros dropped."
+              "What is this polynomial minus that one?"
+              [ a "polynomial"; b "polynomial" ]
+              [ coefficientOverflow ]
+              (polynomialResult "The difference.")
+              [ "A coefficient beyond the largest double is refused, naming its power."
+                subnormals ]
+              [ "The difference is {result}." ]
+              []
+
+          op
+              "Polynomial.multiply"
+              "The product of two polynomials: the one convolution of their coefficients, as Signal.convolve forms it, at an exact power-of-two scale so no partial sum overflows."
+              "What is the product of these two polynomials?"
+              [ a "polynomial"; b "polynomial" ]
+              [ coefficientOverflow; coefficientUnderflow ]
+              (polynomialResult "The product.")
+              [ "Each coefficient is the convolution's sum in index order, bit for bit the same as Signal.convolve's where nothing is scaled."
+                "A coefficient beyond the largest double is refused, naming its power."
+                "Where a product of two non-zero coefficients would fall below the least normal double at the scale the sum needs, the product is refused CoefficientUnderflow, naming the power, even if the coefficient's sum would be larger: no term is rounded away." ]
+              [ "The product is {result}." ]
+              []
+
+          op
+              "Polynomial.divide"
+              "Division with remainder: the quotient and the remainder of lower degree than the divisor, by synthetic division over values with exponents of their own."
+              "What are the quotient and the remainder of this polynomial divided by that one?"
+              [ a "polynomial: the dividend"; b "polynomial: the divisor" ]
+              [ zeroPolynomialDivisor; coefficientOverflow; coefficientUnderflow ]
+              (result
+                  "The quotient and the remainder."
+                  [ "quotient", "The quotient's coefficients, lowest power first."
+                    "remainder", "The remainder's coefficients, lowest power first." ])
+              [ "No step overflows or underflows, whatever the divisor's leading coefficient: each coefficient is rounded once from its wide value."
+                "A coefficient beyond the largest double is refused CoefficientOverflow; one that would be rounded inexactly below the least normal double is refused CoefficientUnderflow; each names the part and the power."
+                "The remainder's coefficients carry the rounding of the steps that formed them; a remainder that should be zero may be a few units in the last place of the dividend's coefficients." ]
+              [ "The quotient and the remainder are {result}." ]
+              [ "that a small non-zero remainder proves the divisor is not a factor" ]
+
+          op
+              "Polynomial.derivative"
+              "The derivative of a polynomial: each coefficient times its power, the constant term dropped."
+              "What is the derivative of this polynomial?"
+              [ p ]
+              [ coefficientOverflow ]
+              (polynomialResult "The derivative.")
+              [ "A coefficient beyond the largest double is refused, naming its power." ]
+              [ "The derivative is {result}." ]
+              []
+
+          op
+              "Polynomial.evaluate"
+              "The polynomial's value at a real point, by compensated Horner's rule over values with exponents of their own: as accurate as Horner's rule in twice the precision."
+              "What is this polynomial's value at this point?"
+              [ p; call "x" "The point." ]
+              []
+              (scalarResult "The value." "value")
+              [ "The value is within a unit in the last place of the true value plus the squared-precision term (8(n+1)u)² Σ|cₖ||x|ᵏ, so near a multiple root it keeps digits plain Horner loses."
+                "A value beyond the largest double is infinity; one below the least normal double is the nearest double, rounded once."
+                "At an infinite or NaN point the plain rule answers, as IEEE 754 does." ]
+              [ "The value at {x} is {result}." ]
+              []
+
+          op
+              "Polynomial.evaluateComplex"
+              "The polynomial's value at a complex point, by compensated complex Horner's rule over values with exponents of their own."
+              "What is this polynomial's value at this complex point?"
+              [ p; host "z" "the complex point" ]
+              []
+              (complexResult "The value.")
+              [ "Each part is within a few units in the last place of the value's larger part plus the squared-precision term (16(n+1)u)² Σ|cₖ||z|ᵏ."
+                "At a point on the real axis the real part is the real evaluation's, bit for bit."
+                "A part beyond the largest double is infinity; an infinite or NaN point answers NaN in both parts." ]
+              [ "The value is {result}." ]
+              [] ]
+
+    let private rationalCards: Authored list =
+        [ op
+              "RationalFunction.ofPolynomials"
+              "A rational function from a numerator and a denominator, kept as given: no common factor is cancelled."
+              "What rational function has this numerator and denominator?"
+              [ host "numerator" "the numerator polynomial"
+                host "denominator" "the denominator polynomial" ]
+              [ zeroPolynomialDivisor ]
+              (rationalResult "The rational function.")
+              [ "A common factor is kept: cancelling one in floating point needs a tolerance, and would hide a pole." ]
+              [ "The rational function is {result}." ]
+              [ "that the function is in lowest terms" ]
+
+          op
+              "RationalFunction.numerator"
+              "A rational function's numerator polynomial."
+              "What is this rational function's numerator?"
+              [ r ]
+              []
+              (polynomialResult "The numerator.")
+              []
+              [ "The numerator is {result}." ]
+              []
+
+          op
+              "RationalFunction.denominator"
+              "A rational function's denominator polynomial."
+              "What is this rational function's denominator?"
+              [ r ]
+              []
+              (polynomialResult "The denominator.")
+              []
+              [ "The denominator is {result}." ]
+              []
+
+          op
+              "RationalFunction.add"
+              "The sum of two rational functions over the product of their denominators, no common factor cancelled."
+              "What is the sum of these two rational functions?"
+              [ a "rational function"; b "rational function" ]
+              [ coefficientOverflow; coefficientUnderflow ]
+              (rationalResult "The sum.")
+              [ "The polynomial products and sum refuse as Polynomial.multiply and Polynomial.add do, naming the part." ]
+              [ "The sum is {result}." ]
+              [ "that the sum is in lowest terms" ]
+
+          op
+              "RationalFunction.sub"
+              "The difference of two rational functions over the product of their denominators, no common factor cancelled."
+              "What is this rational function minus that one?"
+              [ a "rational function"; b "rational function" ]
+              [ coefficientOverflow; coefficientUnderflow ]
+              (rationalResult "The difference.")
+              [ "The polynomial products and difference refuse as Polynomial.multiply and Polynomial.sub do, naming the part." ]
+              [ "The difference is {result}." ]
+              [ "that the difference is in lowest terms" ]
+
+          op
+              "RationalFunction.multiply"
+              "The product of two rational functions: numerators multiplied and denominators multiplied, no common factor cancelled."
+              "What is the product of these two rational functions?"
+              [ a "rational function"; b "rational function" ]
+              [ coefficientOverflow; coefficientUnderflow ]
+              (rationalResult "The product.")
+              [ "The polynomial products refuse as Polynomial.multiply does, naming the part." ]
+              [ "The product is {result}." ]
+              [ "that the product is in lowest terms" ]
+
+          op
+              "RationalFunction.divide"
+              "The quotient of two rational functions: the first times the second inverted, no common factor cancelled."
+              "What is this rational function divided by that one?"
+              [ a "rational function"; b "rational function" ]
+              [ zeroPolynomialDivisor; coefficientOverflow; coefficientUnderflow ]
+              (rationalResult "The quotient.")
+              [ "A divisor whose numerator is the zero polynomial is refused; the polynomial products refuse as Polynomial.multiply does." ]
+              [ "The quotient is {result}." ]
+              [ "that the quotient is in lowest terms" ]
+
+          op
+              "RationalFunction.evaluate"
+              "The value at a real point: the numerator's and the denominator's compensated values divided over values with exponents of their own."
+              "What is this rational function's value at this point?"
+              [ r; call "x" "The point." ]
+              [ notFinite; atPole; quotientOverflow ]
+              (scalarResult "The value." "value")
+              [ "Where the denominator's computed value is within its stated error bound of zero the point is refused AtPole, naming both: a true zero always is, so no quotient by a rounded zero is answered."
+                "Beside a pole the value is answered as accurately as the denominator's compensated value allows."
+                "A value beyond the largest double is refused QuotientOverflow; one below the least normal double is the nearest double, rounded once." ]
+              [ "The value at {x} is {result}." ]
+              [ "that a refused point is exactly a pole: it is a pole or too close to one to tell" ]
+
+          op
+              "RationalFunction.evaluateComplex"
+              "The value at a complex point: the numerator's and the denominator's compensated complex values divided over values with exponents of their own."
+              "What is this rational function's value at this complex point?"
+              [ r; host "z" "the complex point" ]
+              [ notFinite; atPole; quotientOverflow ]
+              (complexResult "The value.")
+              [ "Where both parts of the denominator's computed value are within its stated error bound of zero the point is refused AtPole, naming the larger part and the bound."
+                "A part beyond the largest double is refused QuotientOverflow, naming the part." ]
+              [ "The value is {result}." ]
+              [ "that a refused point is exactly a pole: it is a pole or too close to one to tell" ] ]
+
+    let authored: Authored list =
+        complexCards @ dualCards @ polynomialCards @ rationalCards

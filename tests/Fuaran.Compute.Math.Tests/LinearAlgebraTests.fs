@@ -299,7 +299,8 @@ let tests =
                         DistributionsVectors.fileName
                         ProbabilityVectors.fileName
                         QueueingVectors.fileName
-                        VectorAlgebraVectors.fileName ] do
+                        VectorAlgebraVectors.fileName
+                        NumbersVectors.fileName ] do
                       let first = Array.findIndex (fun l -> l = "BEGIN " + fileName) lines
                       let last = Array.findIndex (fun l -> l = "END " + fileName) lines
                       // The document ends in a newline and `printfn` adds one more: drop that one.

@@ -174,7 +174,10 @@ let internal notWire: (string * string) list =
       "a network's answer is a value of one process, built from the host's chain, rates and stays; no type it publishes travels on a wire, and its law vectors are pinned by their own emission test (`--emit-laws`)"
       // compute#9: vectors, matrices, quaternions and transforms as values of one process; nothing it publishes is encoded.
       "Fuaran.Compute.VectorAlgebra",
-      "vectors, matrices and quaternions are struct values of one process, read and written by a host as their numbers in a stated order; no type it publishes travels on a wire, and its law vectors are pinned by their own emission test (`--emit-laws`)" ]
+      "vectors, matrices and quaternions are struct values of one process, read and written by a host as their numbers in a stated order; no type it publishes travels on a wire, and its law vectors are pinned by their own emission test (`--emit-laws`)"
+      // compute#7: complex and dual numbers, polynomials and rational functions as values of one process; nothing it publishes is encoded.
+      "Fuaran.Compute.Numbers",
+      "complex and dual numbers are struct values and polynomials and rational functions opaque values of one process, read and written by a host as their numbers in a stated order; no type it publishes travels on a wire, and its law vectors are pinned by their own emission test (`--emit-laws`)" ]
 
 // ---- the baseline ---------------------------------------------------------
 

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Fuaran.Compute.Numbers</PackageId>
+    <Description>Fuaran.Compute.Numbers — the four kinds of value signals, circuits and control are written in. Complex numbers: the four operations in stated orders, conjugate, modulus, argument, and the exponential, logarithm and principal square root built from the pinned real functions, with the branch cuts and the answers at zero, infinity and NaN stated. Dual numbers, which carry a value and its exact first derivative through the four operations and the elementary functions. Polynomials with real coefficients listed lowest power first: evaluation at a real and a complex point by Horner's rule, sum, product by the one discrete convolution, quotient with remainder by synthetic division, and the derivative. Rational functions, the ratio of two polynomials a transfer function is: sum, product, quotient and evaluation, with no common factor cancelled silently. Every quotient, modulus and evaluation is formed in a wide-exponent arithmetic, so no intermediate overflows, underflows or is rounded away before the one final rounding, and a quotient beyond the largest double, a zero divisor and a pole are refused by name. Each answer is byte-identical on .NET, under Fable and in every host that transcribes it; no fused multiply-add. FSharp.Core, Fuaran.Compute.Elementary and Fuaran.Compute.LinearAlgebra only; Fable-clean.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The types, their conventions and the refusals (compute#7, docs/decisions/D1000007.1.md). -->
+    <Compile Include="Types.fs" />
+    <!-- The wide-exponent arithmetic every quotient, modulus and evaluation is formed in. -->
+    <Compile Include="Wide.fs" />
+    <Compile Include="Complex.fs" />
+    <Compile Include="Dual.fs" />
+    <Compile Include="Polynomial.fs" />
+    <Compile Include="RationalFunction.fs" />
+    <!-- Every public operation's exactness class, as data. -->
+    <Compile Include="NumbersOperations.fs" />
+    <!-- The law family over the operations above. LAST: it reads all of them. -->
+    <Compile Include="NumbersLaws.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The pinned exponential, logarithm, sine, cosine and arc tangents, and the generator the law family
+         draws from. -->
+    <ProjectReference Include="..\Fuaran.Compute.Elementary\Fuaran.Compute.Elementary.fsproj" />
+    <!-- The one convolution kernel (`SignalKernels`) and the exact power-of-two scaling (`Binary`), read
+         over plain arrays under LinearAlgebra's grant: nothing of the substrate is taken (D1000007.1). -->
+    <ProjectReference Include="..\Fuaran.Compute.LinearAlgebra\Fuaran.Compute.LinearAlgebra.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+  </ItemGroup>
+</Project>

@@ -50,6 +50,11 @@ let compute: Set<string> =
           // cosine and arc tangent, and the generator the law family draws from); they take FSharp.Core and
           // Elementary alone.
           "Fuaran.Compute.VectorAlgebra"
+          // compute#7: the complex, dual, polynomial and rational arithmetic, above Elementary (the pinned
+          // exponential, logarithm, sine, cosine and arc tangent, and the generator the law family draws from)
+          // and LinearAlgebra (the one convolution kernel a polynomial product is, and its exact power-of-two
+          // scaling); they take FSharp.Core and those two alone.
+          "Fuaran.Compute.Numbers"
           // compute#1: the method cards, above all the others; it takes Wire (the canonical writer a card is
           // written through) and meets the card format as data, never by reference (D1000001.1).
           "Fuaran.Compute.Describe" ]
@@ -78,7 +83,9 @@ let below: Map<string, Set<string>> =
                 "Fuaran.Compute.Distributions"
                 "Fuaran.Compute.Elementary" ]
           // compute#9: Elementary alone, by project and by assembly.
-          "Fuaran.Compute.VectorAlgebra", set [ "Fuaran.Compute.Elementary" ] ]
+          "Fuaran.Compute.VectorAlgebra", set [ "Fuaran.Compute.Elementary" ]
+          // compute#7: Elementary and LinearAlgebra, by project and by assembly.
+          "Fuaran.Compute.Numbers", set [ "Fuaran.Compute.Elementary"; "Fuaran.Compute.LinearAlgebra" ] ]
 
 /// The substrate packages these packages stand on — and nothing above them. `Fuaran.Core.Unit` is
 /// BELOW them, not above: a schema field carries a unit of measure, so `Fuaran.Core.Column` stands on it
@@ -594,4 +601,17 @@ let tests =
                   (refs["Fuaran.Compute.VectorAlgebra"]
                    |> List.filter (fun r -> r.StartsWith("Fuaran.", StringComparison.Ordinal)))
                   [ "Fuaran.Compute.Elementary" ]
-                  "the vector algebra's assembly references Elementary alone" ]
+                  "the vector algebra's assembly references Elementary alone"
+
+              // compute#7: the numbers reference Elementary and LinearAlgebra, by project and by assembly.
+              Expect.equal
+                  (snd projects["Fuaran.Compute.Numbers"] |> Set.ofList)
+                  (set [ "Fuaran.Compute.Elementary"; "Fuaran.Compute.LinearAlgebra" ])
+                  "the numbers' project references are Elementary and LinearAlgebra"
+
+              Expect.equal
+                  (refs["Fuaran.Compute.Numbers"]
+                   |> List.filter (fun r -> r.StartsWith("Fuaran.", StringComparison.Ordinal))
+                   |> Set.ofList)
+                  (set [ "Fuaran.Compute.Elementary"; "Fuaran.Compute.LinearAlgebra" ])
+                  "the numbers' assembly references are Elementary and LinearAlgebra" ]

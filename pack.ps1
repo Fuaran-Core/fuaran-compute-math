@@ -1,7 +1,8 @@
-# Pack the nine packages this repository produces into a local folder feed:
+# Pack the ten packages this repository produces into a local folder feed:
 # Fuaran.Compute.Solvers, Fuaran.Compute.Elementary, Fuaran.Compute.Distributions,
 # Fuaran.Compute.LinearAlgebra, Fuaran.Compute.Regression, Fuaran.Compute.Probability,
-# Fuaran.Compute.Queueing, Fuaran.Compute.VectorAlgebra and Fuaran.Compute.Describe, at the standing <Version> in
+# Fuaran.Compute.Queueing, Fuaran.Compute.VectorAlgebra, Fuaran.Compute.Numbers and Fuaran.Compute.Describe, at
+# the standing <Version> in
 # Directory.Build.props, in dependency order.
 #
 #   pwsh ./pack.ps1                 pack into ../../local-nuget-feed (the development loop's feed)
@@ -31,6 +32,7 @@ $projects = @(
     'src/Fuaran.Compute.Probability/Fuaran.Compute.Probability.fsproj'
     'src/Fuaran.Compute.Queueing/Fuaran.Compute.Queueing.fsproj'
     'src/Fuaran.Compute.VectorAlgebra/Fuaran.Compute.VectorAlgebra.fsproj'
+    'src/Fuaran.Compute.Numbers/Fuaran.Compute.Numbers.fsproj'
     'src/Fuaran.Compute.Describe/Fuaran.Compute.Describe.fsproj'
 )
 

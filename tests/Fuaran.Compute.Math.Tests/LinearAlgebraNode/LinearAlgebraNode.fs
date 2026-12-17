@@ -7,7 +7,8 @@
 /// distributions package's: `DistributionsLaws.laws` and `distributions-laws.json`; and since compute#2 the
 /// probability package's: `ProbabilityLaws.laws` and `probability-laws.json`; and since compute#4 the queueing
 /// package's: `QueueingLaws.laws` and `queueing-laws.json`; and since compute#9 the vector-algebra package's:
-/// `VectorAlgebraLaws.laws` and `vector-algebra-laws.json`.
+/// `VectorAlgebraLaws.laws` and `vector-algebra-laws.json`; and since compute#7 the numbers package's:
+/// `NumbersLaws.laws` and `numbers-laws.json`.
 ///
 ///   dotnet fable LinearAlgebraNode.fsproj -o <out>; node <out>/LinearAlgebraNode.js
 ///
@@ -34,6 +35,7 @@ open Fuaran.Compute.Distributions
 open Fuaran.Compute.Probability
 open Fuaran.Compute.Queueing
 open Fuaran.Compute.VectorAlgebra
+open Fuaran.Compute.Numbers
 open Fuaran.Compute.Tests
 
 /// Sets the exit code and lets node exit once stdout drains. `process.exit` would end the process at once,
@@ -86,6 +88,7 @@ let private failures =
         @ ProbabilityLaws.laws 590 200
         @ QueueingLaws.laws 590 200
         @ VectorAlgebraLaws.laws 590 200
+        @ NumbersLaws.laws 590 200
         |> List.choose (fun (name, verdict) ->
             match verdict with
             | Ok() -> None
@@ -126,6 +129,10 @@ if not costOnly then
     printfn "BEGIN %s" VectorAlgebraVectors.fileName
     printfn "%s" (VectorAlgebraVectors.render ())
     printfn "END %s" VectorAlgebraVectors.fileName
+
+    printfn "BEGIN %s" NumbersVectors.fileName
+    printfn "%s" (NumbersVectors.render ())
+    printfn "END %s" NumbersVectors.fileName
 
     printfn "linear algebra laws under node: %s" (if List.isEmpty failures then "held" else "FAILED")
     exit (if List.isEmpty failures then 0 else 1)

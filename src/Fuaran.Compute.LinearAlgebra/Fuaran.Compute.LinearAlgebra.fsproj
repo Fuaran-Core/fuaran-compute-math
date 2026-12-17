@@ -58,5 +58,10 @@
          so the semi-Markov recursion and Signal.convolve are one kernel and one bit pattern, and the chains
          still reference nothing of the substrate (D1000003.1). Granted, as Regression's kernels are. -->
     <InternalsVisibleTo Include="Fuaran.Compute.Probability" />
+    <!-- compute#7 - the numbers package's polynomial product reads the same convolution kernel
+         (`SignalKernels.full`), so a product is Signal.convolve's bits, and its wide-exponent arithmetic
+         reads the exact power-of-two scaling (`Binary`, compute#5); the package still references nothing of
+         the substrate (D1000007.1). Granted, as Probability's and Regression's kernels are. -->
+    <InternalsVisibleTo Include="Fuaran.Compute.Numbers" />
   </ItemGroup>
 </Project>

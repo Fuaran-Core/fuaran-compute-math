@@ -27,7 +27,8 @@ module LawVectorExport =
     /// own file since Phase 632), the solvers package's over its authored functions (Phase 633), the
     /// distributions package's over its authored hard inputs (Phase 618), the probability package's
     /// over its authored chains (compute#2), the queueing package's over its authored networks (compute#4), and the vector-algebra package's over its
-    /// authored vectors, matrices, quaternions and transforms (compute#9).
+    /// authored vectors, matrices, quaternions and transforms (compute#9); and the numbers package's, over
+    /// authored complex, dual, polynomial and rational inputs (compute#7).
     let emitted (corpusDir: string) : (string * string) list =
         [ Path.Combine(familyDir corpusDir, LinearAlgebraVectors.fileName), LinearAlgebraVectors.render ()
           Path.Combine(familyDir corpusDir, ElementaryVectors.fileName), SpecialVectors.render ()
@@ -39,6 +40,8 @@ module LawVectorExport =
           Path.Combine(familyDir corpusDir, QueueingVectors.fileName), QueueingVectors.render ()
           // compute#9: the vectors, matrices, quaternions and transforms.
           Path.Combine(familyDir corpusDir, VectorAlgebraVectors.fileName), VectorAlgebraVectors.render ()
+          // compute#7: complex, dual, polynomial and rational arithmetic.
+          Path.Combine(familyDir corpusDir, NumbersVectors.fileName), NumbersVectors.render ()
           // compute#1: the method cards of the packages, one canonical file (D1000001.1).
           Path.Combine(corpusDir, DescribeTests.cardsDirName, DescribeTests.cardsFileName),
           Fuaran.Compute.Describe.MathCards.document ]

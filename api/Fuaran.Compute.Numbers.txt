@@ -1,0 +1,95 @@
+# Fuaran.Compute.Numbers — public contract surface (Phase 183).
+# GENERATED from the built assembly's IL metadata. Do not hand-edit: regenerate with
+#   CORE_APPROVE_API=1 dotnet run --project tests/Fuaran.Compute.Math.Tests
+# and stage the baselines you meant to move BY NAME — the switch rewrites them all.
+# One ordinal-sorted line per externally-visible type, member, record field and union case.
+# See STABILITY.md "Public-surface baselines" for what each move class means.
+ctor Fuaran.Compute.Numbers.Complex..ctor(System.Double, System.Double)
+ctor Fuaran.Compute.Numbers.Dual..ctor(System.Double, System.Double)
+field Fuaran.Compute.Numbers.NumbersError+Tags.AtPole : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersError+Tags.CoefficientOverflow : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersError+Tags.CoefficientUnderflow : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersError+Tags.NoDerivative : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersError+Tags.NotFinite : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersError+Tags.OutsideDomain : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersError+Tags.QuotientOverflow : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersError+Tags.ZeroDivisor : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersError+Tags.ZeroPolynomialDivisor : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersOperations+Exactness+Tags.HostRounded : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersOperations+Exactness+Tags.Pinned : System.Int32 (literal)
+method Fuaran.Compute.Numbers.ComplexModule.add(Fuaran.Compute.Numbers.Complex, Fuaran.Compute.Numbers.Complex) : Fuaran.Compute.Numbers.Complex
+method Fuaran.Compute.Numbers.ComplexModule.argument(Fuaran.Compute.Numbers.Complex) : System.Double
+method Fuaran.Compute.Numbers.ComplexModule.conjugate(Fuaran.Compute.Numbers.Complex) : Fuaran.Compute.Numbers.Complex
+method Fuaran.Compute.Numbers.ComplexModule.divide(Fuaran.Compute.Numbers.Complex, Fuaran.Compute.Numbers.Complex) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Complex, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.ComplexModule.exp(Fuaran.Compute.Numbers.Complex) : Fuaran.Compute.Numbers.Complex
+method Fuaran.Compute.Numbers.ComplexModule.log(Fuaran.Compute.Numbers.Complex) : Fuaran.Compute.Numbers.Complex
+method Fuaran.Compute.Numbers.ComplexModule.modulus(Fuaran.Compute.Numbers.Complex) : System.Double
+method Fuaran.Compute.Numbers.ComplexModule.multiply(Fuaran.Compute.Numbers.Complex, Fuaran.Compute.Numbers.Complex) : Fuaran.Compute.Numbers.Complex
+method Fuaran.Compute.Numbers.ComplexModule.sqrt(Fuaran.Compute.Numbers.Complex) : Fuaran.Compute.Numbers.Complex
+method Fuaran.Compute.Numbers.ComplexModule.sub(Fuaran.Compute.Numbers.Complex, Fuaran.Compute.Numbers.Complex) : Fuaran.Compute.Numbers.Complex
+method Fuaran.Compute.Numbers.DualModule.add(Fuaran.Compute.Numbers.Dual, Fuaran.Compute.Numbers.Dual) : Fuaran.Compute.Numbers.Dual
+method Fuaran.Compute.Numbers.DualModule.atan(Fuaran.Compute.Numbers.Dual) : Fuaran.Compute.Numbers.Dual
+method Fuaran.Compute.Numbers.DualModule.cos(Fuaran.Compute.Numbers.Dual) : Fuaran.Compute.Numbers.Dual
+method Fuaran.Compute.Numbers.DualModule.divide(Fuaran.Compute.Numbers.Dual, Fuaran.Compute.Numbers.Dual) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Dual, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.DualModule.exp(Fuaran.Compute.Numbers.Dual) : Fuaran.Compute.Numbers.Dual
+method Fuaran.Compute.Numbers.DualModule.ln(Fuaran.Compute.Numbers.Dual) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Dual, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.DualModule.multiply(Fuaran.Compute.Numbers.Dual, Fuaran.Compute.Numbers.Dual) : Fuaran.Compute.Numbers.Dual
+method Fuaran.Compute.Numbers.DualModule.sin(Fuaran.Compute.Numbers.Dual) : Fuaran.Compute.Numbers.Dual
+method Fuaran.Compute.Numbers.DualModule.sqrt(Fuaran.Compute.Numbers.Dual) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Dual, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.DualModule.sub(Fuaran.Compute.Numbers.Dual, Fuaran.Compute.Numbers.Dual) : Fuaran.Compute.Numbers.Dual
+method Fuaran.Compute.Numbers.NumbersLaws.laws(System.Int32, System.Int32) : Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Microsoft.FSharp.Core.FSharpResult`2<Microsoft.FSharp.Core.Unit, System.String>>>
+method Fuaran.Compute.Numbers.NumbersOperations.exactnessOf(System.String) : Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.Numbers.NumbersOperations+Exactness>
+method Fuaran.Compute.Numbers.PolynomialModule.add(Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.Polynomial) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.PolynomialModule.coefficients(Fuaran.Compute.Numbers.Polynomial) : System.Double[]
+method Fuaran.Compute.Numbers.PolynomialModule.degree(Fuaran.Compute.Numbers.Polynomial) : System.Int32
+method Fuaran.Compute.Numbers.PolynomialModule.derivative(Fuaran.Compute.Numbers.Polynomial) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.PolynomialModule.divide(Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.Polynomial) : Microsoft.FSharp.Core.FSharpResult`2<System.Tuple`2<Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.Polynomial>, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.PolynomialModule.evaluate(Fuaran.Compute.Numbers.Polynomial, System.Double) : System.Double
+method Fuaran.Compute.Numbers.PolynomialModule.evaluateComplex(Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.Complex) : Fuaran.Compute.Numbers.Complex
+method Fuaran.Compute.Numbers.PolynomialModule.multiply(Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.Polynomial) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.PolynomialModule.ofCoefficients(System.Double[]) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.PolynomialModule.sub(Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.Polynomial) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.RationalFunctionModule.add(Fuaran.Compute.Numbers.RationalFunction, Fuaran.Compute.Numbers.RationalFunction) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.RationalFunction, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.RationalFunctionModule.denominator(Fuaran.Compute.Numbers.RationalFunction) : Fuaran.Compute.Numbers.Polynomial
+method Fuaran.Compute.Numbers.RationalFunctionModule.divide(Fuaran.Compute.Numbers.RationalFunction, Fuaran.Compute.Numbers.RationalFunction) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.RationalFunction, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.RationalFunctionModule.evaluate(Fuaran.Compute.Numbers.RationalFunction, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<System.Double, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.RationalFunctionModule.evaluateComplex(Fuaran.Compute.Numbers.RationalFunction, Fuaran.Compute.Numbers.Complex) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Complex, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.RationalFunctionModule.multiply(Fuaran.Compute.Numbers.RationalFunction, Fuaran.Compute.Numbers.RationalFunction) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.RationalFunction, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.RationalFunctionModule.numerator(Fuaran.Compute.Numbers.RationalFunction) : Fuaran.Compute.Numbers.Polynomial
+method Fuaran.Compute.Numbers.RationalFunctionModule.ofPolynomials(Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.Polynomial) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.RationalFunction, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.RationalFunctionModule.sub(Fuaran.Compute.Numbers.RationalFunction, Fuaran.Compute.Numbers.RationalFunction) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.RationalFunction, Fuaran.Compute.Numbers.NumbersError>
+property Fuaran.Compute.Numbers.NumbersOperations.exactness : Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Fuaran.Compute.Numbers.NumbersOperations+Exactness>> { get }
+record-field Fuaran.Compute.Numbers.Complex.Im #1 : System.Double
+record-field Fuaran.Compute.Numbers.Complex.Re #0 : System.Double
+record-field Fuaran.Compute.Numbers.Dual.Derivative #1 : System.Double
+record-field Fuaran.Compute.Numbers.Dual.Value #0 : System.Double
+type Fuaran.Compute.Numbers.Complex (record)
+type Fuaran.Compute.Numbers.ComplexModule (module)
+type Fuaran.Compute.Numbers.Dual (record)
+type Fuaran.Compute.Numbers.DualModule (module)
+type Fuaran.Compute.Numbers.NumbersError (union)
+type Fuaran.Compute.Numbers.NumbersError+AtPole (type)
+type Fuaran.Compute.Numbers.NumbersError+CoefficientOverflow (type)
+type Fuaran.Compute.Numbers.NumbersError+CoefficientUnderflow (type)
+type Fuaran.Compute.Numbers.NumbersError+NotFinite (type)
+type Fuaran.Compute.Numbers.NumbersError+QuotientOverflow (type)
+type Fuaran.Compute.Numbers.NumbersError+Tags (type)
+type Fuaran.Compute.Numbers.NumbersLaws (module)
+type Fuaran.Compute.Numbers.NumbersOperations (module)
+type Fuaran.Compute.Numbers.NumbersOperations+Exactness (union)
+type Fuaran.Compute.Numbers.NumbersOperations+Exactness+Tags (type)
+type Fuaran.Compute.Numbers.Polynomial (record)
+type Fuaran.Compute.Numbers.PolynomialModule (module)
+type Fuaran.Compute.Numbers.RationalFunction (record)
+type Fuaran.Compute.Numbers.RationalFunctionModule (module)
+union-case Fuaran.Compute.Numbers.NumbersError.NewAtPole #8(denominator: System.Double, bound: System.Double)
+union-case Fuaran.Compute.Numbers.NumbersError.NewCoefficientOverflow #5(part: System.String, index: System.Int32)
+union-case Fuaran.Compute.Numbers.NumbersError.NewCoefficientUnderflow #6(part: System.String, index: System.Int32)
+union-case Fuaran.Compute.Numbers.NumbersError.NewNotFinite #0(argument: System.String, index: System.Int32)
+union-case Fuaran.Compute.Numbers.NumbersError.NewQuotientOverflow #2(index: System.Int32)
+union-case Fuaran.Compute.Numbers.NumbersError.NoDerivative #4()
+union-case Fuaran.Compute.Numbers.NumbersError.OutsideDomain #3()
+union-case Fuaran.Compute.Numbers.NumbersError.ZeroDivisor #1()
+union-case Fuaran.Compute.Numbers.NumbersError.ZeroPolynomialDivisor #7()
+union-case Fuaran.Compute.Numbers.NumbersOperations+Exactness.HostRounded #1()
+union-case Fuaran.Compute.Numbers.NumbersOperations+Exactness.Pinned #0()

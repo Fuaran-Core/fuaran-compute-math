@@ -16,7 +16,7 @@
     <!-- The roster law: one card per published operation, and no card naming none. -->
     <Compile Include="Roster.fs" />
     <Compile Include="Author.fs" />
-    <!-- The eight packages' registries. -->
+    <!-- The nine packages' registries. -->
     <Compile Include="Kernels.fs" />
     <!-- The cards, one file per package, in the order of the package graph. -->
     <Compile Include="SolversCards.fs" />
@@ -31,11 +31,13 @@
     <Compile Include="QueueingCards.fs" />
     <!-- compute#9: the vectors, matrices, quaternions and transforms (D1000009.1). -->
     <Compile Include="VectorAlgebraCards.fs" />
+    <!-- compute#7: complex, dual, polynomial and rational arithmetic (D1000007.1). -->
+    <Compile Include="NumbersCards.fs" />
     <!-- The public surface over them: cards, card by id, the exported document. LAST. -->
     <Compile Include="MathCards.fs" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The eight packages whose methods the cards describe: their exactness tables and their compiled
+    <!-- The nine packages whose methods the cards describe: their exactness tables and their compiled
          operations are the derivation's sources. -->
     <ProjectReference Include="..\Fuaran.Compute.Solvers\Fuaran.Compute.Solvers.fsproj" />
     <ProjectReference Include="..\Fuaran.Compute.Elementary\Fuaran.Compute.Elementary.fsproj" />
@@ -45,6 +47,7 @@
     <ProjectReference Include="..\Fuaran.Compute.Probability\Fuaran.Compute.Probability.fsproj" />
     <ProjectReference Include="..\Fuaran.Compute.Queueing\Fuaran.Compute.Queueing.fsproj" />
     <ProjectReference Include="..\Fuaran.Compute.VectorAlgebra\Fuaran.Compute.VectorAlgebra.fsproj" />
+    <ProjectReference Include="..\Fuaran.Compute.Numbers\Fuaran.Compute.Numbers.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The canonical writer a card is written through (and, beneath it, the SHA-256 its hash is). The
