@@ -45,7 +45,8 @@ module Operations =
           "LinAlgWire.matrixToJson", Exactness.Pinned
           "LinAlgWire.matrixOfJson", Exactness.Pinned
           "LinAlgWire.encodeMatrix", Exactness.Pinned
-          "LinAlgWire.decodeMatrix", Exactness.Pinned ]
+          "LinAlgWire.decodeMatrix", Exactness.Pinned
+          "Signal.convolve", Exactness.Pinned ]
 
     /// The class of one operation, or `None` for a name this package does not publish.
     let exactnessOf (operation: string) : Exactness option =

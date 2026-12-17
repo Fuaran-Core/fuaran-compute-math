@@ -8,7 +8,11 @@ open Fuaran.Compute.LinearAlgebra
 /// stays a distribution, the long-run shares balance the flows in and out of every state over probabilities
 /// spanning thirty orders of magnitude, a chain with two closed classes is refused, the consumer cycle
 /// answers its closed forms, the absorbing answers and the passage times keep their identities, and a seed
-/// replays a path whose shares are the long-run shares.
+/// replays a path whose shares are the long-run shares. The semi-Markov and renewal laws (compute#3,
+/// `D1000003.1`): every refusal of a stay is reached by name, stays of one period are the chain, geometric
+/// stays reproduce it, the long-run shares read each stay only through its mean, the shares over time
+/// approach them where the process is aperiodic, the consumer cycle with a fixed stay just bought answers
+/// its closed forms, and a renewal process approaches its steady state.
 ///
 /// Every input is drawn from the pinned generator (`Rng.ofSeed seed 2`), so a seed draws the same chains on
 /// every host, and running the laws under Fable runs them over the same chains as on .NET. A law answers
@@ -565,6 +569,376 @@ module ProbabilityLaws =
               "an unknown start is refused",
               Chain.simulate chain "elsewhere" 1 seed 0 = Error(ChainError.UnknownState "elsewhere") ]
 
+    // ---- compute#3: stays, semi-Markov and renewal processes (D1000003.1) --------------------------------
+
+    /// A drawn chain of `2 .. 5` states whose probabilities lie within a factor of three of one another: each
+    /// move present half the time with a weight in `[0.5, 1.5)`, and the cycle through every state always
+    /// present.
+    let private moderate (g: Rng.Stream) : string list * float[] =
+        let n = between g 2 5
+        let p = Array.zeroCreate<float> (n * n)
+
+        for i in 0 .. n - 1 do
+            let w =
+                Array.init n (fun j ->
+                    if j = (i + 1) % n || uniform g < 0.5 then
+                        0.5 + uniform g
+                    else
+                        0.0)
+
+            Array.blit (normalise w) 0 p (i * n) n
+
+        names n, p
+
+    /// The probabilities of a stay over `1 .. l` periods, `l` drawn in `lo .. 4`, each with a weight in
+    /// `[0.5, 1.5)`, and zero at zero periods.
+    let private listedStay (g: Rng.Stream) (lo: int) : float list =
+        let l = between g lo 4
+        0.0 :: (normalise (Array.init l (fun _ -> 0.5 + uniform g)) |> List.ofArray)
+
+    /// A start of `n` shares, each drawn with a weight in `[0.5, 1.5)`.
+    let private startOf (g: Rng.Stream) (n: int) : float list =
+        normalise (Array.init n (fun _ -> 0.5 + uniform g)) |> List.ofArray
+
+    /// Whether `a` and `b` are within `bound` of each other.
+    let private near (bound: float) (a: float) (b: float) : bool =
+        (if a > b then a - b else b - a) <= bound
+
+    /// Every refusal of a stay, of a process and of a question put to one is reached by name.
+    let private staysAreRefusedByName (g: Rng.Stream) =
+        let p = listedStay g 2
+        let k = between g 1 (List.length p - 1)
+
+        let at (v: float) =
+            p |> List.mapi (fun i x -> if i = k then v else x)
+
+        let states, moves = irreducible g
+        let chain = chainOf (states, moves)
+        let n = List.length states
+        let stay = ok (Stay.ofPeriods p)
+        let half = p |> List.map (fun v -> v * 0.5)
+        let proc = ok (SemiMarkov.ofChain chain (List.replicate n stay))
+
+        firstFailure
+            [ "a negative probability of a stay", Stay.ofPeriods (at -0.25) = Error(ChainError.InvalidStay(k, -0.25))
+              "an infinite probability of a stay",
+              Stay.ofPeriods (at infinity) = Error(ChainError.InvalidStay(k, infinity))
+              "a NaN probability of a stay",
+              (match Stay.ofPeriods (at nan) with
+               | Error(ChainError.InvalidStay(i, v)) -> i = k && System.Double.IsNaN v
+               | _ -> false)
+              "a stay of zero periods", Stay.ofPeriods (0.125 :: List.tail p) = Error(ChainError.ZeroStay 0.125)
+              "a stay that does not sum to one",
+              (match Stay.ofPeriods half with
+               | Error(ChainError.StaySum s) -> bits s = bits (List.fold (+) 0.0 half)
+               | _ -> false)
+              "an empty stay", Stay.ofPeriods [] = Error(ChainError.StaySum 0.0)
+              "a negative chance of leaving", Stay.geometric -0.5 = Error(ChainError.InvalidLeave -0.5)
+              "a chance of leaving above one", Stay.geometric 1.5 = Error(ChainError.InvalidLeave 1.5)
+              "a NaN chance of leaving",
+              (match Stay.geometric nan with
+               | Error(ChainError.InvalidLeave v) -> System.Double.IsNaN v
+               | _ -> false)
+              "a stay that never ends", Stay.geometric 0.0 = Error ChainError.InfiniteMean
+              "too few stays",
+              SemiMarkov.ofChain chain (List.replicate (n - 1) stay) = Error(ChainError.StayCount(n, n - 1))
+              "too many stays",
+              SemiMarkov.ofChain chain (List.replicate (n + 1) stay) = Error(ChainError.StayCount(n, n + 1))
+              "a negative number of periods over time",
+              SemiMarkov.sharesOverTime proc (startOf g n) -1 = Error(ChainError.NegativePeriods -1)
+              "a start of the wrong length",
+              SemiMarkov.sharesOverTime proc [ 1.0 ] 3 = Error(ChainError.StartLength(n, 1))
+              "a negative number of periods to count events",
+              Renewal.expectedEvents RenewalStart.Fresh stay -1 = Error(ChainError.NegativePeriods -1)
+              "a negative number of periods to the next event",
+              Renewal.timeToNext RenewalStart.Steady stay -2 = Error(ChainError.NegativePeriods -2) ]
+
+    /// With every stay one period long the process is the chain: its shares over time are the distribution
+    /// after each period, bit for bit, and its long-run shares the chain's within `4 n u`.
+    let private unitStaysAreTheChain (g: Rng.Stream) =
+        let states, p = irreducible g
+        let chain = chainOf (states, p)
+        let n = List.length states
+        let unit = ok (Stay.ofPeriods [ 0.0; 1.0 ])
+        let proc = ok (SemiMarkov.ofChain chain (List.replicate n unit))
+        let start = startOf g n
+        let k = between g 0 40
+        let over = ok (SemiMarkov.sharesOverTime proc start k)
+
+        let sameOverTime =
+            [ 0..k ]
+            |> List.forall (fun t ->
+                List.init n (fun j -> bits (Matrix.item t j over)) = (ok (Chain.distributionAfter chain start t)
+                                                                      |> List.map bits))
+
+        firstFailure
+            [ "the shares over time are the distribution after each period, bit for bit", sameOverTime
+              "the long-run shares are the chain's within 4 n u",
+              List.forall2 (close (4.0 * float n * u)) (ok (SemiMarkov.stationary proc)) (ok (Chain.stationary chain))
+              "a stay of one period has mean one", Stay.mean unit = 1.0 ]
+
+    /// Geometric stays reproduce the Markov chain. From a drawn chain, the moves at the end of a stay are the
+    /// moves out of each state over their total `λ`, summed in the stated order, and each stay is geometric at
+    /// `λ`: the long-run shares are the chain's within `4 n² u`, and the shares after `t` periods its
+    /// distribution after `t` periods within `4 (t + 1) n u`.
+    let private geometricStaysAreTheChain (g: Rng.Stream) =
+        let states, p = irreducible g
+        let n = List.length states
+
+        let leave =
+            Array.init n (fun i ->
+                let mutable s = 0.0
+
+                for j in 0 .. n - 1 do
+                    if j <> i then
+                        s <- s + p[i * n + j]
+
+                if s > 1.0 then 1.0 else s)
+
+        let q =
+            Array.init (n * n) (fun c -> if c / n = c % n then 0.0 else p[c] / leave[c / n])
+
+        let markov = chainOf (states, p)
+
+        let proc =
+            ok (SemiMarkov.ofChain (chainOf (states, q)) [ for i in 0 .. n - 1 -> ok (Stay.geometric leave[i]) ])
+
+        let start = startOf g n
+        let k = between g 0 40
+        let over = ok (SemiMarkov.sharesOverTime proc start k)
+
+        let overTime =
+            [ 0..k ]
+            |> List.forall (fun t ->
+                ok (Chain.distributionAfter markov start t)
+                |> List.mapi (fun j v -> near (4.0 * float (t + 1) * float n * u) v (Matrix.item t j over))
+                |> List.forall id)
+
+        firstFailure
+            [ "the long-run shares are the chain's within 4 n² u",
+              List.forall2 (close (balanceBound n)) (ok (SemiMarkov.stationary proc)) (ok (Chain.stationary markov))
+              "the shares over time are the chain's within 4 (t + 1) n u", overTime ]
+
+    /// Two processes with the same moves and the same mean stays have the same long-run shares, bit for bit,
+    /// whatever the stays: each state's stay is a fixed length `k`, or a quarter at `k − j`, a half at `k` and
+    /// a quarter at `k + j`, whose means are `k` exactly. The shares sum to one within `n · 2⁻⁵²`.
+    let private sharesDependOnlyOnMeans (g: Rng.Stream) =
+        let states, p = irreducible g
+        let chain = chainOf (states, p)
+        let n = List.length states
+        let means = Array.init n (fun _ -> between g 1 8)
+        let spreads = Array.init n (fun i -> between g 0 (means[i] - 1))
+
+        let fixedAt (k: int) =
+            List.init (k + 1) (fun i -> if i = k then 1.0 else 0.0)
+
+        let spread (k: int) (j: int) =
+            if j = 0 then
+                fixedAt k
+            else
+                List.init (k + j + 1) (fun i ->
+                    if i = k then 0.5
+                    elif i = k - j || i = k + j then 0.25
+                    else 0.0)
+
+        let fixedStays = [ for i in 0 .. n - 1 -> ok (Stay.ofPeriods (fixedAt means[i])) ]
+
+        let spreadStays =
+            [ for i in 0 .. n - 1 -> ok (Stay.ofPeriods (spread means[i] spreads[i])) ]
+
+        let a = ok (SemiMarkov.stationary (ok (SemiMarkov.ofChain chain fixedStays)))
+        let b = ok (SemiMarkov.stationary (ok (SemiMarkov.ofChain chain spreadStays)))
+        let sum = List.fold (+) 0.0 a
+
+        firstFailure
+            [ "the means are the same, bit for bit",
+              List.map (Stay.mean >> bits) fixedStays = List.map (Stay.mean >> bits) spreadStays
+              "the long-run shares are the same, bit for bit", List.map bits a = List.map bits b
+              "the shares sum to one within n · 2⁻⁵²", near (float n * 2.0 * u) sum 1.0 ]
+
+    /// Where the process is aperiodic (here, the first state's stay has a chance at one period and at two)
+    /// the shares over time approach the long-run shares: after 300 periods of a drawn process whose moves lie
+    /// within a factor of three of one another and whose stays last at most four periods or leave at a chance
+    /// of at least `0.2` a period, within `2⁻³⁰`. Every period's shares are a distribution: none negative, and
+    /// their sum within `4 (t + 1) n u` of one.
+    let private sharesOverTimeApproachTheLongRun (g: Rng.Stream) =
+        let states, p = moderate g
+        let chain = chainOf (states, p)
+        let n = List.length states
+
+        let stays =
+            [ for i in 0 .. n - 1 ->
+                  if i > 0 && uniform g < 0.25 then
+                      ok (Stay.geometric (0.2 + 0.8 * uniform g))
+                  else
+                      ok (Stay.ofPeriods (listedStay g (if i = 0 then 2 else 1))) ]
+
+        let proc = ok (SemiMarkov.ofChain chain stays)
+        let horizon = 300
+        let over = ok (SemiMarkov.sharesOverTime proc (startOf g n) horizon)
+        let longRun = ok (SemiMarkov.stationary proc)
+
+        let distributions =
+            [ 0..horizon ]
+            |> List.forall (fun t ->
+                let row = List.init n (fun j -> Matrix.item t j over)
+
+                List.forall (fun v -> v >= 0.0) row
+                && near (4.0 * float (t + 1) * float n * u) (List.fold (+) 0.0 row) 1.0)
+
+        firstFailure
+            [ "every period's shares are a distribution", distributions
+              "after 300 periods the shares are the long-run shares within 2⁻³⁰",
+              longRun
+              |> List.mapi (fun j v -> near (1.0 / 1073741824.0) v (Matrix.item horizon j over))
+              |> List.forall id ]
+
+    /// The consumer cycle with a fixed stay just bought: the moves of compute#2's cycle (not ready to buy,
+    /// ready to buy, just bought) with a chance `p` of becoming ready, `q` of buying and `r` of falling back
+    /// once ready, but a consumer who has just bought stays so for exactly `L` periods. The moves at the end
+    /// of a stay are not ready to ready, ready to not ready at `r / (q + r)` and to bought at `q / (q + r)`,
+    /// and bought to not ready; the stays are geometric at `p` and at `q + r`, and `L` periods. With
+    /// `D = q + r + p + pqL`, the long-run shares are `(q + r)/D`, `p/D` and `pqL/D`, within `2⁻⁴⁸` relatively.
+    /// A geometric stay just bought at `1 / L`, of the same mean, gives the same shares within `2⁻⁴⁸`; and one
+    /// at `1 − s` gives compute#2's Markov cycle's shares within `2⁻⁴⁸`.
+    let private consumerCycleWithAFixedStay (g: Rng.Stream) =
+        let p = 0.01 + 0.98 * uniform g
+        let q = 0.01 + 0.48 * uniform g
+        let r = 0.01 + 0.48 * uniform g
+        let s = 0.01 + 0.98 * uniform g
+        let length = between g 1 12
+        let states = [ "not ready"; "ready"; "bought" ]
+
+        let moves =
+            ok (
+                Chain.ofMoves
+                    states
+                    [ { From = "not ready"
+                        To = "ready"
+                        Probability = 1.0 }
+                      { From = "ready"
+                        To = "not ready"
+                        Probability = r / (q + r) }
+                      { From = "ready"
+                        To = "bought"
+                        Probability = q / (q + r) }
+                      { From = "bought"
+                        To = "not ready"
+                        Probability = 1.0 } ]
+            )
+
+        let sharesWith (bought: Stay) =
+            ok (
+                SemiMarkov.stationary (
+                    ok (SemiMarkov.ofChain moves [ ok (Stay.geometric p); ok (Stay.geometric (q + r)); bought ])
+                )
+            )
+
+        let fixedStay =
+            ok (Stay.ofPeriods (List.init (length + 1) (fun k -> if k = length then 1.0 else 0.0)))
+
+        let l = float length
+        let d = q + r + p + p * q * l
+        let closedForm = [ (q + r) / d; p / d; p * q * l / d ]
+
+        let markov =
+            ok (
+                Chain.ofMoves
+                    states
+                    [ { From = "not ready"
+                        To = "not ready"
+                        Probability = 1.0 - p }
+                      { From = "not ready"
+                        To = "ready"
+                        Probability = p }
+                      { From = "ready"
+                        To = "not ready"
+                        Probability = r }
+                      { From = "ready"
+                        To = "ready"
+                        Probability = 1.0 - q - r }
+                      { From = "ready"
+                        To = "bought"
+                        Probability = q }
+                      { From = "bought"
+                        To = "not ready"
+                        Probability = 1.0 - s }
+                      { From = "bought"
+                        To = "bought"
+                        Probability = s } ]
+            )
+
+        let bound = 1.0 / 281474976710656.0
+        let within (a: float list) (b: float list) = List.forall2 (close bound) a b
+
+        firstFailure
+            [ "the long-run shares are the closed forms", within (sharesWith fixedStay) closedForm
+              "a geometric stay of the same mean gives the same shares",
+              within (sharesWith (ok (Stay.geometric (1.0 / l)))) closedForm
+              "a geometric stay at 1 − s gives the Markov cycle's shares",
+              within (sharesWith (ok (Stay.geometric (1.0 - s)))) (ok (Chain.stationary markov)) ]
+
+    /// A renewal process. Over a stay of at most ten periods with a chance at one and at two (so aperiodic),
+    /// after 400 periods the expected events from a fresh start exceed the steady state's (`t / mean`) by
+    /// `E[X(X − 1)] / (2 mean²) − 1 + 1 / mean` within `2⁻²⁶`, and never fall; the time to the next event from
+    /// a fresh start is the stay, bit for bit, and in the steady state a distribution within `4 (l + 1) u`.
+    /// A geometric stay is memoryless: its time to the next event is the same fresh and steady within `4 u`
+    /// relatively, and its expected events by period `t` within `4 (t + 1) u`.
+    let private renewalIdentities (g: Rng.Stream) =
+        let l = between g 2 10
+
+        let pr =
+            normalise (
+                Array.init (l + 1) (fun k ->
+                    if k = 0 then 0.0
+                    elif k <= 2 || uniform g < 0.5 then 0.5 + uniform g
+                    else 0.0)
+            )
+
+        let stay = ok (Stay.ofPeriods (List.ofArray pr))
+        let mean = Stay.mean stay
+        let mutable factorial = 0.0
+
+        for k in 0..l do
+            factorial <- factorial + float k * float (k - 1) * pr[k]
+
+        let constant = factorial / (2.0 * mean * mean) - 1.0 + 1.0 / mean
+        let horizon = 400
+
+        let fresh =
+            ok (Renewal.expectedEvents RenewalStart.Fresh stay horizon) |> List.toArray
+
+        let steady =
+            ok (Renewal.expectedEvents RenewalStart.Steady stay horizon) |> List.toArray
+
+        let next = ok (Renewal.timeToNext RenewalStart.Steady stay l)
+        let geometric = ok (Stay.geometric (0.05 + 0.95 * uniform g))
+
+        let geometricNext (start: RenewalStart) =
+            ok (Renewal.timeToNext start geometric 50)
+
+        let geometricEvents (start: RenewalStart) =
+            ok (Renewal.expectedEvents start geometric 50)
+
+        firstFailure
+            [ "the fresh start's expected events approach the steady state's plus the constant",
+              near (1.0 / 67108864.0) (fresh[horizon] - steady[horizon]) constant
+              "the expected events never fall", Array.pairwise fresh |> Array.forall (fun (a, b) -> b >= a)
+              "the fresh start's time to the next event is the stay",
+              (ok (Renewal.timeToNext RenewalStart.Fresh stay l) |> List.map bits) = (List.ofArray pr |> List.map bits)
+              "the steady state's time to the next event is a distribution",
+              List.forall (fun v -> v >= 0.0) next
+              && near (4.0 * float (l + 1) * u) (List.fold (+) 0.0 next) 1.0
+              "a geometric stay's time to the next event is the same fresh and steady",
+              List.forall2
+                  (fun a b -> (a = 0.0 && b = 0.0) || close (4.0 * u) a b)
+                  (geometricNext RenewalStart.Fresh)
+                  (geometricNext RenewalStart.Steady)
+              "a geometric stay's expected events are the same fresh and steady",
+              List.zip (geometricEvents RenewalStart.Fresh) (geometricEvents RenewalStart.Steady)
+              |> List.mapi (fun t (a, b) -> (a = 0.0 && b = 0.0) || close (4.0 * float (t + 1) * u) a b)
+              |> List.forall id ]
+
     /// The Monte Carlo law, run once whatever the count: the consumer cycle at `p = 0.3`, `q = 0.4`,
     /// `r = 0.1`, `s = 0.2`, simulated for `100 000` periods from not ready on stream `0` of each of the seeds
     /// `1` to `4`; the share of the path in each state is the long-run share within `0.01`. The bound is
@@ -641,7 +1015,17 @@ module ProbabilityLaws =
           "the absorbing answers keep their identities and the gambler's ruin its closed forms", absorbingIdentities
           "a return time is the reciprocal of its share, and a passage time is one period plus the next",
           passageTimesKeepTheirIdentities
-          "a seed and a stream replay a path that reads one uniform a period", pathsReplay ]
+          "a seed and a stream replay a path that reads one uniform a period", pathsReplay
+          // compute#3 (D1000003.1).
+          "every refusal of a stay, a process and a question put to one is reached by name", staysAreRefusedByName
+          "with stays of one period the process is the chain, bit for bit", unitStaysAreTheChain
+          "geometric stays reproduce the Markov chain", geometricStaysAreTheChain
+          "two processes with the same moves and the same mean stays have the same long-run shares",
+          sharesDependOnlyOnMeans
+          "where the process is aperiodic its shares over time approach the long-run shares",
+          sharesOverTimeApproachTheLongRun
+          "the consumer cycle with a fixed stay just bought answers its closed forms", consumerCycleWithAFixedStay
+          "a renewal process approaches its steady state, and a geometric stay is memoryless", renewalIdentities ]
         |> List.map (fun (name, body) -> name, law seed count body)
         |> fun drawn ->
             drawn

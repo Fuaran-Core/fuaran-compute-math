@@ -84,6 +84,18 @@ module ProbabilityVectors =
               "classes", CorpusCell.List(classes |> List.map strings) ]
         | ChainError.NoAbsorbingState -> [ "error", CorpusFile.str "NoAbsorbingState" ]
         | ChainError.Unreachable s -> [ "error", CorpusFile.str "Unreachable"; "state", CorpusFile.str s ]
+        | ChainError.InvalidStay(k, v) ->
+            [ "error", CorpusFile.str "InvalidStay"
+              "period", CorpusFile.num k
+              "probability", hex v ]
+        | ChainError.ZeroStay v -> [ "error", CorpusFile.str "ZeroStay"; "probability", hex v ]
+        | ChainError.StaySum sum -> [ "error", CorpusFile.str "StaySum"; "sum", hex sum ]
+        | ChainError.InvalidLeave v -> [ "error", CorpusFile.str "InvalidLeave"; "leave", hex v ]
+        | ChainError.InfiniteMean -> [ "error", CorpusFile.str "InfiniteMean" ]
+        | ChainError.StayCount(n, k) ->
+            [ "error", CorpusFile.str "StayCount"
+              "states", CorpusFile.num n
+              "stays", CorpusFile.num k ]
 
     /// A run's answer: `{ verdict: ok, ... }` with the answer's fields, or `{ verdict: refused, error }` with
     /// the refusal's name and its fields.
@@ -259,7 +271,36 @@ module ProbabilityVectors =
               [ 0.0; 0.0; 0.5; 0.5; 0.0 ]
               [ 0.0; 0.0; 0.0; 0.0; 1.0 ] ]
 
-    // ---- inputs ----------------------------------------------------------------------------------------
+    // ---- compute#3: stays and processes ------------------------------------------------------------------
+
+    /// A stay as authored: its probabilities over periods from zero, or a chance of leaving each period.
+    type StayData =
+        | Periods of float list
+        | Leave of float
+
+    /// The stay a vector names, built by the package.
+    let private stayOf (d: StayData) : Result<Stay, ChainError> =
+        match d with
+        | Periods ps -> Stay.ofPeriods ps
+        | Leave v -> Stay.geometric v
+
+    /// A stay of exactly `k` periods.
+    let private fixedAt (k: int) : StayData =
+        Periods(List.init (k + 1) (fun i -> if i = k then 1.0 else 0.0))
+
+    /// A stay of one, two or three periods at a quarter, a half and a quarter: mean two.
+    let spread: StayData = Periods [ 0.0; 0.25; 0.5; 0.25 ]
+
+    /// The moves of the consumer cycle at the end of a stay (`D1000003.1`, the worked example): not ready
+    /// to ready; ready to not ready at `r / (q + r) = 0.2` and to bought at `q / (q + r) = 0.8`; bought to not
+    /// ready.
+    let consumerMoves: Data =
+        ofRows consumerStates [ [ 0.0; 1.0; 0.0 ]; [ 0.2; 0.0; 0.8 ]; [ 1.0; 0.0; 0.0 ] ]
+
+    /// The consumer cycle's stays with a fixed stay of three periods just bought: geometric at `p = 0.3` and
+    /// at `q + r = 0.5`, then three periods. Its long-run shares are 25/58, 15/58 and 9/29.
+    let consumerFixedStays: StayData list = [ Leave 0.3; Leave 0.5; fixedAt 3 ]
+
 
     let private dataCells (d: Data) : (string * CorpusCell) list =
         [ "states", strings d.States
@@ -355,6 +396,95 @@ module ProbabilityVectors =
                 answer
                     (fun path -> [ "path", strings path ])
                     (Chain.simulate (chainOf d) start periods (int64 seed) stream) }
+
+    let private stayCell (d: StayData) : CorpusCell =
+        match d with
+        | Periods ps -> CorpusCell.Row [ "periods", floats ps ]
+        | Leave v -> CorpusCell.Row [ "leave", hex v ]
+
+    let private stayFields (s: Stay) : (string * CorpusCell) list = [ "mean", hex (Stay.mean s) ]
+
+    let private ofPeriods (id: string) (ps: float list) : Case =
+        { Id = id
+          Op = "Stay.ofPeriods"
+          Input = [ "periods", floats ps ]
+          Run = fun () -> answer stayFields (Stay.ofPeriods ps) }
+
+    let private geometric (id: string) (leave: float) : Case =
+        { Id = id
+          Op = "Stay.geometric"
+          Input = [ "leave", hex leave ]
+          Run = fun () -> answer stayFields (Stay.geometric leave) }
+
+    let private processCells (d: Data) (stays: StayData list) : (string * CorpusCell) list =
+        dataCells d @ [ "stays", CorpusCell.List(stays |> List.map stayCell) ]
+
+    /// The process a vector names: its chain, then each stay, then the process, the first refusal answered.
+    let private processOf (d: Data) (stays: StayData list) : Result<SemiMarkov, ChainError> =
+        let rec built (ds: StayData list) (acc: Stay list) =
+            match ds with
+            | [] -> Ok(List.rev acc)
+            | x :: rest ->
+                match stayOf x with
+                | Ok st -> built rest (st :: acc)
+                | Error e -> Error e
+
+        Chain.ofMoves d.States d.Moves
+        |> Result.bind (fun c -> built stays [] |> Result.bind (SemiMarkov.ofChain c))
+
+    let private ofChain (id: string) (d: Data) (stays: StayData list) : Case =
+        { Id = id
+          Op = "SemiMarkov.ofChain"
+          Input = processCells d stays
+          Run = fun () -> answer (fun _ -> [ "states", strings d.States ]) (processOf d stays) }
+
+    let private semiStationary (id: string) (d: Data) (stays: StayData list) : Case =
+        { Id = id
+          Op = "SemiMarkov.stationary"
+          Input = processCells d stays
+          Run = fun () -> answer sharesFields (processOf d stays |> Result.bind SemiMarkov.stationary) }
+
+    let private overTime (id: string) (d: Data) (stays: StayData list) (start: float list) (periods: int) : Case =
+        { Id = id
+          Op = "SemiMarkov.sharesOverTime"
+          Input =
+            processCells d stays
+            @ [ "start", floats start; "periods", CorpusFile.num periods ]
+          Run =
+            fun () ->
+                answer
+                    (fun m -> [ "shares", rows m ])
+                    (processOf d stays
+                     |> Result.bind (fun p -> SemiMarkov.sharesOverTime p start periods)) }
+
+    let private startName (start: RenewalStart) : string =
+        match start with
+        | RenewalStart.Fresh -> "Fresh"
+        | RenewalStart.Steady -> "Steady"
+
+    let private renewal
+        (id: string)
+        (op: string)
+        (f: RenewalStart -> Stay -> int -> Result<float list, ChainError>)
+        (field: string)
+        (start: RenewalStart)
+        (stay: StayData)
+        (periods: int)
+        : Case =
+        { Id = id
+          Op = op
+          Input =
+            [ "start", CorpusFile.str (startName start)
+              "stay", stayCell stay
+              "periods", CorpusFile.num periods ]
+          Run =
+            fun () -> answer (fun xs -> [ field, floats xs ]) (stayOf stay |> Result.bind (fun s -> f start s periods)) }
+
+    let private events (id: string) (start: RenewalStart) (stay: StayData) (periods: int) : Case =
+        renewal id "Renewal.expectedEvents" Renewal.expectedEvents "expected" start stay periods
+
+    let private timeToNext (id: string) (start: RenewalStart) (stay: StayData) (periods: int) : Case =
+        renewal id "Renewal.timeToNext" Renewal.timeToNext "probabilities" start stay periods
 
     let private fromNotReady = [ 1.0; 0.0; 0.0 ]
 
@@ -462,7 +592,59 @@ module ProbabilityVectors =
           simulate "simulate-consumer-seed-2026-stream-1" consumer "not ready" 30 2026 1
           simulate "simulate-drawn-8" (drawn 8 1) "d0" 40 7 3
           simulate "simulate-refuses-negative-stream" consumer "not ready" 3 2026 -1
-          simulate "simulate-refuses-unknown-start" consumer "browsing" 3 2026 0 ]
+          simulate "simulate-refuses-unknown-start" consumer "browsing" 3 2026 0
+
+          // compute#3 — stays (D1000003.1).
+          ofPeriods "stay-fixed-3" [ 0.0; 0.0; 0.0; 1.0 ]
+          ofPeriods "stay-spread-mean-2" [ 0.0; 0.25; 0.5; 0.25 ]
+          ofPeriods "stay-decimal-tenths" [ 0.0; 0.1; 0.2; 0.3; 0.4 ]
+          ofPeriods "stay-refuses-zero-periods" [ 0.5; 0.5 ]
+          ofPeriods "stay-refuses-sum" [ 0.0; 0.5; 0.25 ]
+          ofPeriods "stay-refuses-negative" [ 0.0; 1.25; -0.25 ]
+          ofPeriods "stay-refuses-not-finite" [ 0.0; infinity ]
+          ofPeriods "stay-refuses-empty" []
+          geometric "stay-geometric-0.3" 0.3
+          geometric "stay-geometric-1" 1.0
+          geometric "stay-geometric-refuses-zero" 0.0
+          geometric "stay-geometric-refuses-above-one" 1.5
+          geometric "stay-geometric-refuses-negative" -0.25
+          { Id = "stay-mean-geometric-third"
+            Op = "Stay.mean"
+            Input = [ "stay", stayCell (Leave(1.0 / 3.0)) ]
+            Run = fun () -> answer stayFields (stayOf (Leave(1.0 / 3.0))) }
+
+          // Semi-Markov processes.
+          ofChain "semi-markov-consumer-fixed-3" consumerMoves consumerFixedStays
+          ofChain "semi-markov-refuses-stay-count" consumerMoves [ Leave 0.3; Leave 0.5 ]
+          ofChain "semi-markov-refuses-a-stay" consumerMoves [ Leave 0.3; Leave 0.0; fixedAt 3 ]
+          semiStationary "semi-stationary-consumer-fixed-3" consumerMoves consumerFixedStays
+          semiStationary
+              "semi-stationary-consumer-geometric-mean-3"
+              consumerMoves
+              [ Leave 0.3; Leave 0.5; Leave(1.0 / 3.0) ]
+          semiStationary "semi-stationary-consumer-spread-mean-2" consumerMoves [ Leave 0.3; Leave 0.5; spread ]
+          semiStationary "semi-stationary-consumer-markov" consumerMoves [ Leave 0.3; Leave 0.5; Leave 0.8 ]
+          semiStationary "semi-stationary-two-cycle-fixed-2-and-3" twoCycle [ fixedAt 2; fixedAt 3 ]
+          semiStationary "semi-stationary-refuses-two-classes" twoClasses [ spread; spread; spread; spread ]
+          overTime "over-time-consumer-fixed-3-from-not-ready" consumerMoves consumerFixedStays fromNotReady 40
+          overTime "over-time-consumer-fixed-3-from-bought" consumerMoves consumerFixedStays [ 0.0; 0.0; 1.0 ] 40
+          overTime "over-time-consumer-unit-stays" consumer [ fixedAt 1; fixedAt 1; fixedAt 1 ] fromNotReady 12
+          overTime "over-time-two-cycle-fixed-2-and-3" twoCycle [ fixedAt 2; fixedAt 3 ] [ 1.0; 0.0 ] 12
+          overTime "over-time-refuses-negative-periods" consumerMoves consumerFixedStays fromNotReady -1
+          overTime "over-time-refuses-start-length" consumerMoves consumerFixedStays [ 1.0 ] 3
+          overTime "over-time-refuses-start-sum" consumerMoves consumerFixedStays [ 0.5; 0.25; 0.125 ] 3
+
+          // Renewal processes.
+          events "events-spread-fresh" RenewalStart.Fresh spread 40
+          events "events-spread-steady" RenewalStart.Steady spread 40
+          events "events-geometric-fresh" RenewalStart.Fresh (Leave 0.3) 20
+          events "events-fixed-3-fresh" RenewalStart.Fresh (fixedAt 3) 10
+          events "events-refuses-negative-periods" RenewalStart.Fresh spread -1
+          timeToNext "next-spread-fresh" RenewalStart.Fresh spread 5
+          timeToNext "next-spread-steady" RenewalStart.Steady spread 5
+          timeToNext "next-fixed-3-steady" RenewalStart.Steady (fixedAt 3) 4
+          timeToNext "next-geometric-steady" RenewalStart.Steady (Leave 0.3) 8
+          timeToNext "next-refuses-a-stay" RenewalStart.Steady (Leave nan) 3 ]
 
     let private caseCell (c: Case) : CorpusCell =
         CorpusCell.Row
@@ -484,8 +666,17 @@ module ProbabilityVectors =
         + "whose expected times to the next purchase are 20/3, 10/3 and 19/3; a two-cycle; a transient state into "
         + "a three-cycle; two closed classes; two blocks coupled at 1e-6, 1e-10 and 1e-14; a birth-death chain "
         + "whose shares run from one down to 3e-24; chains drawn from seed 1000002 whose probabilities "
-        + "span thirty; the gambler's ruin; and a chain whose absorption is rare. Every cell is compared byte "
-        + "for byte on .NET and under node."
+        + "span thirty; the gambler's ruin; and a chain whose absorption is rare. compute#3 (D1000003.1) adds "
+        + "`Stay.ofPeriods`, `Stay.geometric`, `Stay.mean`, `SemiMarkov.ofChain`, `SemiMarkov.stationary`, "
+        + "`SemiMarkov.sharesOverTime`, `Renewal.expectedEvents` and `Renewal.timeToNext`. A stay is `{ periods }`, "
+        + "its probabilities over periods from zero, or `{ leave }`, a geometric stay's chance of leaving each "
+        + "period; a process is a chain's `states` and `moves`, the moves at the end of a stay, and `stays`, one "
+        + "per state; a renewal question names its `start`, `Fresh` or `Steady`. The processes: the consumer "
+        + "cycle's moves (not ready to ready; ready to not ready at 0.2 and to bought at 0.8; bought to not "
+        + "ready) with geometric stays at 0.3 and 0.5 and three periods just bought, whose long-run shares are "
+        + "25/58, 15/58 and 9/29, beside the same with a geometric or a spread stay just bought; and a two-cycle "
+        + "with fixed stays, which is periodic. `sharesOverTime` answers a row a period from zero. Every cell is "
+        + "compared byte for byte on .NET and under node."
 
     /// The family's document as the one corpus writer renders it.
     let render () : string =

@@ -52,7 +52,7 @@ let private lineOf (id: string) : string =
 /// `Operations.exactness` is held to.
 let private publishedOperations () : Set<string> =
     let modules =
-        set [ "Matrix"; "Blas"; "UpperTriangular"; "Givens"; "QR"; "LinAlgWire" ]
+        set [ "Matrix"; "Blas"; "UpperTriangular"; "Givens"; "QR"; "LinAlgWire"; "Signal" ]
 
     typeof<Matrix>.Assembly.GetExportedTypes()
     |> Array.filter (fun t -> t.IsAbstract && t.IsSealed && t.Namespace = "Fuaran.Compute.LinearAlgebra")

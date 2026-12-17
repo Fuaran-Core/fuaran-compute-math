@@ -1,6 +1,7 @@
 namespace Fuaran.Compute.Describe
 
-/// The cards of `Fuaran.Compute.LinearAlgebra`, one per row of `Operations.exactness`. Read against the
+/// The cards of `Fuaran.Compute.LinearAlgebra`, one per row of `Operations.exactness` (with compute#3's
+/// `Signal.convolve`, `D1000003.1`). Read against the
 /// decision that governs the package (D49 of the repository it was cut from): every sum is formed in a
 /// stated order from positive zero, each product rounded before it is added, so a result is the same bits
 /// on every host; a shape that does not fit is a typed refusal. Matrices and vectors are values of the host
@@ -366,4 +367,17 @@ module internal LinearAlgebraCards =
               [ decodeError ]
               matrix
               []
-              [ "The matrix is in {result}." ] ]
+              [ "The matrix is in {result}." ]
+          // compute#3 (D1000003.1): the one convolution of the repository.
+          op
+              "Signal.convolve"
+              "The full discrete convolution of two vectors: entry k is the sum of x[i] times y[k − i] over every i with both in range, summed in index order from positive zero, each product rounded before it is added. A direct sum, never a transform."
+              "What is the convolution of these two vectors: the coefficients of the product of two polynomials, or the distribution of a sum of two independent counts?"
+              [ x; y ]
+              []
+              (one
+                  "vector"
+                  "The convolution: one entry fewer than the two lengths together, or none when either vector is empty.")
+              [ "The order is stated, so convolving x with y and y with x give the same values and may differ in the last place; each is the same bits on every host."
+                "Over whole numbers small enough to be exact, the convolution is the exact polynomial product." ]
+              [ "The convolution of the two vectors is in {result}." ] ]

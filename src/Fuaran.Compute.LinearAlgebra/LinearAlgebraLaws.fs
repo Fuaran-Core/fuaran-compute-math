@@ -232,7 +232,79 @@ module LinearAlgebraLaws =
              && sameBits axpy spelled)
             (fun () -> sprintf "a level-1 identity failed over %d elements" n)
 
+    /// compute#3 (`D1000003.1`): the convolution is the product of its Toeplitz matrix with `x`, byte for
+    /// byte — `gemv` sums each row in column order from `+0.0`, the zero entries adding signed zeros that
+    /// move nothing — and has `m + n − 1` entries, none when either vector is empty.
+    let private convolveIsToeplitz (d: Draw) =
+        let m, n = d.Int 1 12, d.Int 1 12
+        let x, y = vector d m, vector d n
+        let ys = vecBits y
+
+        let toeplitz =
+            Matrix.init (m + n - 1) m (fun k j -> if k - j >= 0 && k - j < n then ys[k - j] else 0.0)
+
+        let direct = Signal.convolve x y |> vecBits
+
+        check
+            (sameBits direct (Blas.gemv toeplitz x |> ok |> vecBits)
+             && direct.Length = m + n - 1
+             && (Signal.convolve (Vector.ofList []) y).Length = 0
+             && (Signal.convolve x (Vector.ofList [])).Length = 0)
+            (fun () -> sprintf "the convolution of %d by %d entries is not its Toeplitz product" m n)
+
+    /// compute#3: over whole numbers the convolution is exact, so it is the polynomial product, byte for
+    /// byte, and the same in either order; a unit impulse is the identity, and an impulse at `k` shifts by
+    /// `k` with positive zeros before.
+    let private convolveOfWholeNumbers (d: Draw) =
+        let m, n = d.Int 1 12, d.Int 1 12
+        let xs = Array.init m (fun _ -> float (d.Int -50 50))
+        let ys = Array.init n (fun _ -> float (d.Int -50 50))
+        let x, y = Vector.ofList (List.ofArray xs), Vector.ofList (List.ofArray ys)
+        let shift = d.Int 0 4
+
+        let product =
+            Array.init (m + n - 1) (fun k ->
+                let mutable s = 0L
+
+                for i in 0 .. m - 1 do
+                    if k - i >= 0 && k - i < n then
+                        s <- s + int64 xs[i] * int64 ys[k - i]
+
+                float s)
+
+        let impulse =
+            Vector.ofList (List.init (shift + 1) (fun i -> if i = shift then 1.0 else 0.0))
+
+        check
+            (sameBits (Signal.convolve x y |> vecBits) product
+             && sameBits (Signal.convolve y x |> vecBits) product
+             && sameBits (Signal.convolve (Vector.ofList [ 1.0 ]) x |> vecBits) xs
+             && sameBits (Signal.convolve impulse x |> vecBits) (Array.append (Array.zeroCreate shift) xs))
+            (fun () -> sprintf "the convolution of whole numbers over %d by %d entries is not exact" m n)
+
     // ---- algebraic laws ------------------------------------------------------------------------
+
+    /// compute#3: `convolve x y` and `convolve y x` sum each entry's products in opposite orders, so they
+    /// agree within twice the bound of a sum of `min (m, n)` products: `2 · min (m, n) · u · Σ |x_i · y_(k−i)|`.
+    let private convolveCommutes (d: Draw) =
+        let m, n = d.Int 1 12, d.Int 1 12
+        let x, y = vector d m, vector d n
+        let xs, ys = vecBits x, vecBits y
+        let a, b = Signal.convolve x y |> vecBits, Signal.convolve y x |> vecBits
+        let terms = float (if m < n then m else n)
+
+        let within =
+            Array.init (m + n - 1) (fun k ->
+                let mutable size = 0.0
+
+                for i in 0 .. m - 1 do
+                    if k - i >= 0 && k - i < n then
+                        size <- size + abs (xs[i] * ys[k - i])
+
+                abs (a[k] - b[k]) <= 2.0 * terms * u * size)
+
+        check (Array.forall id within) (fun () ->
+            sprintf "convolve is not commutative within its bound over %d by %d" m n)
 
     let private gemmAssociative (d: Draw) =
         let a = matrix d (d.Int 1 5) (d.Int 1 5)
@@ -460,5 +532,9 @@ module LinearAlgebraLaws =
           "a NaN leaves as Double.NaN's bits", canonicalNaN
           "the pair norm is norm2 of the pair, byte for byte", norm2Pair
           "the native rotation is the portable one, byte for byte", nativeRotationIsPortable
-          "a matrix round-trips through its codec, byte for byte", matrixCodecRoundTrips ]
+          "a matrix round-trips through its codec, byte for byte", matrixCodecRoundTrips
+          // compute#3 (D1000003.1).
+          "the convolution is its Toeplitz product, byte for byte", convolveIsToeplitz
+          "the convolution of whole numbers is exact, and an impulse shifts", convolveOfWholeNumbers
+          "the convolution commutes within its rounding bound", convolveCommutes ]
         |> List.map (fun (name, body) -> name, law seed count body)

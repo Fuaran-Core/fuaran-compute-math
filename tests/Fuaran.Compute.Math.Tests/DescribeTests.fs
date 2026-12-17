@@ -655,7 +655,7 @@ module DescribeTests =
 
                   Expect.isEmpty failures "every card is a well-formed method-card/v1 card"
                   // Not vacuous: the validator reads every card.
-                  Expect.equal MathCards.cards.Length 170 "one card per published operation of the six packages"
+                  Expect.equal MathCards.cards.Length 179 "one card per published operation of the six packages"
 
               testCase "the specimen reaches every member and validates"
               <| fun _ ->

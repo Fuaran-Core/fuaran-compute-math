@@ -31,8 +31,8 @@ type Move =
 type Tally =
     { From: string; To: string; Count: int }
 
-/// Why a chain, or a question put to one, was refused. Nothing in this package throws on data: an
-/// operation that can fail answers one of these.
+/// Why a chain, a stay or a process built from them, or a question put to one, was refused. Nothing in this
+/// package throws on data: an operation that can fail answers one of these.
 [<RequireQualifiedAccess>]
 type ChainError =
     /// The order of states is empty.
@@ -72,6 +72,21 @@ type ChainError =
     /// From this state the target (an absorbing state, or the state whose passage time is asked) cannot be
     /// reached by any sequence of moves; the state.
     | Unreachable of state: string
+    /// A probability of a stay is negative, a NaN or an infinity; the stay's length in periods and the
+    /// probability (compute#3).
+    | InvalidStay of period: int * probability: float
+    /// A stay has a probability above zero at zero periods: a stay lasts at least one period; the
+    /// probability.
+    | ZeroStay of probability: float
+    /// A stay's probabilities do not sum to one within the ruled bound, `k · 2⁻⁵²` for `k` listed periods;
+    /// the sum.
+    | StaySum of sum: float
+    /// A geometric stay's chance of leaving each period is a NaN, negative or above one; the chance.
+    | InvalidLeave of leave: float
+    /// A stay's mean is not finite: a geometric stay whose chance of leaving is zero never ends.
+    | InfiniteMean
+    /// A process is not given one stay per state of its chain; the number of states and of stays.
+    | StayCount of states: int * stays: int
 
 /// A checked chain: its states in their stated order and its transition probabilities, every row
 /// summing to one within `n · 2⁻⁵²`, no entry negative or non-finite. Built only by `Chain.ofMoves` and
@@ -341,6 +356,30 @@ module internal ChainKernels =
 
         q, r
 
+    /// A start distribution, checked against a chain of `n` states with names `names`: one share per state,
+    /// each finite and not negative, summing to one within `n · 2⁻⁵²`; a negative zero is read as `+0.0`.
+    /// Refused as `StartLength`, `InvalidStart` for the first bad share, then `StartSum`.
+    let checkStart (names: string[]) (start: float list) : Result<float[], ChainError> =
+        let n = names.Length
+
+        if List.length start <> n then
+            Error(ChainError.StartLength(n, List.length start))
+        else
+            let pi = List.toArray start
+
+            match Array.tryFindIndex (fun v -> System.Double.IsNaN v || System.Double.IsInfinity v || v < 0.0) pi with
+            | Some i -> Error(ChainError.InvalidStart(names[i], pi[i]))
+            | None ->
+                let mutable sum = 0.0
+
+                for v in pi do
+                    sum <- sum + v
+
+                if not (sumsToOne n sum) then
+                    Error(ChainError.StartSum sum)
+                else
+                    Ok(Array.map (fun v -> if v = 0.0 then 0.0 else v) pi)
+
     /// The first state, in the stated order, among `from` that reaches none of `targets`.
     let firstUnreaching (chain: Chain) (from: int[]) (targets: int[]) : int option =
         let n = chain.Size
@@ -455,38 +494,26 @@ module Chain =
 
         if periods < 0 then
             Error(ChainError.NegativePeriods periods)
-        elif List.length start <> n then
-            Error(ChainError.StartLength(n, List.length start))
         else
-            let pi = List.toArray start
+            match ChainKernels.checkStart chain.Names start with
+            | Error e -> Error e
+            | Ok pi ->
+                let mutable cur = pi
 
-            match Array.tryFindIndex (fun v -> System.Double.IsNaN v || System.Double.IsInfinity v || v < 0.0) pi with
-            | Some i -> Error(ChainError.InvalidStart(chain.Names[i], pi[i]))
-            | None ->
-                let mutable sum = 0.0
+                for _ in 1..periods do
+                    let next = Array.zeroCreate<float> n
 
-                for v in pi do
-                    sum <- sum + v
+                    for j in 0 .. n - 1 do
+                        let mutable v = 0.0
 
-                if not (ChainKernels.sumsToOne n sum) then
-                    Error(ChainError.StartSum sum)
-                else
-                    let mutable cur = Array.map (fun v -> if v = 0.0 then 0.0 else v) pi
+                        for i in 0 .. n - 1 do
+                            v <- v + cur[i] * chain.P[i * n + j]
 
-                    for _ in 1..periods do
-                        let next = Array.zeroCreate<float> n
+                        next[j] <- v
 
-                        for j in 0 .. n - 1 do
-                            let mutable v = 0.0
+                    cur <- next
 
-                            for i in 0 .. n - 1 do
-                                v <- v + cur[i] * chain.P[i * n + j]
-
-                            next[j] <- v
-
-                        cur <- next
-
-                    Ok(List.ofArray cur)
+                Ok(List.ofArray cur)
 
     /// The closed classes: each set of states that reach one another and lead nowhere else, its states in
     /// the stated order, the classes in the order of their first states. Every chain has at least one.

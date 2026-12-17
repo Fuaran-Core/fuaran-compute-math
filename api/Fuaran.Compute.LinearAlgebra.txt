@@ -55,6 +55,7 @@ method Fuaran.Compute.LinearAlgebra.MatrixModule.transpose(Fuaran.Compute.Linear
 method Fuaran.Compute.LinearAlgebra.Operations.exactnessOf(System.String) : Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.LinearAlgebra.Exactness>
 method Fuaran.Compute.LinearAlgebra.QR.householder(Fuaran.Compute.LinearAlgebra.Matrix) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.UpperTriangular, Fuaran.Compute.LinearAlgebra.LinAlgError>
 method Fuaran.Compute.LinearAlgebra.QR.pivoted(Fuaran.Compute.LinearAlgebra.Matrix) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.PivotedQR, Fuaran.Compute.LinearAlgebra.LinAlgError>
+method Fuaran.Compute.LinearAlgebra.Signal.convolve(Fuaran.Core.Vector`1<System.Double>, Fuaran.Core.Vector`1<System.Double>) : Fuaran.Core.Vector`1<System.Double>
 method Fuaran.Compute.LinearAlgebra.UpperTriangular.Equals(System.Object) : System.Boolean
 method Fuaran.Compute.LinearAlgebra.UpperTriangular.GetHashCode() : System.Int32
 method Fuaran.Compute.LinearAlgebra.UpperTriangularModule.ofMatrix(Fuaran.Compute.LinearAlgebra.Matrix) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.UpperTriangular, Fuaran.Compute.LinearAlgebra.LinAlgError>
@@ -108,6 +109,7 @@ type Fuaran.Compute.LinearAlgebra.MatrixModule (module)
 type Fuaran.Compute.LinearAlgebra.Operations (module)
 type Fuaran.Compute.LinearAlgebra.PivotedQR (type)
 type Fuaran.Compute.LinearAlgebra.QR (module)
+type Fuaran.Compute.LinearAlgebra.Signal (module)
 type Fuaran.Compute.LinearAlgebra.UpperTriangular (type)
 type Fuaran.Compute.LinearAlgebra.UpperTriangularModule (module)
 union-case Fuaran.Compute.LinearAlgebra.Exactness.HostRounded #1()

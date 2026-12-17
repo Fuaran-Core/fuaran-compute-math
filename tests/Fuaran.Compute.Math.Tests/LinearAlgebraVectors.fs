@@ -193,6 +193,7 @@ module LinearAlgebraVectors =
             Ok [ x; y ] |> answer floats
         | "householder" -> QR.householder (mat c "a") |> answer (UpperTriangular.toMatrix >> matrixCell)
         | "pivoted" -> QR.pivoted (mat c "a") |> answer pivotedCell
+        | "convolve" -> Signal.convolve (vec c "x") (vec c "y") |> Ok |> answer vecCell
         | other -> failwithf "linear-algebra vector %s: no operation %s" c.Id other
 
     // ---- the authored inputs ---------------------------------------------------------------------
@@ -317,7 +318,17 @@ module LinearAlgebraVectors =
           case "householder-identity-1e-160" "householder" [ "a", Mat(2, 2, [ 1e-160; 0.0; 0.0; 1e-160 ]) ]
           case "householder-identity-1e-170" "householder" [ "a", Mat(2, 2, [ 1e-170; 0.0; 0.0; 1e-170 ]) ]
           case "pivoted-near-overflow" "pivoted" [ "a", Mat(3, 2, [ 1e160; 2e160; 3e160; 3e160; 4e160; 5e160 ]) ]
-          case "pivoted-near-underflow" "pivoted" [ "a", Mat(3, 2, [ 1e-160; 2e-160; 3e-160; 3e-160; 4e-160; 5e-160 ]) ] ]
+          case "pivoted-near-underflow" "pivoted" [ "a", Mat(3, 2, [ 1e-160; 2e-160; 3e-160; 3e-160; 4e-160; 5e-160 ]) ]
+          // compute#3 — the convolution, a direct sum in index order (D1000003.1).
+          case "convolve-polynomial-product" "convolve" [ "x", Vec [ 1.0; 2.0 ]; "y", Vec [ 3.0; 1.0; 1.0 ] ]
+          case "convolve-order-pinned" "convolve" [ "x", Vec [ 1.0; 1e16; -1e16 ]; "y", Vec [ 1.0; 1.0; 1.0 ] ]
+          case "convolve-order-pinned-swapped" "convolve" [ "x", Vec [ 1.0; 1.0; 1.0 ]; "y", Vec [ 1.0; 1e16; -1e16 ] ]
+          case "convolve-empty" "convolve" [ "x", Vec []; "y", Vec [ 1.0; 2.0 ] ]
+          case "convolve-impulse-shifts" "convolve" [ "x", Vec [ 0.0; 0.0; 1.0 ]; "y", Vec [ 1.5; -2.5; 4.0 ] ]
+          case "convolve-signed-zeros" "convolve" [ "x", Vec [ -0.0 ]; "y", Vec [ -0.0; 1.0 ] ]
+          case "convolve-infinity-into-nan" "convolve" [ "x", Vec [ inf; 1.0 ]; "y", Vec [ 1.0; 0.0 ] ]
+          case "convolve-subnormal-products" "convolve" [ "x", Vec [ 1e-160; tiny ]; "y", Vec [ 1e-160; 0.5 ] ]
+          case "convolve-two-stays" "convolve" [ "x", Vec [ 0.0; 0.25; 0.5; 0.25 ]; "y", Vec [ 0.0; 0.25; 0.5; 0.25 ] ] ]
 
     /// One case's row, its answer computed by `expected` — shared with `RegressionVectors` (Phase 632).
     let internal caseCellOf (expected: Case -> CorpusCell) (c: Case) : CorpusCell =
@@ -346,7 +357,10 @@ module LinearAlgebraVectors =
         + "`accumulatorWire`) are `regression-laws.json`'s since Phase 632, which moved them with "
         + "`Fuaran.Compute.Regression`. Phase 780 adds the batch factorizations near overflow and near "
         + "underflow: where `v · v` is not a normal float, `v` is first divided by the largest magnitude in "
-        + "its column, and every other step is unchanged."
+        + "its column, and every other step is unchanged. compute#3 adds `convolve`, the full discrete "
+        + "convolution of `x` and `y`: `m + n − 1` entries, entry `k` the sum of `x[i] · y[k − i]` over every `i` "
+        + "with both indices in range, `i` ascending from +0, each product rounded before it is added (so the "
+        + "two orders of a pair can differ in the last place, and the two `order-pinned` vectors show it)."
 
     /// The family's document as the one corpus writer renders it.
     let render () : string =

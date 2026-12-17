@@ -1,7 +1,9 @@
 namespace Fuaran.Compute.Describe
 
 /// The cards of `Fuaran.Compute.Probability` (compute#2, `D1000002.1`): a discrete-time Markov chain built
-/// from a table of moves or estimated from counted ones, and the operations over it. A chain, a table, a
+/// from a table of moves or estimated from counted ones, and the operations over it; and (compute#3,
+/// `D1000003.1`) stays, semi-Markov processes and renewal processes. A stay and a process are values of the
+/// host program too, and a renewal question's start (`Fresh` or `Steady`) is a call argument. A chain, a table, a
 /// start distribution and a list of states are values of the host program, which a call cannot carry
 /// (`D1000001.1` item 4), so the host supplies them; a state's name, a number of periods, a seed and a stream
 /// are call arguments. The operations' answers are lists and matrices, so the cards carry no worked example:
@@ -35,6 +37,28 @@ module internal ProbabilityCards =
 
     let private duplicateMove =
         refused "DuplicateMove" "the table holds one row for each move" "merge the rows of the move the refusal names"
+
+    let private stay = host "stay" "the stay, built by Stay.ofPeriods or Stay.geometric"
+
+    let private semiMarkov =
+        host "semiMarkov" "the semi-Markov process, built by SemiMarkov.ofChain"
+
+    let private renewalStart =
+        call
+            "start"
+            "Fresh: an event has just happened at period zero; Steady: the process has run for ever and is observed at a period chosen without regard to its events."
+
+    let private invalidStay =
+        refused
+            "InvalidStay"
+            "every probability of a stay is finite and not negative"
+            "repair the probability at the number of periods the refusal names"
+
+    let private staySum =
+        refused
+            "StaySum"
+            "the probabilities of a stay sum to one within k times two to the minus fifty-two, for k listed periods"
+            "correct the probabilities so that they sum to one; their sum is given"
 
     let private op operation summary answers arguments refusals outputs rules say neverSay : Authored =
         { card operation summary answers with
@@ -265,4 +289,144 @@ module internal ProbabilityCards =
               [ "The expected periods to reach {target} from each state are {result}." ]
               [ "that the target is reached in the expected number of periods: the time varies about it" ]
 
-          simulate ]
+          simulate
+
+          // compute#3 (D1000003.1): stays, semi-Markov and renewal processes.
+          op
+              "Stay.ofPeriods"
+              "Builds the distribution of the length of a stay in a state from its probabilities over whole periods, checking that a stay lasts at least one period and that the probabilities are finite, not negative and sum to one."
+              "Is this a distribution of the length of a stay, and what is its mean?"
+              [ host "probabilities" "the probability of a stay of each number of periods, from zero periods up" ]
+              [ invalidStay
+                refused
+                    "ZeroStay"
+                    "a stay of zero periods has probability zero"
+                    "a stay lasts at least one period; move the probability at zero periods to one or more"
+                staySum ]
+              (result "The stay." [ "mean", "The mean length of the stay, in periods." ])
+              [ "A stay longer than the list has probability zero, so a listed stay always has a finite mean."
+                "The mean is each length times its probability, summed from the shortest stay." ]
+              [ "The stay has a mean of {result} periods." ]
+              [ "that the probabilities were renormalised: a list that does not sum to one is refused, never scaled" ]
+
+          op
+              "Stay.geometric"
+              "Builds the geometric stay: the same chance of leaving at the end of every period, so the time already spent says nothing about the time left. A Markov chain's stay in a state is this stay."
+              "What is the stay that leaves with this chance each period?"
+              [ bounded
+                    "leave"
+                    "The chance of leaving at the end of each period, above zero and at most one."
+                    (Some 0.0)
+                    (Some 1.0) ]
+              [ refused
+                    "InvalidLeave"
+                    "the chance of leaving is a number from zero to one"
+                    "state the chance of leaving as a probability"
+                refused
+                    "InfiniteMean"
+                    "the chance of leaving is above zero"
+                    "a stay that never ends has no finite mean; make the state absorbing in the chain instead" ]
+              (result "The stay." [ "mean", "The mean length of the stay, one over the chance of leaving." ])
+              [ "A stay of k periods has probability leave times (1 − leave) to the power k − 1." ]
+              [ "A stay leaving with chance {leave} a period has a mean of {result} periods." ]
+              [ "that a consumer's time already spent in the state shortens the time left: under this stay it does not" ]
+
+          op
+              "Stay.mean"
+              "The mean length of a stay, in periods."
+              "How long, on average, does this stay last?"
+              [ stay ]
+              []
+              (result "The mean." [ "mean", "The mean length of the stay, in periods." ])
+              [ "The long-run shares of a semi-Markov process read each stay only through this mean." ]
+              [ "The stay lasts {result} periods on average." ]
+              [ "that every stay lasts the mean: stays vary about it" ]
+
+          op
+              "SemiMarkov.ofChain"
+              "Builds a semi-Markov process: a chain says where the process goes when a stay ends, and a stay per state, a distribution the caller chooses, says how long it lasts there."
+              "Is this chain with these stays a semi-Markov process?"
+              [ chain; host "stays" "the stays, one per state in the chain's stated order" ]
+              [ refused
+                    "StayCount"
+                    "there is one stay per state of the chain"
+                    "give one stay for each state, in the chain's stated order" ]
+              (result "The process." [ "states", "The states, in the stated order." ])
+              [ "A move from a state to itself begins a new stay there."
+                "With geometric stays the process is a Markov chain; with stays of one period it is the chain itself." ]
+              [ "The chain with these stays is the semi-Markov process over {result}." ]
+              [ "that a stay depends on where the process came from or goes next: each state has one stay" ]
+
+          op
+              "SemiMarkov.stationary"
+              "The long-run share of time in each state, in closed form: the chain's long-run share of visits to the state times its mean stay, over the total of those products."
+              "What share of the time does this process spend in each state in the long run?"
+              [ semiMarkov ]
+              [ refused
+                    "MultipleClosedClasses"
+                    "the chain has one closed class"
+                    "the long run depends on the start; ask for the shares over time, or study each class alone" ]
+              (shares "The long-run share of each state, in the stated order; zero at every transient state.")
+              [ "Each stay is read only through its mean: two processes with the same moves and the same mean stays have the same shares, bit for bit."
+                "A periodic process is answered: its shares are the long-run fractions of time, and the shares over time cycle about them rather than settling." ]
+              [ "In the long run the process spends the shares {result} of its time in its states." ]
+              [ "that the shares tell how long a stay lasts: processes with very different stays of the same mean have the same shares"
+                "that the process has settled to these shares from its start in any stated number of periods" ]
+
+          op
+              "SemiMarkov.sharesOverTime"
+              "The share in each state at each period from zero to a stated horizon, a stay beginning in each state at period zero with the stated shares: the Markov renewal recursion, each step a direct convolution."
+              "Where is the process likely to be at each period up to this horizon, from this start?"
+              [ semiMarkov
+                host "start" "the start distribution: the share of a stay beginning in each state at period zero"
+                periods ]
+              [ refused "NegativePeriods" "the number of periods is not negative" "state zero or more periods"
+                refused
+                    "StartLength"
+                    "the start holds one share per state"
+                    "give one share for each state, in the stated order"
+                refused
+                    "InvalidStart"
+                    "every start share is finite and not negative"
+                    "repair the share of the state the refusal names"
+                refused
+                    "StartSum"
+                    "the start shares sum to one within n times two to the minus fifty-two"
+                    "correct the start so that it sums to one" ]
+              (result
+                  "The shares over time."
+                  [ "shares", "A row a period from zero to the horizon, a column a state in the stated order." ])
+              [ "At period zero each state's share is the start: a stay begins there."
+                "Where the process is aperiodic the rows approach the long-run shares; where it is periodic they cycle."
+                "The cost grows with the states and with the square of the periods; the answer is not renormalised." ]
+              [ "Over {periods} periods the process's shares are {result}." ]
+              [ "that the last row is the long-run share: it is the share at that period from this start" ]
+
+          op
+              "Renewal.expectedEvents"
+              "The expected number of events in each period range from one to t, for t from zero to a horizon, of a renewal process: events separated by independent stays with one distribution, from a fresh start or in the steady state."
+              "How many events are expected by each period?"
+              [ renewalStart; stay; periods ]
+              [ refused "NegativePeriods" "the number of periods is not negative" "state zero or more periods" ]
+              (result
+                  "The expected events."
+                  [ "expected", "The expected number of events in periods one to t, for each t from zero." ])
+              [ "From a fresh start an event has just happened at period zero, and is not counted; in the steady state the expected count is t over the mean stay."
+                "Where the stay is aperiodic the fresh start's count approaches the steady state's plus a constant." ]
+              [ "By each period the expected events are {result}." ]
+              [ "that exactly the expected number of events happen: the count varies about it" ]
+
+          op
+              "Renewal.timeToNext"
+              "The distribution of the number of periods to the next event of a renewal process, from a fresh start or in the steady state."
+              "How long until the next event, and how likely is each wait?"
+              [ renewalStart; stay; periods ]
+              [ refused "NegativePeriods" "the number of periods is not negative" "state zero or more periods" ]
+              (result
+                  "The distribution."
+                  [ "probabilities",
+                    "The chance that the next event is k periods away, for k from zero to the horizon; zero at zero." ])
+              [ "From a fresh start the wait is the stay itself; in the steady state the chance of a wait of k periods is the chance of a stay lasting more than k − 1 periods over the mean stay."
+                "A geometric stay waits the same from a fresh start and in the steady state: it is memoryless." ]
+              [ "The chances of waiting each number of periods are {result}." ]
+              [ "that an observer arriving at a random time waits half a mean stay: the steady state's wait is longer, by the inspection paradox" ] ]
