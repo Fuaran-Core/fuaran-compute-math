@@ -195,7 +195,10 @@ module LU =
     /// steps run again with a bound on each entry's loss, and a pivot whose column may have lost `2⁻⁵⁰` of
     /// its magnitude, or more, is refused as `PivotUnderflow`, its step; so a zero pivot is always one the
     /// elimination's own rounding left, never an entry rounded away. A factor entry that is not finite is
-    /// refused as `GrowthOverflow`, the column of the first.
+    /// refused as `GrowthOverflow`, the column of the first. A multiplier or an entry of `U` above the
+    /// diagonal that underflow rounds keeps an absolute error of at most `2⁻¹⁰⁷⁵` at the factor's scale,
+    /// stated, not refused (`D1000005.1` item 3): when the matrix's entries span most of the double range,
+    /// such an entry can be rounded to zero entirely.
     let factor (a: Matrix) : Result<LUFactor, FactorError> =
         match Factoring.squareAndFinite a with
         | Error e -> Error e
@@ -245,6 +248,13 @@ module LU =
     /// own exponents (`Factoring.solveScaled`). Refused, in this order: a right-hand side of another length (`RightSideLength`), an entry of it that is not finite
     /// (`RightSideNotFinite`), a zero pivot (`Singular`, the lowest column), and a solution entry beyond the
     /// largest double (`SolutionOverflow`).
+    ///
+    /// When the matrix's entries span most of the double range, an entry of the solution very much smaller
+    /// than the largest can be lost, though every other entry is right: a multiplier that underflow
+    /// rounded to zero (`factor`) drops its row's coupling, which the solve cannot see. The residual
+    /// `b − A · x` is then bounded by the usual multiple of the unit roundoff times `|L| · |U| · |x|` plus
+    /// an absolute term of a few units of `2⁻¹⁰⁷⁴` times `|U| · |x|`, both at the factor's scale
+    /// (`D1000005.1` item 3).
     let solve (f: LUFactor) (b: Vector<float>) : Result<Vector<float>, FactorError> =
         let n = f.Order
         let l, lo = Kernels.lend f.LowerT.Matrix.Storage
@@ -270,7 +280,8 @@ module LU =
     /// interchanges undone in reverse order and `x = 2^−q · v`, each entry rounded once; where that plain
     /// solve would round an entry of `D · b`, leave the double range or lose digits to gradual underflow,
     /// the same steps over values with their own exponents (`Factoring.solveScaled`). Refused as `solve`
-    /// is.
+    /// is, and, like it, it can lose a solution entry very much smaller than the largest when the matrix's
+    /// entries span most of the double range.
     let solveTransposed (f: LUFactor) (b: Vector<float>) : Result<Vector<float>, FactorError> =
         let n = f.Order
         let l, lo = Kernels.lend f.LowerT.Matrix.Storage

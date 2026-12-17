@@ -458,7 +458,8 @@ module internal LinearAlgebraCards =
               [ f; b ]
               [ rightSideLength; rightSideNotFinite; solutionOverflow ]
               vector
-              [ "The residual b − A x is bounded by a small multiple of the unit roundoff times the size of A and x (a backward-stable solve); the error in x is that times the matrix's condition number." ]
+              [ "The residual b − A x is bounded by a small multiple of the unit roundoff times the size of A and x (a backward-stable solve), plus an absolute term of a few units of two to the minus 1074 times the size of R and x at the factor's scale; the error in x is that times the matrix's condition number."
+                "When the matrix's entries span most of the double range, an entry of the solution very much smaller than the largest can be lost entirely, though the others are right: an entry of the factor that gradual underflow rounded carries an absolute error the solve cannot see." ]
               [ "The solution of the system is in {result}." ]
           op
               "LU.factor"
@@ -474,6 +475,7 @@ module internal LinearAlgebraCards =
                 pivotUnderflow ]
               (one "factor" "The factor, a value to solve with, take the determinant of, or write on the wire.")
               [ "A singular matrix is factored, with a zero pivot; LU.solve refuses it and LU.determinant answers sign zero."
+                "A multiplier or an entry of U above the diagonal that gradual underflow rounds keeps an absolute error of at most two to the minus 1075 at the factor's scale, and can be rounded to zero entirely when the matrix's entries span most of the double range; a solve through the factor can then lose a solution entry very much smaller than the largest."
                 "The factor is a value of the host program; its wire form is its whole state." ]
               [ "The LU factor of the matrix is in {result}." ]
           op
@@ -483,7 +485,8 @@ module internal LinearAlgebraCards =
               [ f; b ]
               [ rightSideLength; rightSideNotFinite; factorSingular; solutionOverflow ]
               vector
-              [ "The residual b − A x is bounded by a small multiple of the unit roundoff times the size of L, U and x; partial pivoting keeps L's entries at most one." ]
+              [ "The residual b − A x is bounded by a small multiple of the unit roundoff times the size of L, U and x, plus an absolute term of a few units of two to the minus 1074 times the size of U and x, both at the factor's scale; partial pivoting keeps L's entries at most one."
+                "When the matrix's entries span most of the double range, an entry of the solution very much smaller than the largest can be lost entirely, though the others are right: a multiplier that gradual underflow rounded to zero drops its row's coupling, which the solve cannot see." ]
               [ "The solution of the system is in {result}." ]
           op
               "LU.solveTransposed"
@@ -492,7 +495,8 @@ module internal LinearAlgebraCards =
               [ f; b ]
               [ rightSideLength; rightSideNotFinite; factorSingular; solutionOverflow ]
               vector
-              [ "The residual is bounded as LU.solve's is, with the transposed factors." ]
+              [ "The residual is bounded as LU.solve's is, with the transposed factors, the absolute term included."
+                "When the matrix's entries span most of the double range, an entry of the solution very much smaller than the largest can be lost entirely, though the others are right: an entry of the factor that gradual underflow rounded carries an absolute error the solve cannot see." ]
               [ "The solution of the transposed system is in {result}." ]
           op
               "LU.determinant"
