@@ -227,6 +227,93 @@ let private bounds: (string * float) list =
       "RationalFunction.evaluate", 1.0
       "RationalFunction.evaluateComplex", 1.5 ]
 
+// ---- the roots' references (compute#8, D1000008.1) ----------------------------------------------------
+
+/// The true roots of each answered roots vector's own coefficients, from 800 digits by
+/// `NumbersReference/roots_reference.py`, each part rounded once to the nearest double, in the order of the
+/// package's answer (each matched to the computed root nearest it). The script prints this table.
+let private rootReferences: (string * (float * float) list) list =
+    [ "roots-linear", [ 3.0, 0.0 ]
+      "roots-quadratic-real", [ 2.0, 0.0; 1.0, 0.0 ]
+      "roots-quadratic-pair", [ 0.0, 1.0; 0.0, -1.0 ]
+      "roots-cubic", [ 3.0, 0.0; 2.0, 0.0; 1.0, 0.0 ]
+      "roots-cubic-with-a-pair", [ -0.0, 1.4142135623730951; 0.0, -1.4142135623730951; 1.0, 0.0 ]
+      "roots-zero-roots", [ 0.0, 0.0; 0.0, 0.0; 1.0, 0.0 ]
+      "roots-only-zero-roots", [ 0.0, 0.0; 0.0, 0.0; 0.0, 0.0 ]
+      "roots-zero-root-and-a-pair", [ 0.0, 0.0; 0.0, 1.0; 0.0, -1.0 ]
+      "roots-least-subnormal-constant-is-no-zero-root", [ -1.0, 0.0; -5e-324, 0.0 ]
+      "roots-zero-constant-is-a-zero-root", [ 0.0, 0.0; -1.0, 0.0 ]
+      "roots-leading-the-least-subnormal", [ 4.4989137945431964e+161, 0.0; -4.4989137945431964e+161, 0.0 ]
+      "roots-leading-the-largest", [ 0.0, 7.458340731200207e-155; 0.0, -7.458340731200207e-155 ]
+      "roots-quotients-beyond-the-largest",
+      [ 8.299031137761986e+180, 1.1736602389579619e+181
+        8.299031137761986e+180, -1.1736602389579619e+181 ]
+      "roots-quotients-below-the-subnormals", [ 9.164384551899623e-181, 0.0; 4.752949085119138e-182, 0.0 ]
+      "roots-coefficients-span-the-range", [ -0.0, 9.480751908109177e+153; -0.0, -9.480751908109177e+153 ]
+      "roots-double-root-scaled-to-the-top", [ 1.0, 0.0; 1.0, 0.0 ]
+      "roots-double-root-scaled-to-the-least-subnormal", [ 1.0, 0.0; 1.0, 0.0 ]
+      "roots-at-the-largest", [ 1.7976931348623157e+308, 0.0 ]
+      "roots-pair-near-the-largest", [ 0.0, 1.0715086071862673e+301; 0.0, -1.0715086071862673e+301 ]
+      "roots-at-the-least-normal", [ 2.2250738585072014e-308, 0.0 ]
+      "roots-exact-subnormal", [ 1.1125369292536007e-308, 0.0 ]
+      "roots-least-subnormal", [ 5e-324, 0.0 ]
+      "roots-rounded-into-the-subnormals", [ 7.41691286169067e-309, 0.0 ]
+      "roots-below-half-the-least-subnormal", [ 0.0, 0.0 ]
+      "roots-pair-near-the-least-normal", [ 0.0, 9.332636185032189e-302; 0.0, -9.332636185032189e-302 ]
+      "roots-pair-in-the-subnormals", [ 0.0, 2.3444963e-316; 0.0, -2.3444963e-316 ]
+      "roots-double", [ 1.0, 0.0; 1.0, 0.0 ]
+      "roots-multiplicity-five",
+      [ 1.0, -2.4090905111614834e-158
+        1.0, 2.577204271421896e-159
+        1.0, -4.212419393528214e-161
+        1.0, 0.0
+        1.0, 8.49429050397658e-161 ]
+      "roots-repeated-pair", [ -0.0, 1.0; -0.0, -1.0; 0.0, 1.0; 0.0, -1.0 ]
+      "roots-clustered", [ 1.0000009536743164, 0.0; 1.0, 0.0 ]
+      "roots-wilkinson-20",
+      [ 20.000000222199535, 0.0
+        18.999997018587795, 0.0
+        18.000018600605905, 0.0
+        16.999928416017084, 0.0
+        16.00018994547041, -0.0
+        14.999631539779626, 0.0
+        14.000539217936149, -0.0
+        12.999392850542677, 0.0
+        12.000530548412934, 0.0
+        10.99963981232861, 0.0
+        10.000189186679828, 0.0
+        8.999924185682216, -0.0
+        8.00002269510197, -0.0
+        6.999995103817056, -0.0
+        6.000000718858967, -0.0
+        4.9999999351265725, -0.0
+        4.000000002871255, 0.0
+        2.9999999999829963, 0.0
+        1.9999999999984006, 0.0
+        1.0000000000000098, 0.0 ]
+      "roots-spread-over-the-range",
+      [ 4.149515568880993e+180, 0.0
+        1.6069380442589903e+60, 0.0
+        1.0, 0.0
+        6.223015277861142e-61, 0.0
+        2.409919865102884e-181, 0.0 ]
+      "roots-small-beside-large-kept", [ -1.2676506002282294e+30, 0.0; -6.26302612502804e-294, 0.0 ]
+      "roots-small-beside-large-lost", [ -1.2676506002282294e+30, 0.0; -3.914391328142525e-295, 0.0 ]
+      "roots-within-no-iteration-degree-two", [ 2.0, 0.0; 1.0, 0.0 ]
+      "roots-within-just-enough", [ -1.0, 0.0; 0.0, 1.0; 0.0, -1.0; 1.0, 0.0 ] ]
+
+/// Each roots vector's distance from the reference, as a fraction of each root's own size (of the least normal
+/// double where that is larger): the worst `roots_reference.py` measured, rounded up (`D1000008.1` item 7).
+/// Every vector not named here is within `32u`.
+let private rootBounds: (string * float) list =
+    [ "roots-multiplicity-five", 2e-3
+      "roots-repeated-pair", 4e-9
+      "roots-wilkinson-20", 4e-3 ]
+
+/// The vectors whose small roots are lost beside the larger ones: the limit the card states (`D1000008.1`
+/// item 7). Each root is held instead within `16 n u` of the largest true root's magnitude.
+let private absoluteOnly = set [ "roots-small-beside-large-lost" ]
+
 let private u = 1.0 / 9007199254740992.0
 let private leastSubnormal = 4.9406564584124654e-324
 
@@ -369,7 +456,7 @@ let tests =
               let declared = NumbersOperations.exactness |> List.map fst
               Expect.equal (List.distinct declared) declared "no operation is classified twice"
               let published = publishedOperations ()
-              Expect.equal published.Count 39 "the census found the thirty-nine operations"
+              Expect.equal published.Count 41 "the census found the forty-one operations"
               Expect.equal (Set.ofList declared) published "the table is the published operation set"
 
               Expect.isTrue
@@ -389,4 +476,107 @@ let tests =
               for t in [ typeof<Complex>; typeof<Dual> ] do
                   Expect.isTrue t.IsValueType (sprintf "%s is a struct" t.Name)
 
-                  Expect.equal (Runtime.InteropServices.Marshal.SizeOf t) 16 (sprintf "%s is two doubles" t.Name) ]
+                  Expect.equal (Runtime.InteropServices.Marshal.SizeOf t) 16 (sprintf "%s is two doubles" t.Name)
+
+          // ---- compute#8: the roots ---------------------------------------------------------------------------
+
+          testCase "each roots vector is within its recorded distance of the 800-digit reference"
+          <| fun () ->
+              let answers = committedAnswers ()
+              let boundOf = Map.ofList rootBounds
+
+              for id, reference in rootReferences do
+                  let verdict, flat = answers[id]
+                  Expect.equal verdict "ok" (sprintf "%s is answered" id)
+                  let computed = flat |> List.chunkBySize 2 |> List.map (fun xs -> xs[0], xs[1])
+                  Expect.equal computed.Length reference.Length (sprintf "%s answers every root" id)
+                  let n = float reference.Length
+                  let largest = reference |> List.map (fun (a, b) -> sqrt (a * a + b * b)) |> List.max
+
+                  for (cr, ci), (tr, ti) in List.zip computed reference do
+                      let gap = sqrt ((cr - tr) * (cr - tr) + (ci - ti) * (ci - ti))
+
+                      let bound =
+                          if absoluteOnly.Contains id then
+                              16.0 * n * u * largest
+                          else
+                              let own = max (sqrt (tr * tr + ti * ti)) 2.2250738585072014e-308
+                              (boundOf.TryFind id |> Option.defaultValue (32.0 * u)) * own
+
+                      Expect.isTrue
+                          (gap <= bound)
+                          (sprintf "%s: (%g, %g) is %g from (%g, %g), above %g" id cr ci gap tr ti bound)
+
+          testCase "the roots are the companion matrix's eigenvalues bit for bit, by the one eigenvalue method"
+          <| fun () ->
+              let companion (c: float[]) =
+                  let n = c.Length - 1
+                  let lead = c[n]
+
+                  // The first column holds the quotients, the highest power's at the top; ones above the diagonal.
+                  Fuaran.Compute.LinearAlgebra.Matrix.init n n (fun i j ->
+                      if j = 0 then -(c[n - 1 - i] / lead)
+                      elif j = i + 1 then 1.0
+                      else 0.0)
+
+              let bitsOf (x: float) = BitConverter.DoubleToInt64Bits x
+              let g = Random 8
+
+              let draws =
+                  [ for k in 0..199 ->
+                        let n = 1 + k % 12
+                        // A leading coefficient that is a power of two, so the matrix's quotients are the doubles'.
+                        Array.init (n + 1) (fun i ->
+                            if i = n then
+                                Math.ScaleB(1.0, g.Next(-40, 41))
+                            else
+                                (g.NextDouble() - 0.5) * Math.ScaleB(1.0, g.Next(-30, 31))) ]
+
+              let wilkinson =
+                  let mutable c = [| 1.0 |]
+
+                  for r in 1..20 do
+                      let next = Array.append [| 0.0 |] c
+
+                      for i in 0 .. next.Length - 2 do
+                          next[i] <- next[i] - float r * next[i + 1]
+
+                      c <- next
+
+                  c
+
+              for c in wilkinson :: draws do
+                  match Polynomial.ofCoefficients c with
+                  | Error e -> failtestf "refused: %A" e
+                  | Ok p ->
+                      match Polynomial.roots p, Fuaran.Compute.LinearAlgebra.Eigenvalues.ofMatrix (companion c) with
+                      | Ok roots, Ok e ->
+                          let re = Fuaran.Core.Vector.toArray e.Real
+                          let im = Fuaran.Core.Vector.toArray e.Imaginary
+
+                          Expect.isTrue
+                              (roots.Length = re.Length
+                               && Array.forall2 (fun (z: Complex) (a: float) -> bitsOf z.Re = bitsOf a) roots re
+                               && Array.forall2 (fun (z: Complex) (b: float) -> bitsOf z.Im = bitsOf b) roots im)
+                              (sprintf "the roots of %A are the eigenvalues' bits" c)
+                      | r -> failtestf "%A" r
+
+          testCase "no second eigenvalue or root iteration is written for polynomials"
+          <| fun () ->
+              let polynomial = File.ReadAllText(Path.Combine(sourceDir (), "Polynomial.fs"))
+              Expect.stringContains polynomial "Eigenvalues.ofScaled" "the roots read the one eigenvalue method"
+
+              let iteration =
+                  Text.RegularExpressions.Regex(
+                      @"QRIteration|Hessenberg\.|Durand|Kerner|Aberth|Laguerre|Jenkins|Weierstrass|Bairstow|Newton"
+                  )
+
+              for file in Directory.GetFiles(sourceDir (), "*.fs") do
+                  let code =
+                      File.ReadAllText(file).Split('\n')
+                      |> Array.filter (fun l -> not (l.TrimStart().StartsWith "//"))
+                      |> String.concat "\n"
+
+                  Expect.isFalse
+                      (iteration.IsMatch code)
+                      (sprintf "%s writes no iteration of its own" (Path.GetFileName file)) ]

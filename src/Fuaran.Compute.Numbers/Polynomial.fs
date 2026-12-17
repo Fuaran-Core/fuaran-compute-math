@@ -341,3 +341,83 @@ module Polynomial =
 
             { Re = Wide.toFloat re
               Im = Wide.toFloat im }
+
+    /// The roots by the eigenvalues of the companion matrix (compute#8, `D1000008.1`), at the cap `capOf k` on
+    /// the iterations between two splits of a component of order `k`.
+    let private rootsBy (capOf: int -> int) (p: Polynomial) : Result<Complex[], NumbersError> =
+        let c = p.Coefficients
+
+        if c.Length = 0 then
+            Error ZeroPolynomial
+        else
+            // The zero roots: one for each exact zero at the lowest powers, taken out before the matrix is
+            // formed. The last coefficient is not zero, so the count stops below it.
+            let mutable z = 0
+
+            while c[z] = 0.0 do
+                z <- z + 1
+
+            let zeros = Array.create z { Re = 0.0; Im = 0.0 }
+            let n = c.Length - 1 - z
+
+            if n = 0 then
+                Ok zeros
+            else
+                // The companion matrix of the monic `xⁿ + aₙ₋₁xⁿ⁻¹ + … + a₀`, `aₖ = c[z + k] / c[last]` each
+                // rounded once to 53 digits with no range, column-major: `−aₙ₋₁₋ₖ` in row `k` of the first column
+                // and ones above the diagonal, so the highest power's quotient is at the top and the matrix is
+                // graded from large to small down its diagonal wherever the roots are spread, and the iteration
+                // finds the small roots at the bottom, where their digits survive. Each entry is given as a
+                // significand and an exponent, so no quotient is held as an infinity, a subnormal or a zero it
+                // is not.
+                let lead = Wide.ofFloat c[c.Length - 1]
+                let significands = Array.zeroCreate<float> (n * n)
+                let exponents = Array.zeroCreate<int> (n * n)
+
+                for k in 0 .. n - 2 do
+                    significands[(k + 1) * n + k] <- 1.0
+
+                for k in 0 .. n - 1 do
+                    let q = Wide.div (Wide.ofFloat c[z + n - 1 - k]) lead
+                    significands[k] <- -q.M
+                    exponents[k] <- q.E
+
+                match Eigenvalues.ofScaled capOf n significands exponents with
+                | Ok(struct (re, im, _)) -> Ok(Array.append zeros (Array.init n (fun k -> { Re = re[k]; Im = im[k] })))
+                | Error(EigenError.NotConverged iterations) -> Error(NotConverged iterations)
+                | Error(EigenError.Overflow k) -> Error(RootOverflow(z + k))
+                | Error e -> invalidOp (sprintf "a companion matrix was refused as %A" e)
+
+    /// The roots of `p`, every one with its multiplicity, as complex numbers: the eigenvalues of its
+    /// companion matrix by the one eigenvalue method of this repository (`Eigenvalues.ofMatrix`,
+    /// `D1000006.1`), with no second iteration (compute#8, `D1000008.1`).
+    ///
+    /// The order: first a `+0` for each exact zero coefficient at the lowest powers, taken out exactly
+    /// before the matrix is formed; then the eigenvalues of the companion matrix of what is left, in the
+    /// method's own order (the quasi-triangular form, read down its diagonal). A complex root is one of a
+    /// conjugate pair at adjacent positions, the one with the positive imaginary part first, the parts
+    /// equal and opposite bit for bit; a real root has an imaginary part of `+0`. No part is a negative zero.
+    ///
+    /// The companion matrix holds the coefficients divided by the leading one down its first column, the
+    /// highest power's at the top, each rounded once to 53 digits and held with an exponent of its own, so
+    /// none is rounded to an infinity, a subnormal or a zero: a polynomial whose quotients pass either end of
+    /// the double range is answered wherever its roots are doubles. The method has no range; each part of
+    /// each root is rounded to a double once, at the end. Degrees one and two are the matrix too, of order
+    /// one and two, which the method answers with no iteration.
+    ///
+    /// Each root is an exact root of a polynomial whose coefficients are near `p`'s (the method is backward
+    /// stable), which says little for an ill-conditioned root. How accurate a root is, at a multiple root
+    /// and where the roots are spread widely, and what a `+0` after the exact zero roots means, is stated once,
+    /// on the method card (`D1000008.1` item 7). A constant that is not zero has no roots and answers none.
+    ///
+    /// Refused: the zero polynomial (`ZeroPolynomial`); `30 · max(10, n)` iterations with no split on the
+    /// companion matrix of degree `n` (`NotConverged`, every iteration run); a root with a part beyond the
+    /// largest double (`RootOverflow`, the lowest position). A coefficient that is not finite cannot reach
+    /// here: `ofCoefficients` refuses it (`NotFinite`).
+    let roots (p: Polynomial) : Result<Complex[], NumbersError> = rootsBy Eigenvalues.standingCap p
+
+    /// The roots of `p` by the method of `roots`, with the caller's cap on the QR iterations run between one
+    /// root splitting off and the next, in place of `30 · max(10, n)`. `cap ≤ 0` runs none: a polynomial whose
+    /// companion matrix needs no iteration (of degree two or less once its zero roots are out) is still
+    /// answered, and any other is refused `NotConverged 0`. The refusals are `roots`'s.
+    let rootsWithin (cap: int) (p: Polynomial) : Result<Complex[], NumbersError> = rootsBy (fun _ -> cap) p

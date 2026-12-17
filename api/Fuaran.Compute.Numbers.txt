@@ -10,10 +10,13 @@ field Fuaran.Compute.Numbers.NumbersError+Tags.AtPole : System.Int32 (literal)
 field Fuaran.Compute.Numbers.NumbersError+Tags.CoefficientOverflow : System.Int32 (literal)
 field Fuaran.Compute.Numbers.NumbersError+Tags.CoefficientUnderflow : System.Int32 (literal)
 field Fuaran.Compute.Numbers.NumbersError+Tags.NoDerivative : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersError+Tags.NotConverged : System.Int32 (literal)
 field Fuaran.Compute.Numbers.NumbersError+Tags.NotFinite : System.Int32 (literal)
 field Fuaran.Compute.Numbers.NumbersError+Tags.OutsideDomain : System.Int32 (literal)
 field Fuaran.Compute.Numbers.NumbersError+Tags.QuotientOverflow : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersError+Tags.RootOverflow : System.Int32 (literal)
 field Fuaran.Compute.Numbers.NumbersError+Tags.ZeroDivisor : System.Int32 (literal)
+field Fuaran.Compute.Numbers.NumbersError+Tags.ZeroPolynomial : System.Int32 (literal)
 field Fuaran.Compute.Numbers.NumbersError+Tags.ZeroPolynomialDivisor : System.Int32 (literal)
 field Fuaran.Compute.Numbers.NumbersOperations+Exactness+Tags.HostRounded : System.Int32 (literal)
 field Fuaran.Compute.Numbers.NumbersOperations+Exactness+Tags.Pinned : System.Int32 (literal)
@@ -48,6 +51,8 @@ method Fuaran.Compute.Numbers.PolynomialModule.evaluate(Fuaran.Compute.Numbers.P
 method Fuaran.Compute.Numbers.PolynomialModule.evaluateComplex(Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.Complex) : Fuaran.Compute.Numbers.Complex
 method Fuaran.Compute.Numbers.PolynomialModule.multiply(Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.Polynomial) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.NumbersError>
 method Fuaran.Compute.Numbers.PolynomialModule.ofCoefficients(System.Double[]) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.PolynomialModule.roots(Fuaran.Compute.Numbers.Polynomial) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Complex[], Fuaran.Compute.Numbers.NumbersError>
+method Fuaran.Compute.Numbers.PolynomialModule.rootsWithin(System.Int32, Fuaran.Compute.Numbers.Polynomial) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Complex[], Fuaran.Compute.Numbers.NumbersError>
 method Fuaran.Compute.Numbers.PolynomialModule.sub(Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.Polynomial) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.Polynomial, Fuaran.Compute.Numbers.NumbersError>
 method Fuaran.Compute.Numbers.RationalFunctionModule.add(Fuaran.Compute.Numbers.RationalFunction, Fuaran.Compute.Numbers.RationalFunction) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Numbers.RationalFunction, Fuaran.Compute.Numbers.NumbersError>
 method Fuaran.Compute.Numbers.RationalFunctionModule.denominator(Fuaran.Compute.Numbers.RationalFunction) : Fuaran.Compute.Numbers.Polynomial
@@ -71,8 +76,10 @@ type Fuaran.Compute.Numbers.NumbersError (union)
 type Fuaran.Compute.Numbers.NumbersError+AtPole (type)
 type Fuaran.Compute.Numbers.NumbersError+CoefficientOverflow (type)
 type Fuaran.Compute.Numbers.NumbersError+CoefficientUnderflow (type)
+type Fuaran.Compute.Numbers.NumbersError+NotConverged (type)
 type Fuaran.Compute.Numbers.NumbersError+NotFinite (type)
 type Fuaran.Compute.Numbers.NumbersError+QuotientOverflow (type)
+type Fuaran.Compute.Numbers.NumbersError+RootOverflow (type)
 type Fuaran.Compute.Numbers.NumbersError+Tags (type)
 type Fuaran.Compute.Numbers.NumbersLaws (module)
 type Fuaran.Compute.Numbers.NumbersOperations (module)
@@ -85,11 +92,14 @@ type Fuaran.Compute.Numbers.RationalFunctionModule (module)
 union-case Fuaran.Compute.Numbers.NumbersError.NewAtPole #8(denominator: System.Double, bound: System.Double)
 union-case Fuaran.Compute.Numbers.NumbersError.NewCoefficientOverflow #5(part: System.String, index: System.Int32)
 union-case Fuaran.Compute.Numbers.NumbersError.NewCoefficientUnderflow #6(part: System.String, index: System.Int32)
+union-case Fuaran.Compute.Numbers.NumbersError.NewNotConverged #10(iterations: System.Int32)
 union-case Fuaran.Compute.Numbers.NumbersError.NewNotFinite #0(argument: System.String, index: System.Int32)
 union-case Fuaran.Compute.Numbers.NumbersError.NewQuotientOverflow #2(index: System.Int32)
+union-case Fuaran.Compute.Numbers.NumbersError.NewRootOverflow #11(index: System.Int32)
 union-case Fuaran.Compute.Numbers.NumbersError.NoDerivative #4()
 union-case Fuaran.Compute.Numbers.NumbersError.OutsideDomain #3()
 union-case Fuaran.Compute.Numbers.NumbersError.ZeroDivisor #1()
+union-case Fuaran.Compute.Numbers.NumbersError.ZeroPolynomial #9()
 union-case Fuaran.Compute.Numbers.NumbersError.ZeroPolynomialDivisor #7()
 union-case Fuaran.Compute.Numbers.NumbersOperations+Exactness.HostRounded #1()
 union-case Fuaran.Compute.Numbers.NumbersOperations+Exactness.Pinned #0()

@@ -48,6 +48,8 @@ module NumbersOperations =
           "Polynomial.derivative", Exactness.Pinned
           "Polynomial.evaluate", Exactness.Pinned
           "Polynomial.evaluateComplex", Exactness.Pinned
+          "Polynomial.roots", Exactness.Pinned
+          "Polynomial.rootsWithin", Exactness.Pinned
           "RationalFunction.ofPolynomials", Exactness.Pinned
           "RationalFunction.numerator", Exactness.Pinned
           "RationalFunction.denominator", Exactness.Pinned

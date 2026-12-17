@@ -81,6 +81,9 @@ module NumbersVectors =
             | NumbersError.ZeroPolynomialDivisor -> [ named "ZeroPolynomialDivisor" ]
             | NumbersError.AtPole(denominator, bound) ->
                 [ named "AtPole"; "denominator", hex denominator; "bound", hex bound ]
+            | NumbersError.ZeroPolynomial -> [ named "ZeroPolynomial" ]
+            | NumbersError.NotConverged iterations -> [ named "NotConverged"; "iterations", CorpusFile.num iterations ]
+            | NumbersError.RootOverflow index -> [ named "RootOverflow"; "index", CorpusFile.num index ]
 
         CorpusCell.Row(("verdict", CorpusFile.str "refused") :: fields)
 
@@ -476,6 +479,121 @@ module NumbersVectors =
           evaluationAt "polynomial-evaluate-complex-on-the-real-axis" (poly [ 1.0; 2.0; 3.0 ]) (c 0.5 0.0)
           evaluationAt "polynomial-evaluate-complex-not-finite" (poly [ 1.0; 2.0 ]) (c nan 0.0) ]
 
+    // ---- roots (compute#8, D1000008.1) -------------------------------------------------------------------
+
+    /// The roots as a list of `[Re, Im]` pairs.
+    let private rootsCell (zs: Complex[]) : CorpusCell =
+        CorpusCell.List(zs |> Array.toList |> List.map cc)
+
+    /// The monic polynomial with the given real roots, its coefficients formed in doubles one root at a time,
+    /// each product rounded before it is subtracted: the build of compute#6's companion vectors.
+    let private withRoots (roots: float list) : float list =
+        let mutable c = [| 1.0 |]
+
+        for r in roots do
+            let next = Array.append [| 0.0 |] c
+
+            for i in 0 .. next.Length - 2 do
+                let q = r * next[i + 1]
+                next[i] <- next[i] - q
+
+            c <- next
+
+        List.ofArray c
+
+    let private rootCases: Case list =
+        let roots id (xs: float list) =
+            let q = poly xs
+            case id "Polynomial.roots" [ "p", polyIn q ] (fun () -> answer rootsCell (Polynomial.roots q))
+
+        let within id (cap: int) (xs: float list) =
+            let q = poly xs
+
+            case id "Polynomial.rootsWithin" [ "cap", CorpusFile.num cap; "p", polyIn q ] (fun () ->
+                answer rootsCell (Polynomial.rootsWithin cap q))
+
+        [ // The degrees: a constant, a line, a quadratic with real roots and with a pair, a cubic.
+          roots "roots-of-a-constant" [ 5.0 ]
+          roots "roots-of-the-zero-polynomial" []
+          roots "roots-linear" [ -6.0; 2.0 ]
+          roots "roots-quadratic-real" [ 2.0; -3.0; 1.0 ]
+          roots "roots-quadratic-pair" [ 1.0; 0.0; 1.0 ]
+          roots "roots-cubic" [ -6.0; 11.0; -6.0; 1.0 ]
+          roots "roots-cubic-with-a-pair" [ -2.0; 2.0; -1.0; 1.0 ]
+          // Zero roots: an exact zero coefficient at the lowest powers is a zero root, taken out before the
+          // matrix is formed; a tiny constant that is not zero is a tiny root, not a zero one.
+          roots "roots-zero-roots" [ 0.0; 0.0; -1.0; 1.0 ]
+          roots "roots-only-zero-roots" [ 0.0; 0.0; 0.0; 3.0 ]
+          roots "roots-zero-root-and-a-pair" [ 0.0; 1.0; 0.0; 1.0 ]
+          roots "roots-least-subnormal-constant-is-no-zero-root" [ leastSubnormal; 1.0; 1.0 ]
+          roots "roots-zero-constant-is-a-zero-root" [ 0.0; 1.0; 1.0 ]
+          // The leading coefficient at both ends: the quotients by it pass the range, the roots do not.
+          // `2⁻¹⁰⁷⁴ x² − 1`: the constant's quotient is `−2¹⁰⁷⁴`, the roots `±2⁵³⁷`.
+          roots "roots-leading-the-least-subnormal" [ -1.0; 0.0; leastSubnormal ]
+          // `2⁻¹⁰⁷⁴ x − 1`: the root is `2¹⁰⁷⁴`, beyond the range, refused.
+          roots "roots-leading-the-least-subnormal-root-beyond" [ -1.0; leastSubnormal ]
+          // `max · x² + 1`: the roots `±i / √max`, near `2⁻⁵¹²`.
+          roots "roots-leading-the-largest" [ 1.0; 0.0; largest ]
+          // `2⁻⁵⁰⁰ x² − 2¹⁰² x + 3 · 2⁷⁰²`: the quotients are `−2⁶⁰²` and `3 · 2¹²⁰²`, beyond the largest double;
+          // the roots `2⁶⁰⁰` and `3 · 2⁶⁰⁰` are answered.
+          roots "roots-quotients-beyond-the-largest" [ 3.0 * pow2 702; -(pow2 102); pow2 (-500) ]
+          // `2⁵⁰⁰ x² − 2⁻⁹⁸ x + 3 · 2⁻⁷⁰²`: the constant's quotient `3 · 2⁻¹²⁰²` is below the subnormals; the
+          // roots `2⁻⁶⁰⁰` and `3 · 2⁻⁶⁰⁰` are answered to their full precision.
+          roots "roots-quotients-below-the-subnormals" [ 3.0 * pow2 (-702); -(pow2 (-98)); pow2 500 ]
+          // Coefficients spanning the range.
+          // `x² + 2⁻¹⁰⁷⁴ x + 2¹⁰²³`: the roots are near `±i · 2⁵¹¹·⁵`.
+          roots "roots-coefficients-span-the-range" [ pow2 1023; leastSubnormal; 1.0 ]
+          // `2⁻¹⁰⁷⁴ x² + 2¹⁰²³ x + 2⁻¹⁰⁷⁴`: the roots are near `−2⁻²⁰⁹⁷` and `−2²⁰⁹⁷`; the second is beyond.
+          roots "roots-coefficients-span-the-range-root-beyond" [ leastSubnormal; pow2 1023; leastSubnormal ]
+          // `(x − 1)²` scaled by `2¹⁰²³` and by the least subnormal: the same roots, the quotients exact.
+          roots "roots-double-root-scaled-to-the-top" [ pow2 1022; -(pow2 1023); pow2 1022 ]
+          roots
+              "roots-double-root-scaled-to-the-least-subnormal"
+              [ leastSubnormal; -2.0 * leastSubnormal; leastSubnormal ]
+          // Roots near the ends of the range, on both sides of each boundary.
+          roots "roots-at-the-largest" [ -largest; 1.0 ]
+          roots "roots-beyond-the-largest" [ -largest; 0.5 ]
+          roots "roots-beyond-the-largest-after-a-zero-root" [ 0.0; -largest; 0.5 ]
+          // `2⁻¹⁰⁰⁰ x² + 2¹⁰⁰⁰`: the pair `±i · 2¹⁰⁰⁰`, answered; at `2⁻¹⁰⁷⁴` the pair `±i · 2¹⁰³⁷` is beyond.
+          roots "roots-pair-near-the-largest" [ pow2 1000; 0.0; pow2 (-1000) ]
+          roots "roots-pair-beyond-the-largest" [ pow2 1000; 0.0; leastSubnormal ]
+          roots "roots-at-the-least-normal" [ -(pow2 (-1022)); 1.0 ]
+          roots "roots-exact-subnormal" [ -(pow2 (-1023)); 1.0 ]
+          roots "roots-least-subnormal" [ -leastSubnormal; 1.0 ]
+          // `1 / (3 · 2¹⁰²²)` is below the least normal double and not on the subnormal grid: rounded once.
+          roots "roots-rounded-into-the-subnormals" [ -1.0; 3.0 * pow2 1022 ]
+          // `2⁻⁶⁰ / 2¹⁰²⁰ = 2⁻¹⁰⁸⁰`, below half the least subnormal: answered `+0`.
+          roots "roots-below-half-the-least-subnormal" [ -(pow2 (-60)); pow2 1020 ]
+          // `2¹⁰⁰⁰ x² + 2⁻¹⁰⁰⁰`: the pair `±i · 2⁻¹⁰⁰⁰`; `2¹⁰²³ x² + 2⁻¹⁰⁷⁴`: the pair `±i · 2⁻¹⁰⁴⁸·⁵`, in the
+          // subnormals, rounded once.
+          roots "roots-pair-near-the-least-normal" [ pow2 (-1000); 0.0; pow2 1000 ]
+          roots "roots-pair-in-the-subnormals" [ leastSubnormal; 0.0; pow2 1023 ]
+          // Repeated and clustered roots.
+          roots "roots-double" [ 1.0; -2.0; 1.0 ]
+          roots "roots-multiplicity-five" [ -1.0; 5.0; -10.0; 10.0; -5.0; 1.0 ]
+          roots "roots-repeated-pair" [ 1.0; 0.0; 2.0; 0.0; 1.0 ]
+          // `(x − 1)(x − 1 − 2⁻²⁰)`, two roots `2⁻²⁰` apart, every coefficient exact.
+          roots "roots-clustered" [ 1.0 + pow2 (-20); -(2.0 + pow2 (-20)); 1.0 ]
+          // Wilkinson's polynomial, roots 1 to 20, its coefficients built as compute#6's
+          // `eigenvalues-companion-degree-20` builds them.
+          roots "roots-wilkinson-20" (withRoots [ for k in 1..20 -> float k ])
+          // Roots spread over many orders of magnitude: `2⁻⁶⁰⁰`, `2⁻²⁰⁰`, `1`, `2²⁰⁰` and `2⁶⁰⁰`, each answered
+          // to its own precision.
+          roots "roots-spread-over-the-range" (withRoots [ pow2 (-600); pow2 (-200); 1.0; pow2 200; pow2 600 ])
+          // A small root beside a large one, on both sides of the stated limit (`D1000008.1` item 7): in
+          // `x² + 2¹⁰⁰ x + 2⁻⁸⁷⁴` the roots are near `−2¹⁰⁰` and `−2⁻⁹⁷⁴`, `2⁻¹⁰⁷⁴` apart, and both are answered;
+          // in `x² + 2¹⁰⁰ x + 2⁻⁸⁷⁸`, `2⁻¹⁰⁷⁸` apart, the small one is lost and answered `+0`.
+          roots "roots-small-beside-large-kept" [ pow2 (-874); pow2 100; 1.0 ]
+          roots "roots-small-beside-large-lost" [ pow2 (-878); pow2 100; 1.0 ]
+          // The cap: degree two needs no iteration and is answered with none allowed; a cubic is not.
+          within "roots-within-no-iteration-degree-two" 0 [ 2.0; -3.0; 1.0 ]
+          within "roots-within-no-iteration-cubic" 0 [ -6.0; 11.0; -6.0; 1.0 ]
+          within "roots-within-below-no-iteration" -3 [ -6.0; 11.0; -6.0; 1.0 ]
+          // `x⁴ − 1`: its companion matrix is the cyclic shift of order four, which first splits at its
+          // thirteenth iteration, after the exceptional shift (compute#6's `eigenvaluesWithin-cap-*`).
+          within "roots-within-one-short" 12 [ -1.0; 0.0; 0.0; 0.0; 1.0 ]
+          within "roots-within-just-enough" 13 [ -1.0; 0.0; 0.0; 0.0; 1.0 ] ]
+
     // ---- rational functions -------------------------------------------------------------------------------
 
     let private rationalCases: Case list =
@@ -551,7 +669,8 @@ module NumbersVectors =
           evaluationAt "rational-evaluate-complex-not-finite" r1 (c 0.0 inf) ]
 
     /// Every authored case, in surface order.
-    let cases: Case list = complexCases @ dualCases @ polyCases @ rationalCases
+    let cases: Case list =
+        complexCases @ dualCases @ polyCases @ rootCases @ rationalCases
 
     let private caseCell (case: Case) : CorpusCell =
         CorpusCell.Row
@@ -573,6 +692,9 @@ module NumbersVectors =
         + "dual reciprocals of the least subnormal and of 2^-1000, a "
         + "polynomial product whose partial sum passes the largest double, quotients by leading coefficients "
         + "near either end, evaluation near a triple root, and rational functions at, beside and near a pole. "
+        + "The roots (compute#8, D1000008.1) are a list of [Re, Im] pairs in the method's order: zero roots, "
+        + "leading coefficients at both ends, coefficients spanning the range, roots on both sides of each end "
+        + "of the range, repeated and clustered roots, Wilkinson's polynomial and the cap. "
         + "Every cell is compared byte for byte on .NET and under node."
 
     /// The family's document as the one corpus writer renders it.

@@ -257,7 +257,24 @@ module NumbersLaws =
                | Error(AtPole _) -> true
                | _ -> false)
               "a rational at NaN",
-              refusedAs (NotFinite("x", 0)) (RationalFunction.evaluate (rational [ 1.0 ] [ 1.0 ]) nan) ]
+              refusedAs (NotFinite("x", 0)) (RationalFunction.evaluate (rational [ 1.0 ] [ 1.0 ]) nan)
+              // compute#8: the roots.
+              "the roots of the zero polynomial", refusedAs ZeroPolynomial (Polynomial.roots (poly []))
+              "a constant has no roots",
+              (match Polynomial.roots (poly [ 5.0 ]) with
+               | Ok r -> r.Length = 0
+               | Error _ -> false)
+              "a cubic with no iteration allowed",
+              refusedAs (NotConverged 0) (Polynomial.rootsWithin 0 (poly [ -6.0; 11.0; -6.0; 1.0 ]))
+              "a quadratic with no iteration allowed answers",
+              answered (Polynomial.rootsWithin 0 (poly [ 2.0; -3.0; 1.0 ]))
+              "x⁴ − 1 one iteration short",
+              refusedAs (NotConverged 12) (Polynomial.rootsWithin 12 (poly [ -1.0; 0.0; 0.0; 0.0; 1.0 ]))
+              "x⁴ − 1 with just enough", answered (Polynomial.rootsWithin 13 (poly [ -1.0; 0.0; 0.0; 0.0; 1.0 ]))
+              "a root at the largest double answers", answered (Polynomial.roots (poly [ -largest; 1.0 ]))
+              "a root beyond it", refusedAs (RootOverflow 0) (Polynomial.roots (poly [ -largest; 0.5 ]))
+              "a root beyond it, after a zero root",
+              refusedAs (RootOverflow 1) (Polynomial.roots (poly [ 0.0; -largest; 0.5 ])) ]
 
     // ---- the range laws: an answer at either end is the image of the moderate answer ---------------------
 
@@ -765,6 +782,341 @@ module NumbersLaws =
                | Error _ -> false)
               "near a pole the quotient is true, and at it refused", poleHeld ]
 
+    // ---- the roots (compute#8, D1000008.1) ------------------------------------------------------------------
+
+    /// `lead · Π (x − r)` over the roots, in the wide arithmetic, each product and sum rounded once to 53 digits
+    /// with no range, a real root one linear factor and a pair one quadratic `x² − 2 Re x + |r|²`; with the
+    /// absolute rebuild `|lead| · Π (x + |r|)` (`x² + 2 |Re| x + |r|²`), which bounds the rebuild's own rounding.
+    let private rebuild (lead: float) (roots: Complex[]) : Wide[] * Wide[] =
+        let times (p: Wide[]) (f: Wide[]) =
+            let out = Array.create (p.Length + f.Length - 1) Wide.zero
+
+            for i in 0 .. p.Length - 1 do
+                for j in 0 .. f.Length - 1 do
+                    out[i + j] <- Wide.add out[i + j] (Wide.mul p[i] f[j])
+
+            out
+
+        let mutable p = [| Wide.ofFloat lead |]
+        let mutable a = [| Wide.abs (Wide.ofFloat lead) |]
+        let mutable k = 0
+
+        while k < roots.Length do
+            let re = Wide.ofFloat roots[k].Re
+
+            if roots[k].Im > 0.0 then
+                let im = Wide.ofFloat roots[k].Im
+                let m2 = Wide.add (Wide.mul re re) (Wide.mul im im)
+                let twice = Wide.add re re
+                p <- times p [| m2; Wide.neg twice; Wide.one |]
+                a <- times a [| m2; Wide.abs twice; Wide.one |]
+                k <- k + 2
+            else
+                p <- times p [| Wide.neg re; Wide.one |]
+                a <- times a [| Wide.abs re; Wide.one |]
+                k <- k + 1
+
+        p, a
+
+    /// The stated backward bound (`D1000008.1` item 6): each coefficient of the polynomial the roots are exact
+    /// roots of is within `16 n² u |cₙ| A²` of the given one, `A` the largest quotient `|cₖ / cₙ|`, one at least;
+    /// formed in the wide arithmetic, so it is a number however widely the coefficients are spread.
+    let private backward (c: float[]) : Wide =
+        let n = c.Length - 1
+        let lead = Wide.abs (Wide.ofFloat c[n])
+        let mutable most = Wide.one
+
+        for k in 0..n do
+            let q = Wide.div (Wide.abs (Wide.ofFloat c[k])) lead
+
+            if Wide.greater q most then
+                most <- q
+
+        Wide.mul (Wide.mul (Wide.ofFloat (16.0 * float (n * n) * u)) lead) (Wide.mul most most)
+
+    /// The roots are well formed: as many as the degree, the zero roots first and `+0`, a pair adjacent with
+    /// the positive imaginary part first and the parts equal and opposite bit for bit, a real root's imaginary
+    /// part `+0`, and no negative zero.
+    let private wellFormed (c: float[]) (roots: Complex[]) : bool =
+        let mutable zeros = 0
+
+        while c[zeros] = 0.0 do
+            zeros <- zeros + 1
+
+        let noNegativeZero (x: float) = not (x = 0.0 && bits x <> 0L)
+        let mutable ok = roots.Length = c.Length - 1
+        let mutable k = 0
+
+        while ok && k < roots.Length do
+            let r = roots[k]
+
+            if not (noNegativeZero r.Re && noNegativeZero r.Im) then
+                ok <- false
+            elif k < zeros then
+                ok <- bits r.Re = 0L && bits r.Im = 0L
+                k <- k + 1
+            elif r.Im > 0.0 then
+                ok <-
+                    k + 1 < roots.Length
+                    && same roots[k + 1].Re r.Re
+                    && same roots[k + 1].Im (-r.Im)
+
+                k <- k + 2
+            else
+                ok <- bits r.Im = 0L
+                k <- k + 1
+
+        ok
+
+    let private drawn (g: Rng.Stream) : float[] =
+        if uniform g < 0.25 then
+            // A quarter are real roots spread widely, `±(1 + v) · 2ᵉ` with `e` in `−66 .. 66` (about `10^±20`),
+            // the coefficients their product, each rounded once.
+            let degree = between g 2 12
+            let mutable p = poly [ 1.0 ]
+
+            for _ in 1..degree do
+                let r =
+                    (if uniform g < 0.5 then -1.0 else 1.0)
+                    * Binary.ldexp (1.0 + uniform g) (between g (-66) 66)
+
+                p <-
+                    match Polynomial.multiply p (poly [ -r; 1.0 ]) with
+                    | Ok q -> q
+                    | Error e -> failwithf "a law's own product was refused: %A" e
+
+            Polynomial.coefficients p
+        else
+            let degree = between g 1 12
+            let c = drawPolynomial g degree
+            // A quarter of these take zero roots out first: exact zeros at the lowest powers.
+            let zeros = if uniform g < 0.25 then between g 1 (min 3 degree) else 0
+
+            for k in 0 .. zeros - 1 do
+                c[k] <- 0.0
+
+            c
+
+    /// The roots rebuild the polynomial: over drawn moderate coefficients of degree 1 to 12, a quarter with zero
+    /// roots, and drawn real roots spread over about `10^±20`, the roots are well formed, and `cₙ · Π (x − r)`,
+    /// rebuilt in the wide arithmetic, is within `16 n² u |cₙ| A²` of each coefficient (`backward`), plus
+    /// `4 n u` of the absolute rebuild for its own rounding. And each root's residual, `evaluateComplex`'s value
+    /// at it, is within that value's own bound `μ` plus what the backward bound admits there,
+    /// `16 n² u |cₙ| A² Σ |r|ᵏ`: the answer is TRUE, a root of a polynomial that near the given one. Every bound
+    /// is formed in the wide arithmetic, so none is an infinity that holds vacuously.
+    let private rootsRebuild (g: Rng.Stream) : string option =
+        let c = drawn g
+        let n = c.Length - 1
+
+        match Polynomial.roots (poly (List.ofArray c)) with
+        | Error e -> Some(sprintf "a drawn polynomial was refused: %A" e)
+        | Ok roots ->
+            let rebuilt, absolute = rebuild c[n] roots
+            let b = backward c
+            let mutable held = true
+
+            for k in 0..n do
+                let gap = Wide.abs (Wide.sub rebuilt[k] (Wide.ofFloat c[k]))
+                let own = Wide.mul (Wide.ofFloat (4.0 * float n * u)) absolute[k]
+
+                if Wide.greater gap (Wide.add b own) then
+                    held <- false
+
+            let residual (r: Complex) =
+                let struct (vr, vi, mu) = Horner.complex c r.Re r.Im
+                let size = Wide.sqrt (Wide.dot2 vr vr vi vi)
+                let m = Wide.ofFloat (Complex.modulus r)
+                let mutable powers = Wide.zero
+                let mutable pk = Wide.one
+
+                for _ in 0..n do
+                    powers <- Wide.add powers pk
+                    pk <- Wide.mul pk m
+
+                not (Wide.greater size (Wide.mul (Wide.ofFloat 2.0) (Wide.add mu (Wide.mul b powers))))
+
+            firstFailure
+                [ "the roots are well formed", wellFormed c roots
+                  "the roots rebuild the polynomial within the backward bound", held
+                  "each residual is within its bound", Array.forall residual roots ]
+
+    /// Distinct roots drawn from the whole numbers `−5 .. 5` and the pairs `a ± bi`, `a` in `−3 .. 3` and `b` in
+    /// `1 .. 3`, none in `taken`: `count` of them, a pair two.
+    let private distinctRoots (g: Rng.Stream) (count: int) (taken: ResizeArray<int>) : Complex list =
+        let out = ResizeArray<Complex>()
+        let mutable left = count
+
+        while left > 0 do
+            if left >= 2 && uniform g < 0.35 then
+                let a = between g (-3) 3
+                let b = between g 1 3
+
+                // A pair is marked `16 a + b`, a whole root `16 a`: one integer each, distinct.
+                if not (taken.Contains(16 * a + b)) then
+                    taken.Add(16 * a + b)
+                    out.Add { Re = float a; Im = float b }
+                    out.Add { Re = float a; Im = float (-b) }
+                    left <- left - 2
+            else
+                let a = between g (-5) 5
+
+                if not (taken.Contains(16 * a)) then
+                    taken.Add(16 * a)
+                    out.Add { Re = float a; Im = 0.0 }
+                    left <- left - 1
+
+        List.ofSeq out
+
+    /// The monic polynomial with the given roots, each scaled by `2ᵏ`, its coefficients times `2ʲ`: exact, by the
+    /// polynomial product of its factors.
+    let private ofRoots (roots: Complex list) (k: int) (j: int) : float[] =
+        let mutable p = poly [ Binary.pow2 j ]
+        let mutable rest = roots
+
+        while not rest.IsEmpty do
+            let r = rest.Head
+
+            let factor, tail =
+                if r.Im <> 0.0 then
+                    [ Binary.ldexp (r.Re * r.Re + r.Im * r.Im) (2 * k)
+                      Binary.ldexp (-2.0 * r.Re) k
+                      1.0 ],
+                    rest.Tail.Tail
+                else
+                    [ Binary.ldexp (-r.Re) k; 1.0 ], rest.Tail
+
+            p <-
+                match Polynomial.multiply p (poly factor) with
+                | Ok q -> q
+                | Error e -> failwithf "a law's own product was refused: %A" e
+
+            rest <- tail
+
+        Polynomial.coefficients p
+
+    /// The first-order forward bound at a true root `t` of the monic `c`: the backward bound moved through the
+    /// root's condition, `8 n² u A² Σₖ₍ₙ |t|ᵏ / |c'(t)|`, `c'(t)` by `evaluateComplex` at the exact root.
+    let private forward (c: float[]) (t: Complex) : float =
+        let n = c.Length - 1
+        let mutable most = 1.0
+
+        for k in 0..n do
+            most <- max most (mag c[k])
+
+        let slope =
+            match Polynomial.derivative (poly (List.ofArray c)) with
+            | Ok d -> Complex.modulus (Polynomial.evaluateComplex d t)
+            | Error _ -> 0.0
+
+        let m = Complex.modulus t
+        let mutable powers = 0.0
+        let mutable pk = 1.0
+
+        for _ in 0 .. n - 1 do
+            powers <- powers + pk
+            pk <- pk * m
+
+        8.0 * float (n * n) * u * most * most * powers / slope
+
+    let private distance (a: Complex) (b: Complex) = Complex.modulus (Complex.sub a b)
+
+    /// The computed roots matched to the true ones, nearest unused first: for each true root, the computed one
+    /// and its distance.
+    let private matched (computed: Complex[]) (truth: Complex list) : (Complex * Complex) list =
+        let used = Array.create computed.Length false
+
+        truth
+        |> List.map (fun t ->
+            let mutable best = -1
+
+            for i in 0 .. computed.Length - 1 do
+                if not used[i] && (best < 0 || distance computed[i] t < distance computed[best] t) then
+                    best <- i
+
+            used[best] <- true
+            t, computed[best])
+
+    /// The roots of a product are the roots of its factors: two polynomials with distinct whole and
+    /// Gaussian-whole roots, one to six each, their product exact. Each computed root of `p`, of `q` and of
+    /// `p · q` is within its forward bound (`forward`) of the true root it is matched to, so a root of the product
+    /// and the same root of its factor are within the sum of their bounds. Then across the range: the roots
+    /// scaled by `2ᵏ` and the coefficients by `2ʲ` (all exact, `|k| n ≤ 900`, every coefficient a normal double)
+    /// answer within `2ᵏ` times the unscaled bound of the scaled true roots; and scaling every coefficient by `2ʲ`
+    /// alone leaves every root's bits.
+    let private rootsOfAProduct (g: Rng.Stream) : string option =
+        let taken = ResizeArray<int>()
+        let tp = distinctRoots g (between g 1 6) taken
+        let tq = distinctRoots g (between g 1 6) taken
+        let cp = ofRoots tp 0 0
+        let cq = ofRoots tq 0 0
+        let cpq = ofRoots (tp @ tq) 0 0
+        let n = cpq.Length - 1
+        let reach = 900 / n
+        let k = between g (-reach) reach
+        // The coefficient exponents at the scale `2ᵏ`, then a `2ʲ` that keeps every one a normal double.
+        let unshifted = ofRoots (tp @ tq) k 0
+        let mutable low = 2000
+        let mutable high = -2000
+
+        for x in unshifted do
+            if x <> 0.0 then
+                low <- min low (Binary.exponent x)
+                high <- max high (Binary.exponent x)
+
+        let j = between g (-1022 - low) (1023 - high)
+        let cs = ofRoots (tp @ tq) k j
+
+        let roots (c: float[]) =
+            match Polynomial.roots (poly (List.ofArray c)) with
+            | Ok r -> r
+            | Error e -> failwithf "a product law's polynomial was refused: %A" e
+
+        let rp = roots cp
+        let rq = roots cq
+        let rpq = roots cpq
+        let rs = roots cs
+
+        let within (c: float[]) (computed: Complex[]) (truth: Complex list) =
+            matched computed truth
+            |> List.forall (fun (t, r) -> distance r t <= forward c t)
+
+        let factorOf (t: Complex) =
+            if List.contains t tp then (cp, rp, tp) else (cq, rq, tq)
+
+        let productHeld =
+            matched rpq (tp @ tq)
+            |> List.forall (fun (t, r) ->
+                let c, computed, truth = factorOf t
+                let _, own = matched computed truth |> List.find (fun (s, _) -> s = t)
+                distance r own <= forward cpq t + forward c t)
+
+        let scaledHeld =
+            matched
+                rs
+                (tp @ tq
+                 |> List.map (fun t ->
+                     { Re = Binary.ldexp t.Re k
+                       Im = Binary.ldexp t.Im k }))
+            |> List.forall (fun (t, r) ->
+                let back =
+                    { Re = Binary.ldexp t.Re (-k)
+                      Im = Binary.ldexp t.Im (-k) }
+
+                distance r t <= Binary.ldexp (forward cpq back) k)
+
+        let scaledAlone = roots (ofRoots (tp @ tq) k 0)
+
+        let bitsHeld =
+            Array.forall2 (fun (a: Complex) (b: Complex) -> same a.Re b.Re && same a.Im b.Im) rs scaledAlone
+
+        firstFailure
+            [ "the roots of p are true", within cp rp tp
+              "the roots of q are true", within cq rq tq
+              "the roots of p · q are true", within cpq rpq (tp @ tq)
+              "the roots of p · q are the roots of p and of q", productHeld
+              "the roots scaled across the range are true", scaledHeld
+              "scaling every coefficient leaves the roots' bits", bitsHeld ]
+
     /// The laws, at `count` iterations each from `seed`. The first is authored and runs once.
     let laws (seed: int) (count: int) : (string * Result<unit, string>) list =
         [ "every refusal is reached by name, on both sides of each boundary", law seed 1 refusalsByName
@@ -775,4 +1127,6 @@ module NumbersLaws =
           "the polynomial product is the one convolution, across the range", law seed count productIsTheConvolution
           "polynomial division rebuilds its dividend, across the range", law seed count divisionRebuilds
           "evaluation is as accurate as twice the precision, and scale-covariant", law seed count evaluationIsTrue
-          "rational arithmetic agrees with the values, and a pole is refused", law seed count rationalLaws ]
+          "rational arithmetic agrees with the values, and a pole is refused", law seed count rationalLaws
+          "the roots rebuild the polynomial and each residual is within its bound", law seed count rootsRebuild
+          "the roots of a product are the roots of its factors, across the range", law seed count rootsOfAProduct ]

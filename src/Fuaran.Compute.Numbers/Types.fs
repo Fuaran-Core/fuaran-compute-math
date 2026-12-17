@@ -72,3 +72,11 @@ type NumbersError =
     /// a pole, or too near one for the quotient to be told from it. The denominator's computed value (for a
     /// complex point, the larger magnitude of its parts) and the bound.
     | AtPole of denominator: float * bound: float
+    /// The roots of the zero polynomial were asked for: every number is one (compute#8).
+    | ZeroPolynomial
+    /// The roots' QR iteration ran its cap without splitting off a root; every iteration run (compute#8,
+    /// `D1000008.1`). The method's own failure on this polynomial, never a value that left a range.
+    | NotConverged of iterations: int
+    /// A root has a real or an imaginary part beyond the largest double, formed with no intermediate leaving
+    /// the range (compute#8): the lowest position, in the order the roots are answered.
+    | RootOverflow of index: int

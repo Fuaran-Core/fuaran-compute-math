@@ -75,6 +75,32 @@ module internal NumbersCards =
             "the denominator at the point is certainly not zero"
             "the denominator's computed value lies within its error bound of zero, both named; the point is a pole or too close to one to tell"
 
+    let private zeroPolynomial =
+        refusal
+            "ZeroPolynomial"
+            "the polynomial is not the zero polynomial"
+            "every number is a root of the zero polynomial, so there is no list to answer; supply a polynomial with a non-zero coefficient"
+
+    let private rootOverflow =
+        refusal
+            "RootOverflow"
+            "every part of every root lies within the range of the doubles"
+            "the root at the named position has a part beyond the largest double, formed with no intermediate leaving the range; rescale the variable (substitute x = 2^k y) and divide the roots by 2^k"
+
+    let private rootsResult =
+        result
+            "The roots: one row for each, every root with its multiplicity, in the method's own order, which is pinned."
+            [ "re", "The real part."; "im", "The imaginary part: zero for a real root." ]
+
+    let private rootsRules =
+        [ "The order: first a +0 for each exact zero coefficient at the lowest powers, taken out exactly before the matrix is formed (only an exact zero coefficient makes a zero root; a tiny non-zero constant term makes a tiny non-zero root); then the eigenvalues of the companion matrix of what is left, in the eigenvalue method's own order, not a sorted one. So the exact zero roots are the first positions, as many as the zero coefficients at the lowest powers; a +0 at a later position is not an exact zero root (see the accuracy rule)."
+          "A complex root is one of a conjugate pair at adjacent positions: the one with the positive imaginary part first, then its conjugate, with the same real part and the negated imaginary part bit for bit. A real root has an imaginary part of +0, and no part is a negative zero."
+          "The roots are the eigenvalues of the companion matrix by Eigenvalues.ofMatrix's method, the one eigenvalue iteration of these packages. The matrix holds the negated coefficients divided by the leading one down its first column, the highest power's at the top, with ones above the diagonal: wherever the roots are spread it is graded from large to small down its diagonal, and the iteration finds the small roots at the bottom, where their digits survive. Each quotient of a coefficient by the leading one is rounded once to 53 digits and kept with an exponent of its own, so no entry is rounded to an infinity, a subnormal or a zero, whatever the sizes of the coefficients: a tiny or a huge leading coefficient is answered wherever the roots themselves are doubles. Degrees one and two are the companion matrix of order one and two, which the method answers with no iteration."
+          "Each root is an exact root of a polynomial whose coefficients, divided by the leading one, are within a small multiple of n²·2⁻⁵³ times the square of the largest such quotient (at least one) of the given ones (n the degree): the method is backward stable. That bounds the rebuilt polynomial, not each root: a root's error is that backward error times its condition."
+          "Accuracy, and its limits. A simple root well apart from the others, and of a size near the largest roots', keeps nearly all its digits. A root of multiplicity m is found only to about the m-th root of 2⁻⁵³ of its size: about eight digits for a double root, five for a triple and three for a root of multiplicity five (measured: 1.0·10⁻³ of its size), whose copies come out as m different values spread round the true root; roots closer together than that share the loss. Wilkinson's polynomial of degree 20, whose roots 1 to 20 are famously sensitive to its coefficients, is answered within 2.6·10⁻³ of each root's size of the true roots of its coefficients as stored. A root's relative accuracy is NOT guaranteed where the roots are spread over many orders of magnitude: over 2,000 drawn polynomials of degree 2 to 12 with real roots between 10⁻²⁰ and 10²⁰ in size, half had every root within 3.8·10⁻¹⁴ of its own size, but 2.75% lost a root entirely, an error as large as the root itself. Per root, the median error was 7.4·10⁻¹⁶ of its size, one root in ten was worse than 1.2·10⁻¹⁰, and 0.8% were lost, each of them more than 10²¹ times smaller than the polynomial's largest root. In a pair, a small root beside one larger by more than about 2¹⁰⁷⁶ is answered +0. So a +0 after the exact zero roots is a root below half the least subnormal, or a small root lost beside much larger ones; the two cannot be told apart from the answer."
+          "The method runs in 53-digit arithmetic with an unbounded exponent, so no step overflows, underflows or rounds a coefficient away. Each part of each root is rounded to a double once, at the end: a root below the least normal double keeps its absolute accuracy, not its relative accuracy, and a part below half the least subnormal is answered +0."
+          "A constant that is not zero has no roots and answers an empty list." ]
+
     let private subnormals =
         "an answer below the least normal double is rounded once onto the subnormal grid, so it keeps its absolute accuracy, not its relative accuracy"
 
@@ -480,7 +506,44 @@ module internal NumbersCards =
                 "At a point on the real axis the real part is the real evaluation's, bit for bit."
                 "A part beyond the largest double is infinity; an infinite or NaN point answers NaN in both parts." ]
               [ "The value is {result}." ]
-              [] ]
+              []
+
+          // compute#8 (D1000008.1): the roots, from the companion matrix.
+          op
+              "Polynomial.roots"
+              "The roots of a polynomial with real coefficients, real and complex, each with its multiplicity: the exact zero roots first, then the eigenvalues of the companion matrix by Eigenvalues.ofMatrix's method (an exact balancing by powers of two, the reduction to Hessenberg form and the implicit double-shift QR iteration), for at most 30 times the degree (300 at least) iterations between one root splitting off and the next."
+              "What are the roots of this polynomial: the zeros or poles of a transfer function, the characteristic roots of a recurrence, whether an autoregressive model is stable?"
+              [ p ]
+              [ zeroPolynomial
+                refusal
+                    "NotConverged"
+                    "a root splits off within the cap of iterations"
+                    "the iteration did not converge on this polynomial: call Polynomial.rootsWithin with a larger cap; the refusal names every iteration run. It is the method's own failure, never a value that left the double range"
+                rootOverflow ]
+              rootsResult
+              rootsRules
+              [ "The roots of the polynomial are {result}." ]
+              [ "that two roots printed with different bits are different roots: a multiple root comes out as a cluster"
+                "that every digit of a root is correct: a root is as accurate as its condition allows" ]
+
+          op
+              "Polynomial.rootsWithin"
+              "The roots of a polynomial with real coefficients by the method of Polynomial.roots, with the caller's cap on the QR iterations run between one root splitting off and the next, in place of 30 times the degree."
+              "What are the roots of this polynomial, if the iteration is allowed this many steps for each?"
+              [ call "cap" "The most iterations between one root splitting off and the next; zero or less runs none."
+                p ]
+              [ zeroPolynomial
+                refusal
+                    "NotConverged"
+                    "a root splits off within the cap of iterations"
+                    "raise the cap; the refusal names every iteration run, which is zero when the cap allowed none"
+                rootOverflow ]
+              rootsResult
+              ("A polynomial whose companion matrix needs no iteration (of degree two or less once its zero roots are taken out) is answered at any cap."
+               :: rootsRules)
+              [ "The roots of the polynomial are {result}." ]
+              [ "that two roots printed with different bits are different roots: a multiple root comes out as a cluster"
+                "that every digit of a root is correct: a root is as accurate as its condition allows" ] ]
 
     let private rationalCards: Authored list =
         [ op
