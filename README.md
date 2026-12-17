@@ -84,6 +84,20 @@ operations in table order), state each kernel parameter as an argument the call 
 re-emit. A new package is one entry in `MathKernels` (its exactness table, read as data), one card file, and one line
 in `MathAuthored.sets`.
 
+**Writing cards in a repository of your own.** Take `Fuaran.Compute.Describe` and write each card's text with
+`Author`; do not write a second derivation. A package whose methods are compiled public functions names them in a
+`Kernel` and derives each card with `Derive.card`. A package whose methods are data (cases of a closed union, named by
+their wire spelling, whose arguments are members of a wire record) states each one as a `Declaration` and derives its
+card with `Derive.declared` (D1000012.1): the package, the path its id is derived under (`Fuaran.Compute` and
+`Transform.groupBy` give `compute.transform.group-by`), the exactness, every member with its wire type and what it is
+on the card (a parameter with its range, flag and default; a role; a member only the document carries; one the host
+supplies), the refusal names, the seed, and the wire shape. The text names every member with `Author.declared`, in the
+declared order, and the derivation refuses any mismatch with its reason. A card can carry only numbers, integers,
+booleans, strings, closed sets of names and the five roles, so a carried member is no argument: the derivation writes
+a line on the card naming it and saying the document carries it. Each card's definition hash is built from the
+declaration by the rule a compiled card's is (a compiled function is read into the same declaration), so the caller
+cannot leave a part of it out. `Roster.findingsOf` holds the roster law over compiled and declared methods together.
+
 ## Building and testing
 
 Requirements: the .NET SDK pinned in [`global.json`](global.json), and node on `PATH`.

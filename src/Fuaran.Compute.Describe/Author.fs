@@ -43,6 +43,14 @@ module Author =
           Meaning = meaning
           Supply = Supply.Bounded(minimum, maximum) }
 
+    /// A member of a method declared as data (`Derive.declared`): whether it is a parameter, a role, a
+    /// carried member or the host's, and its type, range and default, are the declaration's; the text gives
+    /// what it means.
+    let declared (name: string) (meaning: string) : Argument =
+        { Name = name
+          Meaning = meaning
+          Supply = Supply.Call }
+
     /// An argument the host program supplies, described as a noun phrase.
     let host (name: string) (meaning: string) : Argument =
         { Name = name

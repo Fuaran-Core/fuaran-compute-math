@@ -56,9 +56,70 @@ type Authored =
       Presentation: Presentation
       Examples: Worked list }
 
-/// The derivation of a card's identity, exactness and signature from its kernel (D1000001.1). A card
-/// cannot claim an exactness its kernel's table does not state, an argument its kernel does not take,
-/// or a refusal its kernel's error type cannot answer: each is refused with a reason.
+/// What a member of a method declared as data is on its card (D1000012.1).
+[<RequireQualifiedAccess>]
+type MemberKind =
+    /// An argument the call carries: a number, an integer, a boolean, a string or a closed set of names,
+    /// within the range the type states.
+    | Parameter of ParameterType
+    /// A role the call binds columns of the data to (§6.3): one column, or with `many` a non-empty list,
+    /// of the admitted levels (none listed: every level).
+    | Role of role: Role * many: bool * levels: Level list
+    /// A member only the method's document can hold (a key list, an aggregate, an expression, a nested
+    /// record): no argument of the card, and the card says the document carries it.
+    | Carried
+    /// A member the host program supplies (a function, a matrix, a generator state): no argument of the
+    /// card, and the card says the host supplies it.
+    | Host
+
+/// One member of a method declared as data, named as the method's wire names it.
+type Member =
+    {
+        /// The member's name on the wire, which is the argument's name when the member is a parameter.
+        Name: string
+        /// The member's type as the caller's wire states it (`slot<int32>`, `names`, `array of agg`): part
+        /// of the definition the card's hash names.
+        Wire: string
+        /// What the member is on the card.
+        Kind: MemberKind
+        /// Whether a call must carry it.
+        Required: bool
+        /// An optional parameter's default, of its type and inside its range; none for any other member.
+        Default: DefaultValue option
+    }
+
+/// A method declared as data rather than compiled as a public function: a case of a closed union bound by
+/// its wire spelling, whose arguments are members of a wire record (D1000012.1). Everything a card's
+/// identity, exactness, signature and definition hash are derived from is stated here; the card's author
+/// writes the rest (`Authored`), and `Derive.declared` checks the one against the other.
+type Declaration =
+    {
+        /// The package id that implements the method and ships the card.
+        Package: string
+        /// The dotted path the card's id is derived under in place of the package (`Fuaran.Compute`), by
+        /// the rule `Derive.id` states, so that an id need not repeat the package's name.
+        Path: string
+        /// The operation as the wire spells it, `<Group>.<member>` (`Transform.groupBy`).
+        Operation: string
+        /// The exactness class of the kernel the method runs on.
+        Exactness: Exactness
+        /// The members, in the order the card presents them.
+        Members: Member list
+        /// The refusal names the method's evaluator answers.
+        Refusals: string list
+        /// The parameter that carries the seed, for a seeded method.
+        Seed: string option
+        /// What carries a `Carried` member, as a noun phrase (`the pipeline document`).
+        Document: string
+        /// The caller's wire shape: what the method is written as on its wire (a schema of its record, or
+        /// the record as the wire's specification gives it), as a value. It is part of the definition hash.
+        Shape: JVal
+    }
+
+/// The derivation of a card's identity, exactness and signature from its kernel (D1000001.1) or from its
+/// declaration (D1000012.1). A card cannot claim an exactness its kernel's table does not state, an
+/// argument its kernel does not take, or a refusal its kernel's error type cannot answer: each is refused
+/// with a reason.
 [<RequireQualifiedAccess>]
 module Derive =
 
@@ -173,22 +234,22 @@ module Derive =
         | Exactness.Pinned -> "Pinned"
         | Exactness.HostRounded -> "HostRounded"
 
-    /// The definition a kernel card's hash names: the package, the operation, its exactness class, its
-    /// parameters by name and type, and its result type, as a canonical document. Anything in it that
-    /// moves moves the hash.
-    let internal definition (package: string) (operation: string) (exactness: Exactness) (m: MemberInfo) : JVal =
-        let parameters, returns = shape m
-
+    /// The definition a card's hash names: the package, the operation, its exactness class, its members by
+    /// name and type, and what it is written as, as a canonical document. A compiled operation's members
+    /// are its parameters, each typed by its full CLR name, and what it is written as is its result type's
+    /// name; a declared method's are its wire members and its wire shape. Anything in it that moves moves
+    /// the hash. The caller states every part, and none is optional (D1000012.1).
+    let internal definition (declaration: Declaration) : JVal =
         JObj
-            [ "package", JStr package
-              "operation", JStr operation
-              "exactness", JStr(exactnessName exactness)
+            [ "package", JStr declaration.Package
+              "operation", JStr declaration.Operation
+              "exactness", JStr(exactnessName declaration.Exactness)
               "parameters",
               JArr(
-                  parameters
-                  |> List.map (fun (n, t) -> JObj [ "name", JStr n; "type", JStr(typeName t) ])
+                  declaration.Members
+                  |> List.map (fun m -> JObj [ "name", JStr m.Name; "type", JStr m.Wire ])
               )
-              "returns", JStr(typeName returns) ]
+              "returns", declaration.Shape ]
 
     /// `sha256:` and the hex digest of the definition's canonical text.
     let internal definitionHash (definition: JVal) : string =
@@ -266,8 +327,355 @@ module Derive =
         else
             []
 
+    let private bound (b: float option) =
+        match b with
+        | Some v -> v.ToString("R", Globalization.CultureInfo.InvariantCulture)
+        | None -> "none"
+
+    let private range (lo: float option) (hi: float option) =
+        sprintf "[%s, %s]" (bound lo) (bound hi)
+
+    let private finite (v: float) =
+        not (Double.IsNaN v || Double.IsInfinity v)
+
+    let private roleName (r: Role) =
+        match r with
+        | Role.Features -> "features"
+        | Role.Weight -> "weight"
+        | Role.Group -> "group"
+        | Role.Id -> "id"
+        | Role.Wave -> "wave"
+
+    let private kindName (k: MemberKind) =
+        match k with
+        | MemberKind.Parameter(ParameterType.Integer _) -> "an integer"
+        | MemberKind.Parameter(ParameterType.Number _) -> "a number"
+        | MemberKind.Parameter ParameterType.Boolean -> "a boolean"
+        | MemberKind.Parameter(ParameterType.String []) -> "a string"
+        | MemberKind.Parameter(ParameterType.String _) -> "a closed set of names"
+        | MemberKind.Role(r, _, _) -> sprintf "the role `%s`" (roleName r)
+        | MemberKind.Carried -> "a member the document carries"
+        | MemberKind.Host -> "a member the host program supplies"
+
+    let private argumentName = Text.RegularExpressions.Regex "^[a-z][A-Za-z0-9]*$"
+
+    let private idSpelling = Text.RegularExpressions.Regex "^[a-z][a-z0-9._-]*$"
+
+    let private repeated (names: string list) =
+        names
+        |> List.countBy Operators.id
+        |> List.filter (fun (_, n) -> n > 1)
+        |> List.map fst
+
+    /// The segments an id is derived under: the path without a leading `Fuaran.`; none when a segment is empty.
+    let private pathSegments (path: string) =
+        let segments =
+            match path.Split '.' |> Array.toList with
+            | "Fuaran" :: rest -> rest
+            | all -> all
+
+        if segments.IsEmpty || segments |> List.exists String.IsNullOrWhiteSpace then
+            None
+        else
+            Some segments
+
+    /// What a declaration states that no card can be written from: a part left empty, a member declared
+    /// twice, a default a required argument has or of the wrong type or range, bounds not finite or not
+    /// ordered, a role declared twice, a carried member with nothing named to carry it.
+    let private declarationFaults (d: Declaration) : string list =
+        [ if String.IsNullOrWhiteSpace d.Package then
+              yield "the declaration names no package"
+
+          if (pathSegments d.Path).IsNone then
+              yield sprintf "the path `%s` names no segment to derive an id under" d.Path
+
+          if String.IsNullOrWhiteSpace d.Operation then
+              yield "the declaration names no operation"
+
+          match d.Shape with
+          | JObj []
+          | JArr []
+          | JStr "" -> yield "the declaration states no wire shape"
+          | shape ->
+              match Canonical.tryWrite (Rendering.ofProfile EncodingProfile.V2) shape with
+              | Ok _ -> ()
+              | Error reason -> yield sprintf "the wire shape cannot be written canonically: %s" reason
+
+          for name in repeated (d.Members |> List.map _.Name) do
+              yield sprintf "the member `%s` is declared more than once" name
+
+          for m in d.Members do
+              if String.IsNullOrWhiteSpace m.Wire then
+                  yield sprintf "the member `%s` states no wire type" m.Name
+
+              match m.Kind with
+              | MemberKind.Parameter pt ->
+                  if not (argumentName.IsMatch m.Name) || m.Name = "roles" then
+                      yield
+                          sprintf
+                              "`%s` is not spelled as an argument is: a lower-case letter, then letters and digits, and not `roles`"
+                              m.Name
+
+                  match pt with
+                  | ParameterType.Number(lo, hi) ->
+                      if [ lo; hi ] |> List.choose Operators.id |> List.exists (finite >> not) then
+                          yield sprintf "`%s`'s bounds %s are not finite" m.Name (range lo hi)
+                      elif lo.IsSome && hi.IsSome && lo.Value > hi.Value then
+                          yield sprintf "`%s`'s bounds %s are not ordered" m.Name (range lo hi)
+                  | ParameterType.Integer(Some lo, Some hi) when lo > hi ->
+                      yield sprintf "`%s`'s bounds %s are not ordered" m.Name (range (Some(float lo)) (Some(float hi)))
+                  | ParameterType.String admissible ->
+                      if admissible |> List.exists String.IsNullOrEmpty then
+                          yield sprintf "`%s` admits an empty name" m.Name
+
+                      for name in repeated admissible do
+                          yield sprintf "`%s` admits `%s` more than once" m.Name name
+                  | _ -> ()
+
+                  match m.Default with
+                  | None -> ()
+                  | Some _ when m.Required ->
+                      yield sprintf "`%s` is required and has a default; a required argument has none" m.Name
+                  | Some value ->
+                      let fits =
+                          match pt, value with
+                          | ParameterType.Number(lo, hi), DefaultValue.Number v ->
+                              finite v
+                              && lo |> Option.forall (fun b -> v >= b)
+                              && hi |> Option.forall (fun b -> v <= b)
+                          | ParameterType.Integer(lo, hi), DefaultValue.Integer v ->
+                              lo |> Option.forall (fun b -> v >= b) && hi |> Option.forall (fun b -> v <= b)
+                          | ParameterType.Boolean, DefaultValue.Boolean _ -> true
+                          | ParameterType.String admissible, DefaultValue.String s ->
+                              s <> "" && (admissible.IsEmpty || List.contains s admissible)
+                          | _ -> false
+
+                      if not fits then
+                          yield sprintf "the default of `%s` is not %s inside its range" m.Name (kindName m.Kind)
+              | kind ->
+                  if m.Default.IsSome then
+                      yield sprintf "`%s` is %s and takes no default" m.Name (kindName kind)
+
+          for role in
+              repeated (
+                  d.Members
+                  |> List.choose (fun m ->
+                      match m.Kind with
+                      | MemberKind.Role(r, _, _) -> Some(roleName r)
+                      | _ -> None)
+              ) do
+              yield sprintf "the role `%s` is declared more than once" role
+
+          if
+              String.IsNullOrWhiteSpace d.Document
+              && d.Members |> List.exists (fun m -> m.Kind = MemberKind.Carried)
+          then
+              yield "the declaration has carried members and names no document that carries them"
+
+          for name in repeated d.Refusals do
+              yield sprintf "the refusal `%s` is declared more than once" name ]
+
+    /// What the card claims that its declaration does not state: an argument named out of the declared
+    /// members' order, or not declared, or left out; a member said to come from elsewhere than the
+    /// declaration says; bounds other than the declared ones.
+    let private textFaults (d: Declaration) (authored: Authored) : string list =
+        [ if authored.Operation <> d.Operation then
+              yield sprintf "the card describes `%s` where the declaration declares `%s`" authored.Operation d.Operation
+
+          let declared = d.Members |> List.map _.Name
+          let named = authored.Arguments |> List.map _.Name
+
+          if named <> declared then
+              yield
+                  sprintf
+                      "the card names the members [%s] where the declaration declares [%s]"
+                      (String.concat "; " named)
+                      (String.concat "; " declared)
+          else
+              for m, a in List.zip d.Members authored.Arguments do
+                  match m.Kind, a.Supply with
+                  | MemberKind.Host, Supply.Host -> ()
+                  | MemberKind.Host, _ ->
+                      yield
+                          sprintf
+                              "the declaration says the host program supplies `%s`, and the card says the call carries it"
+                              m.Name
+                  | kind, Supply.Host ->
+                      yield
+                          sprintf
+                              "the card says the host program supplies `%s`, which the declaration declares %s"
+                              m.Name
+                              (kindName kind)
+                  | _, Supply.Call -> ()
+                  | MemberKind.Parameter(ParameterType.Number(lo, hi)), Supply.Bounded(blo, bhi) when
+                      blo = lo && bhi = hi
+                      ->
+                      ()
+                  | MemberKind.Parameter(ParameterType.Integer(lo, hi)), Supply.Bounded(blo, bhi) when
+                      blo = Option.map float lo && bhi = Option.map float hi
+                      ->
+                      ()
+                  | MemberKind.Parameter(ParameterType.Number(lo, hi)), Supply.Bounded(blo, bhi) ->
+                      yield
+                          sprintf
+                              "the card bounds `%s` to %s where the declaration bounds it to %s"
+                              m.Name
+                              (range blo bhi)
+                              (range lo hi)
+                  | MemberKind.Parameter(ParameterType.Integer(lo, hi)), Supply.Bounded(blo, bhi) ->
+                      yield
+                          sprintf
+                              "the card bounds `%s` to %s where the declaration bounds it to %s"
+                              m.Name
+                              (range blo bhi)
+                              (range (Option.map float lo) (Option.map float hi))
+                  | kind, Supply.Bounded _ -> yield sprintf "`%s` is %s and takes no bounds" m.Name (kindName kind) ]
+
+    /// Every reason the card cannot be derived from the declaration, `prior` (the faults of reading the
+    /// card's arguments against the method) after the declaration's own: refusals the method does not
+    /// answer, a seed that is not a required integer argument of a Pinned method, an id that is not spelled
+    /// as one, a tool name too long.
+    let private faults (d: Declaration) (authored: Authored) (prior: string list) : string list =
+        let refusalFaults =
+            [ for r in authored.Refusals do
+                  if not (List.contains r.Name d.Refusals) then
+                      yield
+                          sprintf
+                              "the refusal `%s` is not one the kernel answers (%s)"
+                              r.Name
+                              (if d.Refusals.IsEmpty then
+                                   "it answers no refusal"
+                               else
+                                   String.concat ", " d.Refusals)
+
+                  if r.Check.IsSome then
+                      yield sprintf "the refusal `%s` carries a check, which an evaluator's refusal never does" r.Name ]
+
+        let seedFaults =
+            [ if authored.Seed <> d.Seed then
+                  yield
+                      sprintf
+                          "the card names the seed %s where the declaration names %s"
+                          (defaultArg authored.Seed "none")
+                          (defaultArg d.Seed "none")
+
+              match d.Seed with
+              | None -> ()
+              | Some seed ->
+                  match
+                      d.Members
+                      |> List.tryFind (fun m ->
+                          m.Name = seed
+                          && (match m.Kind with
+                              | MemberKind.Parameter(ParameterType.Integer _) -> true
+                              | _ -> false))
+                  with
+                  | None -> yield sprintf "the seed `%s` is not an integer argument of the call" seed
+                  | Some m when not m.Required ->
+                      yield sprintf "the seed `%s` is optional; a seed is a required argument" seed
+                  | Some _ -> ()
+
+                  if d.Exactness <> Exactness.Pinned then
+                      yield "a seeded card is bound to a Pinned kernel" ]
+
+        let nameFaults =
+            match pathSegments d.Path with
+            | None -> []
+            | Some _ ->
+                let id = id d.Path d.Operation
+                let tool = toolName id
+
+                [ if not (idSpelling.IsMatch id) then
+                      yield
+                          sprintf
+                              "the id `%s` is not spelled as an id is: a lower-case letter, then lower-case letters, digits, `.`, `-` and `_`"
+                              id
+
+                  if tool.Length > 64 then
+                      yield sprintf "the tool name `%s` is longer than 64 characters" tool ]
+
+        declarationFaults d @ prior @ refusalFaults @ seedFaults @ nameFaults
+
+    /// The card of a declaration every fault of which has been ruled out: identity, exactness and signature
+    /// from the declaration, the rest from the author's text, and one line of the card's assumptions for
+    /// each member the host program supplies or the document carries, which the author does not write.
+    let private assemble (d: Declaration) (authored: Authored) : MethodCard =
+        let meaning (m: Member) =
+            (authored.Arguments |> List.find (fun a -> a.Name = m.Name)).Meaning
+
+        let id = id d.Path d.Operation
+
+        let lines =
+            d.Members
+            |> List.choose (fun m ->
+                match m.Kind with
+                | MemberKind.Host -> Some(sprintf "the host program supplies `%s`: %s" m.Name (meaning m))
+                | MemberKind.Carried ->
+                    Some(
+                        sprintf
+                            "%s carries `%s` (%s%s): %s"
+                            d.Document
+                            m.Name
+                            m.Wire
+                            (if m.Required then "" else ", optional")
+                            (meaning m)
+                    )
+                | MemberKind.Parameter _
+                | MemberKind.Role _ -> None)
+
+        { Identity =
+            { Id = id
+              Version = authored.Version
+              DefinitionHash = definitionHash (definition d)
+              Binding = Binding.Kernel
+              Package = d.Package
+              Determinism =
+                match d.Seed, d.Exactness with
+                | Some _, _ -> Determinism.SeededReplayable
+                | None, Exactness.Pinned -> Determinism.Pinned
+                | None, Exactness.HostRounded -> Determinism.HostRounded
+              Exactness = Some d.Exactness }
+          Meaning =
+            { authored.Meaning with
+                Assumes = authored.Meaning.Assumes @ lines }
+          Applicability = authored.Applicability
+          Signature =
+            { ToolName = toolName id
+              Parameters =
+                d.Members
+                |> List.choose (fun m ->
+                    match m.Kind with
+                    | MemberKind.Parameter pt ->
+                        Some
+                            { Name = m.Name
+                              Meaning = meaning m
+                              Type = pt
+                              Required = m.Required
+                              Default = m.Default }
+                    | _ -> None)
+              Roles =
+                d.Members
+                |> List.choose (fun m ->
+                    match m.Kind with
+                    | MemberKind.Role(role, many, levels) ->
+                        Some
+                            { Role = role
+                              Meaning = meaning m
+                              Required = m.Required
+                              Many = many
+                              Levels = levels }
+                    | _ -> None)
+              Seed = d.Seed
+              Refusals = authored.Refusals }
+          Outputs = authored.Outputs
+          Interpretation = authored.Interpretation
+          Presentation = authored.Presentation
+          Examples = authored.Examples |> List.map _.Example }
+
     /// The card an author's text describes, its identity, exactness and signature derived from the
-    /// kernel; or every reason it cannot be.
+    /// kernel; or every reason it cannot be. The compiled operation is read into a declaration (its
+    /// parameters its members, its result type its shape) and the card is derived from that, as a declared
+    /// method's is.
     let card (kernel: Kernel) (authored: Authored) : Result<MethodCard, string list> =
         match kernel.Operations |> List.tryFind (fun (o, _) -> o = authored.Operation) with
         | None -> Error [ sprintf "%s publishes no operation `%s`" kernel.Package authored.Operation ]
@@ -288,116 +696,55 @@ module Derive =
                     else
                         []
 
-                let typed =
+                let read =
                     if not argumentFaults.IsEmpty then
                         []
                     else
                         List.zip parameters authored.Arguments
-                        |> List.choose (fun ((name, t), a) ->
-                            match a.Supply with
-                            | Supply.Host -> None
-                            | Supply.Call -> Some(a, parameterType name t None)
-                            | Supply.Bounded(lo, hi) -> Some(a, parameterType name t (Some(lo, hi))))
+                        |> List.map (fun ((name, t), a) ->
+                            (match a.Supply with
+                             | Supply.Host -> Ok MemberKind.Host
+                             | Supply.Call -> parameterType name t None |> Result.map MemberKind.Parameter
+                             | Supply.Bounded(lo, hi) ->
+                                 parameterType name t (Some(lo, hi)) |> Result.map MemberKind.Parameter)
+                            |> Result.map (fun kind ->
+                                { Name = name
+                                  Wire = typeName t
+                                  Kind = kind
+                                  Required = true
+                                  Default = None }))
 
                 let typeFaults =
-                    typed
-                    |> List.choose (fun (_, r) ->
-                        match r with
+                    read
+                    |> List.choose (function
                         | Error e -> Some e
                         | Ok _ -> None)
 
-                let callParameters =
-                    typed
-                    |> List.choose (fun (a, r) ->
-                        match r with
-                        | Ok pt ->
-                            Some
-                                { Name = a.Name
-                                  Meaning = a.Meaning
-                                  Type = pt
-                                  Required = true
-                                  Default = None }
-                        | Error _ -> None)
+                let declaration =
+                    { Package = kernel.Package
+                      Path = kernel.Package
+                      Operation = authored.Operation
+                      Exactness = exactness
+                      Members =
+                        read
+                        |> List.choose (function
+                            | Ok m -> Some m
+                            | Error _ -> None)
+                      Refusals = refusalNames returns
+                      Seed = authored.Seed
+                      Document = ""
+                      Shape = JStr(typeName returns) }
 
-                let admitted = refusalNames returns
+                match faults declaration authored (argumentFaults @ typeFaults) with
+                | [] -> Ok(assemble declaration authored)
+                | all -> Error all
 
-                let refusalFaults =
-                    [ for r in authored.Refusals do
-                          if not (List.contains r.Name admitted) then
-                              yield
-                                  sprintf
-                                      "the refusal `%s` is not one the kernel answers (%s)"
-                                      r.Name
-                                      (if admitted.IsEmpty then
-                                           "it answers no refusal"
-                                       else
-                                           String.concat ", " admitted)
-
-                          if r.Check.IsSome then
-                              yield
-                                  sprintf
-                                      "the refusal `%s` carries a check, which an evaluator's refusal never does"
-                                      r.Name ]
-
-                let seedFaults, determinism =
-                    match authored.Seed with
-                    | None ->
-                        [],
-                        (match exactness with
-                         | Exactness.Pinned -> Determinism.Pinned
-                         | Exactness.HostRounded -> Determinism.HostRounded)
-                    | Some seed ->
-                        let isInteger =
-                            callParameters
-                            |> List.exists (fun p ->
-                                p.Name = seed
-                                && (match p.Type with
-                                    | ParameterType.Integer _ -> true
-                                    | _ -> false))
-
-                        [ if not isInteger then
-                              yield sprintf "the seed `%s` is not an integer argument of the call" seed
-                          if exactness <> Exactness.Pinned then
-                              yield "a seeded card is bound to a Pinned kernel" ],
-                        Determinism.SeededReplayable
-
-                let id = id kernel.Package authored.Operation
-                let tool = toolName id
-
-                let nameFaults =
-                    if tool.Length > 64 then
-                        [ sprintf "the tool name `%s` is longer than 64 characters" tool ]
-                    else
-                        []
-
-                match argumentFaults @ typeFaults @ refusalFaults @ seedFaults @ nameFaults with
-                | [] ->
-                    let hosted =
-                        authored.Arguments
-                        |> List.filter (fun a -> a.Supply = Supply.Host)
-                        |> List.map (fun a -> sprintf "the host program supplies `%s`: %s" a.Name a.Meaning)
-
-                    Ok
-                        { Identity =
-                            { Id = id
-                              Version = authored.Version
-                              DefinitionHash = definitionHash (definition kernel.Package authored.Operation exactness m)
-                              Binding = Binding.Kernel
-                              Package = kernel.Package
-                              Determinism = determinism
-                              Exactness = Some exactness }
-                          Meaning =
-                            { authored.Meaning with
-                                Assumes = authored.Meaning.Assumes @ hosted }
-                          Applicability = authored.Applicability
-                          Signature =
-                            { ToolName = tool
-                              Parameters = callParameters
-                              Roles = []
-                              Seed = authored.Seed
-                              Refusals = authored.Refusals }
-                          Outputs = authored.Outputs
-                          Interpretation = authored.Interpretation
-                          Presentation = authored.Presentation
-                          Examples = authored.Examples |> List.map _.Example }
-                | faults -> Error faults
+    /// The card an author's text describes for a method declared as data, its identity, exactness,
+    /// signature and definition hash derived from the declaration; or every reason it cannot be. The text
+    /// names every declared member, in the declared order, each `Author.declared` (or `Author.host` for a
+    /// member the host program supplies); it may describe any of the declared refusals and no other, and
+    /// names the declared seed.
+    let declared (declaration: Declaration) (authored: Authored) : Result<MethodCard, string list> =
+        match faults declaration authored (textFaults declaration authored) with
+        | [] -> Ok(assemble declaration authored)
+        | all -> Error all

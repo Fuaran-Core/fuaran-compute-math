@@ -15,33 +15,67 @@ type RosterFinding =
     /// Two cards that derive one id.
     | SharedId of id: string
 
-/// The roster law over a set of packages, each its kernel and the cards written for it (D1000001.1).
+/// The methods a package publishes, each described by exactly one card (D1000012.1).
+[<RequireQualifiedAccess>]
+type Published =
+    /// A compiled package's methods: its kernel, the exactness table and the assembly it is read from.
+    | Compiled of Kernel
+    /// Methods declared as data, published by the package named; each declaration names that package.
+    | Declared of package: string * methods: Declaration list
+
+/// The roster law over a set of packages, each its methods and the cards written for them (D1000001.1,
+/// D1000012.1).
 [<RequireQualifiedAccess>]
 module Roster =
 
-    let private derived (sets: (Kernel * Authored list) list) =
-        [ for kernel, authored in sets do
-              let published = kernel.Operations |> List.map fst |> Set.ofList
+    let private package (methods: Published) =
+        match methods with
+        | Published.Compiled kernel -> kernel.Package
+        | Published.Declared(package, _) -> package
+
+    let private operations (methods: Published) =
+        match methods with
+        | Published.Compiled kernel -> kernel.Operations |> List.map fst
+        | Published.Declared(_, declarations) -> declarations |> List.map _.Operation
+
+    /// The card of a published operation: derived from its kernel, or from its one declaration.
+    let private card (methods: Published) (authored: Authored) =
+        match methods with
+        | Published.Compiled kernel -> Derive.card kernel authored
+        | Published.Declared(package, declarations) ->
+            match declarations |> List.filter (fun d -> d.Operation = authored.Operation) with
+            | [ d ] when d.Package = package -> Derive.declared d authored
+            | [ d ] -> Error [ sprintf "`%s` is declared under the package `%s`" d.Operation d.Package ]
+            | all -> Error [ sprintf "`%s` is declared %d times" authored.Operation all.Length ]
+
+    let private derived (sets: (Published * Authored list) list) =
+        [ for set, (methods, authored) in List.indexed sets do
+              let package = package methods
+              let published = operations methods
               let carded = authored |> List.map _.Operation
 
-              for op in kernel.Operations |> List.map fst do
+              for op in List.distinct published do
                   match carded |> List.filter ((=) op) |> List.length with
-                  | 0 -> yield Error(RosterFinding.Uncarded(kernel.Package, op))
+                  | 0 -> yield Error(RosterFinding.Uncarded(package, op))
                   | 1 -> ()
-                  | _ -> yield Error(RosterFinding.Repeated(kernel.Package, op))
+                  | _ -> yield Error(RosterFinding.Repeated(package, op))
 
               for a in authored do
-                  if not (published.Contains a.Operation) then
-                      yield Error(RosterFinding.Unpublished(kernel.Package, a.Operation))
+                  if not (List.contains a.Operation published) then
+                      yield Error(RosterFinding.Unpublished(package, a.Operation))
                   else
-                      match Derive.card kernel a with
-                      | Ok card -> yield Ok((kernel.Package, a.Operation), card)
-                      | Error reasons -> yield Error(RosterFinding.Underived(kernel.Package, a.Operation, reasons)) ]
+                      match card methods a with
+                      | Ok card -> yield Ok((set, a.Operation), card)
+                      | Error reasons -> yield Error(RosterFinding.Underived(package, a.Operation, reasons)) ]
 
-    /// Every breach of the law, in package order: uncarded and repeated operations in table order, then
-    /// unpublished and underivable cards in card order, then ids two operations derive alike (a repeated
-    /// card is reported once, as repeated).
-    let findings (sets: (Kernel * Authored list) list) : RosterFinding list =
+    let private compiled (sets: (Kernel * Authored list) list) =
+        sets |> List.map (fun (kernel, authored) -> Published.Compiled kernel, authored)
+
+    /// Every breach of the law over compiled and declared methods alike, in package order: uncarded and
+    /// repeated operations in table (or declaration) order, then unpublished and underivable cards in card
+    /// order, then ids two operations derive alike, across every set (a repeated card is reported once,
+    /// as repeated; two sets of one package are two sets).
+    let findingsOf (sets: (Published * Authored list) list) : RosterFinding list =
         let results = derived sets
 
         let cards =
@@ -63,20 +97,27 @@ module Roster =
              | Ok _ -> None))
         @ shared
 
-    /// The cards of the set, one per published operation in the order each package's table lists them; or
-    /// every breach of the law.
-    let derive (sets: (Kernel * Authored list) list) : Result<MethodCard list, RosterFinding list> =
-        match findings sets with
+    /// The cards of the set, one per published operation in the order each package's table (or
+    /// declaration list) gives them; or every breach of the law.
+    let deriveOf (sets: (Published * Authored list) list) : Result<MethodCard list, RosterFinding list> =
+        match findingsOf sets with
         | [] ->
             Ok
-                [ for kernel, authored in sets do
-                      for op, _ in kernel.Operations do
+                [ for methods, authored in sets do
+                      for op in List.distinct (operations methods) do
                           let a = authored |> List.find (fun a -> a.Operation = op)
 
-                          match Derive.card kernel a with
+                          match card methods a with
                           | Ok card -> yield card
                           | Error _ -> () ]
         | breaches -> Error breaches
+
+    /// Every breach of the law over compiled packages (`findingsOf`, each set its kernel).
+    let findings (sets: (Kernel * Authored list) list) : RosterFinding list = findingsOf (compiled sets)
+
+    /// The cards of a set of compiled packages, or every breach of the law (`deriveOf`, each set its kernel).
+    let derive (sets: (Kernel * Authored list) list) : Result<MethodCard list, RosterFinding list> =
+        deriveOf (compiled sets)
 
     /// One line per finding, for a message.
     let describe (finding: RosterFinding) : string =

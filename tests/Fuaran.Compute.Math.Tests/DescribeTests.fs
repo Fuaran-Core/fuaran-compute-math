@@ -22,6 +22,11 @@ namespace Fuaran.Compute.Tests
 //      raises the card's version before the file may be rewritten.
 //   6. Every worked example is a law vector this repository pins: the call is the vector's inputs and
 //      the result the vector's answer, bit for bit.
+//   7. A method DECLARED as data (compute#12, D1000012.1) derives a valid card with the declaration's
+//      identity, signature and hash, and a line for every carried member that its author did not write;
+//      a text or a declaration that does not match is refused with its reason; every part of the
+//      definition moves the hash; a compiled function and its declaration derive one card; and the
+//      roster law holds over declared methods beside compiled ones.
 // ---------------------------------------------------------------------------
 
 open System
@@ -468,6 +473,88 @@ module DescribeTests =
 
     let private faults (kernel: Kernel) (authored: Authored) =
         match Derive.card kernel authored with
+        | Ok _ -> []
+        | Error e -> e
+
+    // ── a method declared as data (compute#12) ───────────────────────────────────────────────────────
+
+    let private declaredMember name wire kind required dflt : Member =
+        { Name = name
+          Wire = wire
+          Kind = kind
+          Required = required
+          Default = dflt }
+
+    /// A synthetic step of a pipeline-like wire, reaching every kind of member: carried members required
+    /// and optional, parameters of each numeric type with bounds, a closed set with a default, a role of
+    /// many columns and an optional one of one, and a seed.
+    let private sampleRows: Declaration =
+        { Package = "Fuaran.Compute.Tests"
+          Path = "Fuaran.Compute"
+          Operation = "Step.sampleRows"
+          Exactness = Exactness.Pinned
+          Members =
+            [ declaredMember "keys" "names" MemberKind.Carried true None
+              declaredMember "k" "slot<int32>" (MemberKind.Parameter(ParameterType.Integer(Some 1, None))) true None
+              declaredMember
+                  "method"
+                  "string"
+                  (MemberKind.Parameter(ParameterType.String [ "first"; "spread" ]))
+                  false
+                  (Some(DefaultValue.String "first"))
+              declaredMember "level" "real" (MemberKind.Parameter(ParameterType.Number(Some 0.0, Some 1.0))) false None
+              declaredMember
+                  "predictors"
+                  "array of named expr"
+                  (MemberKind.Role(Role.Features, true, [ Level.Numeric ]))
+                  true
+                  None
+              declaredMember "weights" "string" (MemberKind.Role(Role.Weight, false, [])) false None
+              declaredMember "seed" "slot<int64>" (MemberKind.Parameter(ParameterType.Integer(None, None))) true None
+              declaredMember "offset" "expr" MemberKind.Carried false None ]
+          Refusals = [ "EmptyGroup"; "TooFew" ]
+          Seed = Some "seed"
+          Document = "the pipeline document"
+          Shape =
+            JObj
+                [ "$type", JStr "sampleRows"
+                  "members",
+                  JArr(
+                      [ "keys"; "k"; "method"; "level"; "predictors"; "weights"; "seed"; "offset" ]
+                      |> List.map JStr
+                  ) ] }
+
+    let private meanings =
+        Map
+            [ "keys", "the columns each sample is drawn within"
+              "k", "The rows drawn from each group."
+              "method", "How the rows are chosen."
+              "level", "The share of each group to keep."
+              "predictors", "The columns the rows are scored on."
+              "weights", "The column of row weights."
+              "seed", "The seed of the draw."
+              "offset", "an expression added to each score" ]
+
+    /// The author's text for a declaration: every member by `Author.declared`, in the declared order, and
+    /// the declared seed.
+    let private sampleCard (d: Declaration) : Authored =
+        { Author.card d.Operation "Draws rows from each group." "Which rows stand for each group?" with
+            Arguments =
+                d.Members
+                |> List.map (fun m ->
+                    Author.declared m.Name (Map.tryFind m.Name meanings |> Option.defaultValue "A member."))
+            Seed = d.Seed
+            Refusals = [ Author.refusal "EmptyGroup" "A group has no rows." "Drop the empty groups first." ]
+            Outputs = Author.result "The rows drawn." [ "row", "A row drawn." ]
+            Interpretation = Author.reading [] [ "Each group gives {k} rows." ] [] }
+
+    let private declaredCard (d: Declaration) (authored: Authored) =
+        match Derive.declared d authored with
+        | Ok c -> c
+        | Error e -> failtestf "the declared card did not derive: %s" (String.concat "; " e)
+
+    let private declaredFaults (d: Declaration) (authored: Authored) =
+        match Derive.declared d authored with
         | Ok _ -> []
         | Error e -> e
 
@@ -1122,4 +1209,520 @@ module DescribeTests =
                                       Double.Parse(w.Example.Result, Globalization.CultureInfo.InvariantCulture)
                                   ))
                                   (BitConverter.DoubleToInt64Bits v)
-                                  (sprintf "%s: the result is the vector %s's answer" a.Operation w.Vector) ]
+                                  (sprintf "%s: the result is the vector %s's answer" a.Operation w.Vector)
+
+              // ── 6. methods declared as data (compute#12, D1000012.1) ────────────────────────────────
+
+              testCase "a method declared as data derives a valid card with the declaration's identity and signature"
+              <| fun _ ->
+                  let card = declaredCard sampleRows (sampleCard sampleRows)
+
+                  Expect.equal
+                      (CardSchema.validate family.Value "card.schema.json" (MethodCard.toWire card))
+                      []
+                      "the declared card is a well-formed method-card/v1 card"
+
+                  Expect.equal (rules card) [] "the declared card keeps §12.1's rules"
+                  Expect.equal card.Identity.Id "compute.step.sample-rows" "the id is the declared path and operation"
+                  Expect.equal card.Signature.ToolName "compute_step_sample_rows" "the tool name is derived"
+                  Expect.equal card.Identity.Package "Fuaran.Compute.Tests" "the package is the declared package"
+                  Expect.equal card.Identity.Binding Binding.Kernel "the binding is kernel"
+                  Expect.equal card.Identity.Determinism Determinism.SeededReplayable "the declared seed seeds the card"
+                  Expect.equal card.Signature.Seed (Some "seed") "the seed is the declared one"
+
+                  Expect.equal
+                      card.Signature.Parameters
+                      [ { Name = "k"
+                          Meaning = "The rows drawn from each group."
+                          Type = ParameterType.Integer(Some 1, None)
+                          Required = true
+                          Default = None }
+                        { Name = "method"
+                          Meaning = "How the rows are chosen."
+                          Type = ParameterType.String [ "first"; "spread" ]
+                          Required = false
+                          Default = Some(DefaultValue.String "first") }
+                        { Name = "level"
+                          Meaning = "The share of each group to keep."
+                          Type = ParameterType.Number(Some 0.0, Some 1.0)
+                          Required = false
+                          Default = None }
+                        { Name = "seed"
+                          Meaning = "The seed of the draw."
+                          Type = ParameterType.Integer(None, None)
+                          Required = true
+                          Default = None } ]
+                      "the parameters are the declared parameters, in order, with their range, flag and default"
+
+                  Expect.equal
+                      card.Signature.Roles
+                      [ { Role = Role.Features
+                          Meaning = "The columns the rows are scored on."
+                          Required = true
+                          Many = true
+                          Levels = [ Level.Numeric ] }
+                        { Role = Role.Weight
+                          Meaning = "The column of row weights."
+                          Required = false
+                          Many = false
+                          Levels = [] } ]
+                      "the roles are the declared roles"
+
+                  Expect.equal
+                      card.Meaning.Assumes
+                      [ "the pipeline document carries `keys` (names): the columns each sample is drawn within"
+                        "the pipeline document carries `offset` (expr, optional): an expression added to each score" ]
+                      "every carried member is named, in a line the author did not write"
+
+                  Expect.equal
+                      card.Identity.DefinitionHash
+                      (Derive.definitionHash (Derive.definition sampleRows))
+                      "the hash is the declaration's definition"
+
+              testCase "the definition hash moves with every part of the declaration it is built from"
+              <| fun _ ->
+                  let hash (d: Declaration) =
+                      Derive.definitionHash (Derive.definition d)
+
+                  let at = hash sampleRows
+
+                  let rename (from: string) (into: string) (d: Declaration) =
+                      { d with
+                          Members =
+                              d.Members
+                              |> List.map (fun m -> if m.Name = from then { m with Name = into } else m) }
+
+                  let retype (name: string) (wire: string) (d: Declaration) =
+                      { d with
+                          Members =
+                              d.Members
+                              |> List.map (fun m -> if m.Name = name then { m with Wire = wire } else m) }
+
+                  for part, moved in
+                      [ "the package",
+                        { sampleRows with
+                            Package = "Fuaran.Compute.Other" }
+                        "the operation",
+                        { sampleRows with
+                            Operation = "Step.sampleRow" }
+                        "the exactness",
+                        { sampleRows with
+                            Exactness = Exactness.HostRounded }
+                        "a member's name", rename "level" "share" sampleRows
+                        "a member's type", retype "k" "slot<int64>" sampleRows
+                        "a member added",
+                        { sampleRows with
+                            Members =
+                                sampleRows.Members
+                                @ [ declaredMember "limit" "integer" MemberKind.Carried false None ] }
+                        "a member removed",
+                        { sampleRows with
+                            Members = sampleRows.Members |> List.filter (fun m -> m.Name <> "offset") }
+                        "the members' order",
+                        { sampleRows with
+                            Members = List.rev sampleRows.Members }
+                        "the wire shape",
+                        { sampleRows with
+                            Shape = JObj [ "$type", JStr "sampleRows" ] } ] do
+                      Expect.notEqual (hash moved) at (sprintf "%s moves the hash" part)
+
+                  for part, kept in
+                      [ "the path",
+                        { sampleRows with
+                            Path = "Fuaran.Compute.Steps" }
+                        "the document",
+                        { sampleRows with
+                            Document = "the document" }
+                        "the refusal names",
+                        { sampleRows with
+                            Refusals = [ "EmptyGroup" ] }
+                        "the seed", { sampleRows with Seed = None }
+                        "a member's kind and range",
+                        { sampleRows with
+                            Members =
+                                sampleRows.Members
+                                |> List.map (fun m ->
+                                    if m.Name = "k" then
+                                        { m with
+                                            Kind = MemberKind.Parameter(ParameterType.Integer(Some 2, Some 9)) }
+                                    else
+                                        m) } ] do
+                      Expect.equal (hash kept) at (sprintf "%s is the card's, not the definition's" part)
+
+              testCase "a compiled function and its declaration derive one card"
+              <| fun _ ->
+                  let kernel =
+                      probeKernel
+                          [ "DescribeProbe.checkedScale", Exactness.Pinned
+                            "DescribeProbe.shaped", Exactness.HostRounded ]
+
+                  let checkedScale =
+                      { Package = "Fuaran.Compute.Tests"
+                        Path = "Fuaran.Compute.Tests"
+                        Operation = "DescribeProbe.checkedScale"
+                        Exactness = Exactness.Pinned
+                        Members =
+                          [ declaredMember
+                                "x"
+                                "System.Double"
+                                (MemberKind.Parameter(ParameterType.Number(Some 0.0, None)))
+                                true
+                                None ]
+                        Refusals = [ "TooLarge"; "Negative" ]
+                        Seed = None
+                        Document = ""
+                        Shape = JStr(Derive.typeName typeof<Result<float, DescribeProbe.ProbeError>>) }
+
+                  let authored =
+                      { scaleCard "DescribeProbe.checkedScale" [ Author.bounded "x" "The number." (Some 0.0) None ] with
+                          Refusals = [ Author.refusal "Negative" "The number is negative." "Pass a number at least 0." ] }
+
+                  Expect.equal
+                      (declaredCard checkedScale authored)
+                      (derived kernel authored)
+                      "the compiled operation is its declaration: its parameters typed by CLR name, its result type its shape"
+
+                  let shaped =
+                      { checkedScale with
+                          Operation = "DescribeProbe.shaped"
+                          Exactness = Exactness.HostRounded
+                          Members =
+                              [ declaredMember
+                                    "m"
+                                    (Derive.typeName typeof<Fuaran.Compute.LinearAlgebra.Matrix>)
+                                    MemberKind.Host
+                                    true
+                                    None ]
+                          Refusals = []
+                          Shape = JStr "System.Int32" }
+
+                  let hosted = scaleCard "DescribeProbe.shaped" [ Author.host "m" "the matrix" ]
+
+                  Expect.equal
+                      (declaredCard shaped hosted)
+                      (derived kernel hosted)
+                      "a host-supplied parameter is a host member of the declaration"
+
+              testCase "a card that does not match its declaration is refused, with its reason"
+              <| fun _ ->
+                  let card = sampleCard sampleRows
+
+                  let withArguments (arguments: Argument list) = { card with Arguments = arguments }
+
+                  let isRefused (why: string) (d: Declaration) (a: Authored) =
+                      Expect.isNonEmpty (declaredFaults d a) why
+
+                  Expect.isEmpty (declaredFaults sampleRows card) "the matching text derives"
+
+                  isRefused
+                      "a member the declaration does not have"
+                      sampleRows
+                      (withArguments (card.Arguments @ [ Author.declared "extra" "More." ]))
+
+                  isRefused
+                      "a member left out"
+                      sampleRows
+                      (withArguments (card.Arguments |> List.filter (fun a -> a.Name <> "offset")))
+
+                  isRefused
+                      "a carried member left out"
+                      sampleRows
+                      (withArguments (card.Arguments |> List.filter (fun a -> a.Name <> "keys")))
+
+                  isRefused "the members out of order" sampleRows (withArguments (List.rev card.Arguments))
+
+                  let replace (name: string) (a: Argument) =
+                      withArguments (card.Arguments |> List.map (fun b -> if b.Name = name then a else b))
+
+                  isRefused
+                      "bounds the declaration does not state"
+                      sampleRows
+                      (replace "k" (Author.bounded "k" "Rows." (Some 2.0) None))
+
+                  isRefused
+                      "bounds on a carried member"
+                      sampleRows
+                      (replace "keys" (Author.bounded "keys" "Keys." (Some 0.0) None))
+
+                  isRefused
+                      "bounds on a closed set"
+                      sampleRows
+                      (replace "method" (Author.bounded "method" "How." (Some 0.0) None))
+
+                  isRefused "a parameter said to come from the host" sampleRows (replace "k" (Author.host "k" "rows"))
+
+                  isRefused
+                      "a carried member said to come from the host"
+                      sampleRows
+                      (replace "keys" (Author.host "keys" "keys"))
+
+                  Expect.isEmpty
+                      (declaredFaults sampleRows (replace "k" (Author.bounded "k" "Rows." (Some 1.0) None)))
+                      "the declared bounds repeated are no mismatch"
+
+                  isRefused
+                      "a refusal the declaration does not have"
+                      sampleRows
+                      { card with
+                          Refusals = [ Author.refusal "Overflow" "It overflows." "Use fewer rows." ] }
+
+                  isRefused
+                      "a refusal that carries a check"
+                      sampleRows
+                      { card with
+                          Refusals =
+                              [ { Author.refusal "TooFew" "Too few rows." "Draw fewer." with
+                                    Check = Some(Check.MinRows 2) } ] }
+
+                  isRefused "a seed the declaration does not name" sampleRows { card with Seed = None }
+                  isRefused "another seed" sampleRows { card with Seed = Some "k" }
+
+                  isRefused
+                      "another operation"
+                      sampleRows
+                      { card with
+                          Operation = "Step.sampleRow" }
+
+                  let hostMember =
+                      { sampleRows with
+                          Members =
+                              sampleRows.Members
+                              @ [ declaredMember "state" "generator" MemberKind.Host true None ] }
+
+                  isRefused
+                      "a host member the text says the call carries"
+                      hostMember
+                      (withArguments (card.Arguments @ [ Author.declared "state" "The generator." ]))
+
+                  let hosted =
+                      declaredCard hostMember (withArguments (card.Arguments @ [ Author.host "state" "the generator" ]))
+
+                  Expect.contains
+                      hosted.Meaning.Assumes
+                      "the host program supplies `state`: the generator"
+                      "a host member is an assumption"
+
+              testCase "a declaration no card can be written from is refused, with its reason"
+              <| fun _ ->
+                  let card = sampleCard sampleRows
+
+                  let replaceMember (name: string) (f: Member -> Member) =
+                      { sampleRows with
+                          Members = sampleRows.Members |> List.map (fun m -> if m.Name = name then f m else m) }
+
+                  let isRefused (why: string) (d: Declaration) =
+                      Expect.isNonEmpty (declaredFaults d (sampleCard d)) why
+
+                  isRefused
+                      "a required argument with a default"
+                      (replaceMember "k" (fun m ->
+                          { m with
+                              Default = Some(DefaultValue.Integer 3) }))
+
+                  isRefused
+                      "a default outside the range"
+                      (replaceMember "level" (fun m ->
+                          { m with
+                              Default = Some(DefaultValue.Number 2.0) }))
+
+                  isRefused
+                      "a default of another type"
+                      (replaceMember "level" (fun m ->
+                          { m with
+                              Default = Some(DefaultValue.Integer 1) }))
+
+                  isRefused
+                      "a default that is not admitted"
+                      (replaceMember "method" (fun m ->
+                          { m with
+                              Default = Some(DefaultValue.String "last") }))
+
+                  isRefused
+                      "a default on a carried member"
+                      (replaceMember "offset" (fun m ->
+                          { m with
+                              Default = Some(DefaultValue.String "0") }))
+
+                  isRefused
+                      "a default on a role"
+                      (replaceMember "weights" (fun m ->
+                          { m with
+                              Default = Some(DefaultValue.String "w") }))
+
+                  isRefused
+                      "bounds out of order"
+                      (replaceMember "level" (fun m ->
+                          { m with
+                              Kind = MemberKind.Parameter(ParameterType.Number(Some 1.0, Some 0.0)) }))
+
+                  isRefused
+                      "an integer's bounds out of order"
+                      (replaceMember "k" (fun m ->
+                          { m with
+                              Kind = MemberKind.Parameter(ParameterType.Integer(Some 5, Some 1)) }))
+
+                  isRefused
+                      "a bound that is not finite"
+                      (replaceMember "level" (fun m ->
+                          { m with
+                              Kind = MemberKind.Parameter(ParameterType.Number(Some nan, None)) }))
+
+                  isRefused
+                      "a name admitted twice"
+                      (replaceMember "method" (fun m ->
+                          { m with
+                              Kind = MemberKind.Parameter(ParameterType.String [ "first"; "first" ])
+                              Default = None }))
+
+                  isRefused
+                      "a parameter misspelled as an argument"
+                      (replaceMember "level" (fun m -> { m with Name = "Level" }))
+
+                  isRefused "a parameter named roles" (replaceMember "level" (fun m -> { m with Name = "roles" }))
+                  isRefused "a member with no wire type" (replaceMember "keys" (fun m -> { m with Wire = "" }))
+
+                  isRefused
+                      "a member declared twice"
+                      { sampleRows with
+                          Members =
+                              sampleRows.Members
+                              @ [ declaredMember "keys" "names" MemberKind.Carried true None ] }
+
+                  isRefused
+                      "a role declared twice"
+                      { sampleRows with
+                          Members =
+                              sampleRows.Members
+                              @ [ declaredMember "more" "names" (MemberKind.Role(Role.Features, true, [])) false None ] }
+
+                  isRefused "carried members with no document" { sampleRows with Document = " " }
+
+                  isRefused
+                      "a refusal declared twice"
+                      { sampleRows with
+                          Refusals = [ "EmptyGroup"; "EmptyGroup" ] }
+
+                  isRefused "no package" { sampleRows with Package = "" }
+                  isRefused "a path with no segment" { sampleRows with Path = "Fuaran" }
+
+                  isRefused
+                      "an operation that spells no id"
+                      { sampleRows with
+                          Operation = "Step.$sample" }
+
+                  isRefused "no operation" { sampleRows with Operation = "" }
+                  isRefused "no wire shape" { sampleRows with Shape = JObj [] }
+
+                  isRefused
+                      "a wire shape that cannot be written"
+                      { sampleRows with
+                          Shape = JFloat infinity }
+
+                  isRefused
+                      "a tool name past 64 characters"
+                      { sampleRows with
+                          Operation = "Step." + String.replicate 60 "a" }
+
+                  isRefused "a seed that is no integer argument" { sampleRows with Seed = Some "level" }
+                  isRefused "a seed that is optional" (replaceMember "seed" (fun m -> { m with Required = false }))
+
+                  isRefused
+                      "a seeded method over a host-rounded kernel"
+                      { sampleRows with
+                          Exactness = Exactness.HostRounded }
+
+                  Expect.isEmpty
+                      (declaredFaults
+                          { sampleRows with
+                              Seed = None
+                              Exactness = Exactness.HostRounded }
+                          { card with Seed = None })
+                      "an unseeded host-rounded method derives"
+
+              testCase "the roster law holds over declared methods beside compiled ones"
+              <| fun _ ->
+                  let kernel = probeKernel [ "DescribeProbe.scale", Exactness.Pinned ]
+
+                  let thinRows =
+                      { sampleRows with
+                          Operation = "Step.thinRows"
+                          Seed = None
+                          Members = sampleRows.Members |> List.filter (fun m -> m.Name <> "seed") }
+
+                  let compiled = Published.Compiled kernel, [ scaleCard "DescribeProbe.scale" xk ]
+                  let package = "Fuaran.Compute.Tests"
+
+                  let declared cards =
+                      Published.Declared(package, [ sampleRows; thinRows ]), cards
+
+                  let clean = [ compiled; declared [ sampleCard sampleRows; sampleCard thinRows ] ]
+
+                  Expect.equal (Roster.findingsOf clean) [] "the clean set breaks nothing"
+
+                  match Roster.deriveOf clean with
+                  | Ok cards ->
+                      Expect.equal
+                          (cards |> List.map _.Identity.Id)
+                          [ "compute.tests.describe-probe.scale"
+                            "compute.step.sample-rows"
+                            "compute.step.thin-rows" ]
+                          "one card per method, compiled and declared, in order"
+                  | Error findings -> failtestf "the clean set did not derive: %A" findings
+
+                  Expect.equal
+                      (Roster.findingsOf [ compiled; declared [ sampleCard sampleRows ] ])
+                      [ RosterFinding.Uncarded(package, "Step.thinRows") ]
+                      "a declared method with no card"
+
+                  let orphan =
+                      { sampleCard sampleRows with
+                          Operation = "Step.dropRows" }
+
+                  Expect.equal
+                      (Roster.findingsOf [ compiled; declared [ sampleCard sampleRows; sampleCard thinRows; orphan ] ])
+                      [ RosterFinding.Unpublished(package, "Step.dropRows") ]
+                      "a card naming no declared method"
+
+                  Expect.equal
+                      (Roster.findingsOf
+                          [ compiled
+                            declared [ sampleCard sampleRows; sampleCard sampleRows; sampleCard thinRows ] ])
+                      [ RosterFinding.Repeated(package, "Step.sampleRows") ]
+                      "a declared method with two cards"
+
+                  let asScale =
+                      { thinRows with
+                          Path = "Fuaran.Compute.Tests"
+                          Operation = "DescribeProbe.scale" }
+
+                  Expect.equal
+                      (Roster.findingsOf
+                          [ compiled
+                            Published.Declared(package, [ sampleRows; asScale ]),
+                            [ sampleCard sampleRows; sampleCard asScale ] ])
+                      [ RosterFinding.SharedId "compute.tests.describe-probe.scale" ]
+                      "a declared method and a compiled one that derive one id"
+
+                  match
+                      Roster.findingsOf
+                          [ compiled
+                            declared
+                                [ { sampleCard sampleRows with
+                                      Seed = None }
+                                  sampleCard thinRows ] ]
+                  with
+                  | [ RosterFinding.Underived(p, "Step.sampleRows", reasons) ] when p = package ->
+                      Expect.isNonEmpty reasons "the reason is carried"
+                  | other -> failtestf "the underivable card is named: %A" other
+
+                  match
+                      Roster.findingsOf
+                          [ Published.Declared("Fuaran.Compute.Other", [ sampleRows ]), [ sampleCard sampleRows ] ]
+                  with
+                  | [ RosterFinding.Underived(_, "Step.sampleRows", _) ] -> ()
+                  | other -> failtestf "a method declared under another package is refused: %A" other
+
+                  Expect.equal
+                      (Roster.findings [ kernel, [ scaleCard "DescribeProbe.scale" xk ] ])
+                      (Roster.findingsOf [ compiled ])
+                      "the compiled law is the law over compiled methods" ]

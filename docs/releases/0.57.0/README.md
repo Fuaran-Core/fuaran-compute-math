@@ -1,0 +1,5 @@
+## 0.57.0 — DRAFT
+
+The slot opened by compute#12, the first change after `v0.56.0`. `Fuaran.Compute.Describe` gains a second way to derive
+a card: from a method declared as data ([`D1000012.1`](../../decisions/D1000012.1.md)). No public member of `0.56.0` is
+removed or changed, and no card of `0.56.0` moves.

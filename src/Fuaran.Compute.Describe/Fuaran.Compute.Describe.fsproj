@@ -4,14 +4,14 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <PackageId>Fuaran.Compute.Describe</PackageId>
-    <Description>Fuaran.Compute.Describe — a method card for every method the Fuaran.Compute mathematics packages publish: what it does, when it applies, its arguments, how to read its answer and what must not be claimed from it, in the published method card format (method-card/v1), so a host can offer a method to an assistant without writing that text itself. Each card's identity, exactness and signature are derived from its kernel — the package's exactness table and the compiled operation — and every published operation has exactly one card. The card record, its canonical wire form and hash, the derivation and the roster law are public, for a package that ships cards of its own. .NET only: the derivation reads compiled metadata.</Description>
+    <Description>Fuaran.Compute.Describe — a method card for every method the Fuaran.Compute mathematics packages publish: what it does, when it applies, its arguments, how to read its answer and what must not be claimed from it, in the published method card format (method-card/v1), so a host can offer a method to an assistant without writing that text itself. Each card's identity, exactness and signature are derived from its kernel — the package's exactness table and the compiled operation — and every published operation has exactly one card. The card record, its canonical wire form and hash, the derivation and the roster law are public, for a package that ships cards of its own, whether its methods are compiled functions or declared as data (a case of a closed union named by its wire spelling). .NET only: the derivation reads compiled metadata.</Description>
   </PropertyGroup>
   <ItemGroup>
     <!-- The card record: the published format's eight parts. -->
     <Compile Include="MethodCard.fs" />
     <!-- The canonical wire form and the card's hash. -->
     <Compile Include="CardWire.fs" />
-    <!-- Identity, exactness and signature derived from a kernel, and what an author writes. -->
+    <!-- Identity, exactness and signature derived from a kernel or a declaration, and what an author writes. -->
     <Compile Include="Derivation.fs" />
     <!-- The roster law: one card per published operation, and no card naming none. -->
     <Compile Include="Roster.fs" />
