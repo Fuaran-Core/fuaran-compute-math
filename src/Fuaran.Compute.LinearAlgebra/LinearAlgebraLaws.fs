@@ -1180,9 +1180,6 @@ module LinearAlgebraLaws =
         | Ok v -> v
         | Error e -> failwithf "the eigenvalues of a drawn matrix were refused: %A" e
 
-    /// The cap `Eigenvalues.ofMatrix` runs at.
-    let private eigenCap (n: int) : int = 30 * max 10 n
-
     /// A square matrix of order `n` of a drawn kind: dense; dense and then scaled as `D⁻¹ · A · D` by
     /// drawn powers of two, exactly; small whole numbers with many zeros, where eigenvalues repeat and
     /// matrices are defective; upper Hessenberg; or a permutation with drawn signs, whose eigenvalues
@@ -1240,67 +1237,86 @@ module LinearAlgebraLaws =
                 else
                     true))
 
-    /// The balanced matrix of a run, each entry rounded once.
+    /// The balanced matrix of one component of a run: its own rows and columns, each entry rounded once.
     let private balanced (a: Matrix) (s: EigenSteps) : Matrix =
-        Matrix.init a.Rows a.Cols (fun i j -> Binary.ldexp a[i, j] (s.Shifts[j] - s.Shifts[i]))
+        let m = s.Rows.Length
+        Matrix.init m m (fun i j -> Binary.ldexp a[s.Rows[i], s.Rows[j]] (s.Shifts[j] - s.Shifts[i]))
 
-    /// The eigenvalues are those of a matrix within the method's backward error of the balanced matrix
-    /// `B`, so their sum is its trace within `64 · n² · u · ‖B‖` and their product its determinant within
-    /// `64 · n² · u · ‖B‖ⁿ`, `‖B‖` the Frobenius norm; the imaginary parts cancel exactly in order. The
-    /// determinant is LU's.
+    /// The eigenvalues of each component are those of a matrix within the method's backward error of its
+    /// balanced matrix `B`, of order `m`: their sum is its trace within `64 · m² · u · ‖B‖` and their
+    /// product its determinant within `64 · m² · u · ‖B‖ᵐ`, `‖B‖` the Frobenius norm; the imaginary parts
+    /// cancel exactly in order. The determinant is LU's. The components' orders sum to the matrix's.
     let private eigenSumAndProduct (d: Draw) =
         let n = d.Int 1 8
         let a = eigenMatrix d n
-        let e, steps = Eigenvalues.solve (eigenCap n) false false a |> eok
-        let b = balanced a steps
+        let e, steps = Eigenvalues.solveBy Eigenvalues.standingCap false false a |> eok
         let re, im = vecBits e.Real, vecBits e.Imaginary
-        let mutable squares = 0.0
-        let mutable trace = 0.0
+        let mutable at = 0
+        let mutable held = wellFormed n e
+        let mutable said = ""
 
-        for i in 0 .. n - 1 do
-            trace <- trace + b[i, i]
+        for s in steps do
+            let m = s.Rows.Length
+            let b = balanced a s
+            let mutable squares = 0.0
+            let mutable trace = 0.0
 
-            for j in 0 .. n - 1 do
-                squares <- squares + b[i, j] * b[i, j]
+            for i in 0 .. m - 1 do
+                trace <- trace + b[i, i]
 
-        let frobenius = sqrt squares
-        let mutable power = 1.0
-        let mutable pr = 1.0
-        let mutable pi = 0.0
+                for j in 0 .. m - 1 do
+                    squares <- squares + b[i, j] * b[i, j]
 
-        for k in 0 .. n - 1 do
-            power <- power * frobenius
-            let r = pr * re[k] - pi * im[k]
-            let i = pr * im[k] + pi * re[k]
-            pr <- r
-            pi <- i
+            let frobenius = sqrt squares
+            let mutable power = 1.0
+            let mutable pr = 1.0
+            let mutable pi = 0.0
+            let mutable sum = 0.0
+            let mutable turn = 0.0
 
-        let det =
-            let t = LU.factor b |> fok |> LU.determinant
-            Binary.ldexp (float t.Sign * t.Significand) t.Exponent
+            for k in at .. at + m - 1 do
+                power <- power * frobenius
+                let r = pr * re[k] - pi * im[k]
+                let i = pr * im[k] + pi * re[k]
+                pr <- r
+                pi <- i
+                sum <- sum + re[k]
+                turn <- turn + im[k]
 
-        let eps = 64.0 * float (n * n) * u
+            let det =
+                let t = LU.factor b |> fok |> LU.determinant
+                Binary.ldexp (float t.Sign * t.Significand) t.Exponent
 
-        check
-            (wellFormed n e
-             && abs (Array.fold (+) 0.0 re - trace) <= eps * frobenius
-             && Array.fold (+) 0.0 im = 0.0
-             && abs (pr - det) <= eps * power
-             && abs pi <= eps * power)
-            (fun () ->
-                sprintf
-                    "eigenvalues of order %d: sum %g against trace %g, product %g + %gi against determinant %g, at norm %g"
-                    n
-                    (Array.fold (+) 0.0 re)
-                    trace
-                    pr
-                    pi
-                    det
-                    frobenius)
+            let eps = 64.0 * float (m * m) * u
 
-    /// An upper triangle answers its diagonal in order, bit for bit (a zero as `+0`), with no iteration
-    /// and a split at every row from the last, whatever lies above the diagonal and wherever in the
-    /// double range its entries are. And the reduction leaves an upper Hessenberg matrix as it is.
+            if
+                not (
+                    abs (sum - trace) <= eps * frobenius
+                    && turn = 0.0
+                    && abs (pr - det) <= eps * power
+                    && abs pi <= eps * power
+                )
+            then
+                held <- false
+
+                said <-
+                    sprintf
+                        "a component of order %d: sum %g against trace %g, product %g + %gi against determinant %g, at norm %g"
+                        m
+                        sum
+                        trace
+                        pr
+                        pi
+                        det
+                        frobenius
+
+            at <- at + m
+
+        check (held && at = n) (fun () -> sprintf "eigenvalues of order %d: %s" n said)
+
+    /// An upper triangle answers its diagonal in order, bit for bit (a zero as `+0`), with no iteration,
+    /// every row a component of its own, whatever lies above the diagonal and wherever in the double range
+    /// its entries are. And the reduction leaves each component of an upper Hessenberg matrix as it is.
     let private eigenOfTriangle (d: Draw) =
         let n = d.Int 0 8
         let special = [| 0.0; -0.0; 1.0; -1.0; Double.MaxValue; Double.Epsilon |]
@@ -1308,31 +1324,32 @@ module LinearAlgebraLaws =
         let cells = Array.init (n * n) (fun _ -> anywhere d special)
 
         let t = Matrix.init n n (fun i j -> if i > j then 0.0 else cells[j * n + i])
-        let e, steps = Eigenvalues.solve (eigenCap n) false true t |> eok
+        let e, steps = Eigenvalues.solveBy Eigenvalues.standingCap false true t |> eok
         let positive (x: float) = if x = 0.0 then 0.0 else x
         let diagonal = Array.init n (fun k -> positive t[k, k])
-
-        let splits =
-            Array.init (3 * n) (fun k ->
-                match k % 3 with
-                | 0 -> 0
-                | 1 -> n - 1 - k / 3
-                | _ -> 1)
 
         let h = eigenMatrix d n
 
         let hess = Matrix.init n n (fun i j -> if i > j + 1 then 0.0 else h[i, j])
 
-        let _, hsteps = Eigenvalues.solve (eigenCap n) false true hess |> eok
-        let hb = balanced hess hsteps
+        let _, hsteps = Eigenvalues.solveBy Eigenvalues.standingCap false true hess |> eok
+
+        let alone =
+            steps.Length = n
+            && Array.forall id (Array.init n (fun k -> steps[k].Rows = [| k |] && steps[k].Splits = [| 0; 0; 1 |]))
+
+        let unreduced =
+            hsteps
+            |> Array.forall (fun s ->
+                sameBits s.Hessenberg (Array.map positive (Matrix.toColumnMajor (balanced hess s))))
 
         check
             (wellFormed n e
              && sameBits (vecBits e.Real) diagonal
              && sameBits (vecBits e.Imaginary) (Array.zeroCreate n)
              && e.Iterations = 0
-             && steps.Splits = splits
-             && sameBits hsteps.Hessenberg (Array.map positive (Matrix.toColumnMajor hb)))
+             && alone
+             && unreduced)
             (fun () -> sprintf "an upper triangle or a Hessenberg matrix of order %d was not answered as it stands" n)
 
     /// Every entry multiplied by one power of two multiplies every eigenvalue by it, bit for bit, in the
@@ -1374,7 +1391,12 @@ module LinearAlgebraLaws =
             | 1 -> eigenSpread d n 520
             | _ -> eigenMatrix d n
 
-        let cap = if d.Unit() < 0.0 then d.Int 0 8 else eigenCap n
+        let cap =
+            if d.Unit() < 0.0 then
+                d.Int 0 8
+            else
+                Eigenvalues.standingCap n
+
         let plain = Eigenvalues.solve cap false false a
         let kept = Eigenvalues.solve cap false true a
         let wide = Eigenvalues.solve cap true true a
@@ -1388,11 +1410,17 @@ module LinearAlgebraLaws =
                 && sameBits (vecBits e1.Imaginary) (vecBits e3.Imaginary)
                 && e1.Iterations = e2.Iterations
                 && e1.Iterations = e3.Iterations
-                && s1.Splits = s2.Splits
-                && s1.Splits = s3.Splits
-                && s1.Shifts = s3.Shifts
-                && s3.Wide
-                && sameBits s2.Hessenberg s3.Hessenberg
+                && s1.Length = s2.Length
+                && s1.Length = s3.Length
+                && Array.forall
+                    id
+                    (Array.init s1.Length (fun c ->
+                        s1[c].Rows = s3[c].Rows
+                        && s1[c].Splits = s2[c].Splits
+                        && s1[c].Splits = s3[c].Splits
+                        && s1[c].Shifts = s3[c].Shifts
+                        && s3[c].Wide
+                        && sameBits s2[c].Hessenberg s3[c].Hessenberg))
             | Error x, Error y, Error z -> x = y && y = z
             | _ -> false
 
@@ -1570,6 +1598,177 @@ module LinearAlgebraLaws =
 
         check held (fun () -> sprintf "[[%g, %g], [%g, %g]] was not answered or refused truly" a b c dd)
 
+    /// Whether two answers are one: the same bits and iterations, or the same refusal.
+    let private sameAnswer (x: Result<Eigenvalues, EigenError>) (y: Result<Eigenvalues, EigenError>) : bool =
+        match x, y with
+        | Ok e, Ok f ->
+            sameBits (vecBits e.Real) (vecBits f.Real)
+            && sameBits (vecBits e.Imaginary) (vecBits f.Imaginary)
+            && e.Iterations = f.Iterations
+        | Error p, Error q -> p = q
+        | _ -> false
+
+    /// An entry between two components is not read. The rows are dealt into up to four groups; within a
+    /// group every entry is non-zero, so each group is one component, and between groups entries stand
+    /// only from a lower group to a higher, so no two groups join. Whatever stands there (nothing, an
+    /// ordinary value, `1e100`, the largest double, the least subnormal), the answer is the same bits, the
+    /// same iterations or the same refusal, at the standing cap and at a drawn small one; and it is each
+    /// group's own block answered alone by the same call, the groups in the order of their lowest rows. One group in five
+    /// sits at the top of the double range, where its own eigenvalues may be beyond it.
+    let private eigenLinksAreNotRead (d: Draw) =
+        let n = d.Int 2 8
+        let groups = min 4 n
+        let group = Array.init n (fun _ -> d.Int 0 (groups - 1))
+        let lift = Array.init groups (fun _ -> if d.Unit() < -0.6 then 1021 else d.Int -3 3)
+
+        let own =
+            Array.init (n * n) (fun _ ->
+                let v = d.Unit()
+                if v = 0.0 then 1.0 else v)
+
+        let links =
+            [| 0.0
+               1.0
+               -1e12
+               1e20
+               -1e100
+               Double.MaxValue
+               -Double.MaxValue
+               Double.Epsilon |]
+
+        let link () =
+            Array.init (n * n) (fun _ ->
+                if d.Unit() < 0.3 then
+                    links[d.Int 0 (links.Length - 1)]
+                else
+                    d.Unit())
+
+        let first = link ()
+        let second = link ()
+
+        let build (between: float[]) =
+            Matrix.init n n (fun i j ->
+                if group[i] = group[j] then
+                    Binary.ldexp own[j * n + i] lift[group[i]]
+                elif group[i] < group[j] then
+                    between[j * n + i]
+                else
+                    0.0)
+
+        let a = build first
+        let b = build second
+        let none = build (Array.zeroCreate (n * n))
+        // At a drawn small cap, the same for every component, or at the standing one, each component's own.
+        let cap = if d.Unit() < 0.0 then d.Int 0 8 else -1
+
+        let ask (m: Matrix) =
+            if cap < 0 then
+                Eigenvalues.ofMatrix m
+            else
+                Eigenvalues.ofMatrixWithin cap m
+
+        // Each group's block alone, the groups in the order of their lowest rows, side by side: the first
+        // block that does not converge refuses, naming the iterations before it and its own; else the
+        // lowest position beyond the range refuses; else the answers stand side by side.
+        let re = Array.zeroCreate<float> n
+        let im = Array.zeroCreate<float> n
+        let seen = Array.zeroCreate<bool> groups
+        let mutable at = 0
+        let mutable iterations = 0
+        let mutable counted = true
+        let mutable beyond = -1
+        let mutable stalled = -1
+
+        for i in 0 .. n - 1 do
+            if not seen[group[i]] && stalled < 0 then
+                seen[group[i]] <- true
+                let rows = Array.filter (fun r -> group[r] = group[i]) (Array.init n id)
+                let m = rows.Length
+                let block = Matrix.init m m (fun p q -> a[rows[p], rows[q]])
+
+                match ask block with
+                | Ok e ->
+                    let er, ei = vecBits e.Real, vecBits e.Imaginary
+
+                    for k in 0 .. m - 1 do
+                        re[at + k] <- er[k]
+                        im[at + k] <- ei[k]
+
+                    iterations <- iterations + e.Iterations
+                | Error(EigenError.NotConverged k) -> stalled <- iterations + k
+                | Error(EigenError.Overflow k) ->
+                    // The iterations this block ran are not answered with its refusal.
+                    counted <- false
+
+                    if beyond < 0 then
+                        beyond <- at + k
+                | Error _ -> stalled <- Int32.MaxValue
+
+                at <- at + m
+
+        let got = ask a
+
+        let alone =
+            match got with
+            | Error(EigenError.NotConverged k) -> stalled >= 0 && (k = stalled || not counted)
+            | Error(EigenError.Overflow k) -> stalled < 0 && k = beyond
+            | Ok e ->
+                stalled < 0
+                && beyond < 0
+                && sameBits (vecBits e.Real) re
+                && sameBits (vecBits e.Imaginary) im
+                && e.Iterations = iterations
+            | Error _ -> false
+
+        check (sameAnswer got (ask b) && sameAnswer got (ask none) && alone) (fun () ->
+            sprintf
+                "an entry between components of an order-%d matrix was read, at cap %d (the standing one where negative)"
+                n
+                cap)
+
+    /// A triangular matrix with its rows and columns reordered together answers exactly its own diagonal,
+    /// position by position (a zero as `+0`), with no iteration and at a cap of none, whatever its other
+    /// entries are and wherever in the double range any entry is: every row is a component of its own.
+    let private eigenOfReorderedTriangle (d: Draw) =
+        let n = d.Int 0 8
+
+        let special =
+            [| 0.0
+               -0.0
+               1.0
+               -1.0
+               Double.MaxValue
+               -Double.MaxValue
+               Double.Epsilon
+               1e20 |]
+
+        let cells = Array.init (n * n) (fun _ -> anywhere d special)
+        let p = Array.init n id
+
+        for i in 0 .. n - 2 do
+            let j = d.Int i (n - 1)
+            let t = p[i]
+            p[i] <- p[j]
+            p[j] <- t
+
+        let a =
+            Matrix.init n n (fun i j -> if p[i] > p[j] then 0.0 else cells[p[j] * n + p[i]])
+
+        let positive (x: float) = if x = 0.0 then 0.0 else x
+        let diagonal = Array.init n (fun k -> positive a[k, k])
+
+        let exact (r: Result<Eigenvalues, EigenError>) =
+            match r with
+            | Ok e ->
+                wellFormed n e
+                && sameBits (vecBits e.Real) diagonal
+                && sameBits (vecBits e.Imaginary) (Array.zeroCreate n)
+                && e.Iterations = 0
+            | Error _ -> false
+
+        check (exact (Eigenvalues.ofMatrix a) && exact (Eigenvalues.ofMatrixWithin 0 a)) (fun () ->
+            sprintf "a reordered triangle of order %d did not answer its diagonal" n)
+
     /// Every refusal, reached by a drawn input and answered as stated: a matrix that is not square, with
     /// its shape; the first entry that is not finite, in column-major order; a cap of no iterations on a
     /// matrix that needs one, with none run, and a cap of one, with the iterations run named; and an
@@ -1670,5 +1869,9 @@ module LinearAlgebraLaws =
           "a fold written over an arithmetic is the doubles' own, byte for byte", foldsAreOneFold
           "a matrix from the whole double range has well-formed eigenvalues or one beyond the range", eigenStaysFinite
           "an order-two matrix anywhere in the double range is answered or refused truly", eigenOfOrderTwo
-          "every eigenvalue refusal is answered as stated", eigenRefusals ]
+          "every eigenvalue refusal is answered as stated", eigenRefusals
+          // compute#6, the components (D1000006.1 item 3).
+          "an entry between two components of a matrix changes no bit of its eigenvalues", eigenLinksAreNotRead
+          "a triangular matrix with its rows and columns reordered answers exactly its diagonal",
+          eigenOfReorderedTriangle ]
         |> List.map (fun (name, body) -> name, law seed count body)

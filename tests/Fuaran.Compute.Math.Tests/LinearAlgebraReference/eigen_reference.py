@@ -7,18 +7,24 @@ nothing here is installed into the system Python and the environment is never co
 It reads the committed law vectors, `conformance/laws/linear-algebra-laws.json`, and for every eigenvalue
 vector the package answered (`eigenvalues`, `eigenvaluesWithin`, `eigenvalueSteps`) forms the eigenvalues of
 the vector's own input at 120 digits. The matrix is the doubles the vector carries, read exactly, whatever
-their exponents. mpmath's `eig` does not balance, and 120 digits do not span a matrix whose entries run
-from 2^-500 to 2^500, so `eig` is given B, the input under the balancing the decision pins (item 3), formed
-here exactly by the same integer steps: B is an exact similarity of the input by powers of two, so its
-eigenvalues are the input's. (A defective matrix of order n is found there to about 120 / n digits, which
-is the truth to more digits than a double holds for every vector here.) Each vector is then measured:
+their exponents. Its rows are first sorted into the strongly connected components of its non-zero pattern,
+found here from the definition (two rows are together where each reaches the other through non-zero
+entries), and taken in the order of their lowest rows: the eigenvalues of the matrix are those of the
+components' own blocks, exactly, and the package's answer is read component by component in that order.
+mpmath's `eig` does not balance, and 120 digits do not span a block whose entries run from 2^-500 to 2^500,
+so `eig` is given B, a component's block under the balancing the decision pins (item 3), formed here exactly
+by the same integer steps: B is an exact similarity of the block by powers of two, so its eigenvalues are
+the block's. (A defective block of order n is found there to about 120 / n digits, which is the truth to
+more digits than a double holds for every vector here.) Each vector is then measured, the worst of its
+components:
 
   iterations  the QR iterations the package ran, read from the vector;
   forward     the largest distance of a package eigenvalue from the reference eigenvalue it is matched with
               (nearest first), over the largest reference magnitude;
   backward    the largest, over the package's eigenvalues, of the smallest singular value of B - lambda I
-              over the Frobenius norm of B, at 120 digits: the size of the perturbation of the balanced
-              matrix B that makes lambda an exact eigenvalue;
+              over the Frobenius norm of B, at 120 digits: the size of the perturbation of the component's
+              balanced block B that makes lambda an exact eigenvalue (for a block of zeros, the distance
+              itself, which must be nothing);
   pairs       whether every complex eigenvalue sits beside its exact conjugate, positive imaginary part first.
 
 A vector whose answer holds a subnormal part is marked `*`: that part was rounded to the subnormal grid at
@@ -89,6 +95,22 @@ def read_square(cell):
     return [[of_hex(data[j * n + i]) for j in range(n)] for i in range(n)]
 
 
+def components(a, n):
+    """The strongly connected components of the non-zero pattern, from the definition, by lowest row."""
+    reach = [[i == j or a[i][j] != 0.0 for j in range(n)] for i in range(n)]
+    for k in range(n):
+        for i in range(n):
+            if reach[i][k]:
+                for j in range(n):
+                    if reach[k][j]:
+                        reach[i][j] = True
+    parts = []
+    for i in range(n):
+        if not any(reach[i][j] and reach[j][i] for j in range(i)):
+            parts.append([j for j in range(n) if reach[i][j] and reach[j][i]])
+    return parts
+
+
 def measure(vector):
     a = read_square(vector["input"]["a"])
     n = len(a)
@@ -96,31 +118,43 @@ def measure(vector):
     got = [mpc(of_hex(r), of_hex(i)) for r, i in zip(value["real"], value["imaginary"])]
     if n == 0:
         return None
-    d, sweeps = balance(a, n)
-    b = matrix(n, n)
-    for i in range(n):
-        for j in range(n):
-            b[i, j] = mpf(a[i][j]) * mpf(2) ** (d[j] - d[i])
-    reference = eig(b, left=False, right=False)
-    largest = max(fabs(z) for z in reference)
-    used = [False] * n
+    sweeps = 0
     forward = mpf(0)
-    for g in got:
-        best = None
-        for t in range(n):
-            if not used[t] and (best is None or fabs(reference[t] - g) < fabs(reference[best] - g)):
-                best = t
-        used[best] = True
-        forward = max(forward, fabs(reference[best] - g))
-    forward = forward / largest if largest != 0 else forward
-    norm = sqrt(sum(b[i, j] ** 2 for i in range(n) for j in range(n)))
     backward = mpf(0)
-    if norm != 0:
-        for g in got:
+    reference = []
+    at = 0
+    parts = components(a, n)
+    for rows in parts:
+        m = len(rows)
+        block = [[a[i][j] for j in rows] for i in rows]
+        d, swept = balance(block, m)
+        sweeps = max(sweeps, swept)
+        b = matrix(m, m)
+        for i in range(m):
+            for j in range(m):
+                b[i, j] = mpf(block[i][j]) * mpf(2) ** (d[j] - d[i])
+        found = eig(b, left=False, right=False)
+        reference.extend(found)
+        mine = got[at:at + m]
+        at += m
+        largest = max(fabs(z) for z in found)
+        used = [False] * m
+        worst = mpf(0)
+        for g in mine:
+            best = None
+            for t in range(m):
+                if not used[t] and (best is None or fabs(found[t] - g) < fabs(found[best] - g)):
+                    best = t
+            used[best] = True
+            worst = max(worst, fabs(found[best] - g))
+        forward = max(forward, worst / largest if largest != 0 else worst)
+        norm = sqrt(sum(b[i, j] ** 2 for i in range(m) for j in range(m)))
+        for g in mine:
             shifted = b.copy()
-            for i in range(n):
+            for i in range(m):
                 shifted[i, i] = shifted[i, i] - g
-            backward = max(backward, min(svd_c(shifted, compute_uv=False)) / norm)
+            least = min(svd_c(shifted, compute_uv=False))
+            backward = max(backward, least / norm if norm != 0 else least)
     pairs = True
     for k in range(n):
         im = of_hex(value["imaginary"][k])
@@ -129,9 +163,9 @@ def measure(vector):
                 and value["real"][k + 1] == value["real"][k]
         elif im < 0.0:
             pairs = pairs and k > 0 and of_hex(value["imaginary"][k - 1]) > 0.0
-    parts = [of_hex(h) for h in value["real"] + value["imaginary"]]
-    subnormal = any(0.0 < abs(x) < 2.2250738585072014e-308 for x in parts)
-    return n, value["iterations"], sweeps, forward, backward, pairs, reference, subnormal
+    values = [of_hex(h) for h in value["real"] + value["imaginary"]]
+    subnormal = any(0.0 < abs(x) < 2.2250738585072014e-308 for x in values)
+    return n, len(parts), value["iterations"], sweeps, forward, backward, pairs, reference, subnormal
 
 
 def main():
@@ -140,7 +174,8 @@ def main():
     with open(path, encoding="utf-8") as f:
         document = json.load(f)
     if wanted is None:
-        print("%-44s %3s %5s %6s %10s %10s %s" % ("vector", "n", "its", "sweeps", "forward", "backward", "pairs"))
+        print("%-48s %3s %5s %5s %6s %10s %10s %s" % (
+            "vector", "n", "parts", "its", "sweeps", "forward", "backward", "pairs"))
     worst = mpf(0)
     for vector in document["vectors"]:
         if vector["op"] not in ("eigenvalues", "eigenvaluesWithin", "eigenvalueSteps"):
@@ -152,16 +187,16 @@ def main():
         measured = measure(vector)
         if measured is None:
             continue
-        n, iterations, sweeps, forward, backward, pairs, reference, subnormal = measured
+        n, parts, iterations, sweeps, forward, backward, pairs, reference, subnormal = measured
         if wanted is not None:
             for z in sorted(reference, key=lambda z: (z.real, z.imag)):
                 print(nstr(z.real, 17), nstr(z.imag, 17))
             continue
         if not subnormal:
             worst = max(worst, backward)
-        print("%-44s %3d %5d %6d %10s %10s %s%s" % (
-            vector["id"], n, iterations, sweeps, nstr(forward, 3), nstr(backward, 3), "yes" if pairs else "NO",
-            " *" if subnormal else ""))
+        print("%-48s %3d %5d %5d %6d %10s %10s %s%s" % (
+            vector["id"], n, parts, iterations, sweeps, nstr(forward, 3), nstr(backward, 3),
+            "yes" if pairs else "NO", " *" if subnormal else ""))
     if wanted is None:
         print("worst backward error: %s (2^-53 is %s)" % (nstr(worst, 3), nstr(mpf(2) ** -53, 3)))
 

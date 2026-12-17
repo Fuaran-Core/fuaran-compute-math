@@ -6,10 +6,14 @@ open Fuaran.Core
 //  compute#6 — the eigenvalues of a general real square matrix
 //  (docs/decisions/D1000006.1.md).
 //
-//  The method is DEFINED in 53-digit binary arithmetic, rounding to nearest
-//  with ties to even, whose exponent has no bound: an exact balancing by powers
-//  of two, the reduction to Hessenberg form by QR's reflections, then the
-//  implicit double-shift QR iteration in real arithmetic. Nothing in that
+//  The matrix is first parted into the strongly connected components of its
+//  non-zero pattern, and each is solved alone: an entry between two components
+//  touches no eigenvalue, so none is ever read.
+//
+//  The method on a component is DEFINED in 53-digit binary arithmetic, rounding
+//  to nearest with ties to even, whose exponent has no bound: an exact balancing
+//  by powers of two, the reduction to Hessenberg form by QR's reflections, then
+//  the implicit double-shift QR iteration in real arithmetic. Nothing in that
 //  arithmetic overflows or underflows, so no split, shift or refusal can come
 //  from a value that left a range. Each eigenvalue is rounded to a double once,
 //  at the end.
@@ -17,7 +21,7 @@ open Fuaran.Core
 //  It is RUN in the doubles wherever the doubles are that arithmetic: at a
 //  common exact scale, with every operation watched, and the run thrown away if
 //  one result left the range in which a double holds 53 digits. Then, and for a
-//  matrix no common scale holds exactly, the same text runs over values that
+//  component no common scale holds exactly, the same text runs over values that
 //  carry exponents of their own. The two runs answer the same bits.
 // ============================================================================
 
@@ -42,9 +46,14 @@ type EigenError =
 /// The eigenvalues of a real square matrix of order `n`, as two vectors of length `n`: eigenvalue `k` is
 /// `Real[k] + i · Imaginary[k]`. Built only by `Eigenvalues.ofMatrix` and `Eigenvalues.ofMatrixWithin`.
 ///
-/// The order is the method's own and is pinned: position by position down the diagonal of the
-/// quasi-triangular form the iteration reaches. An upper-triangular matrix answers its diagonal in
-/// order. A complex eigenvalue is always one of a conjugate pair at adjacent positions `k` and `k + 1`:
+/// The order is the method's own and is pinned. The matrix's rows fall into the strongly connected
+/// components of its non-zero pattern; the components come in the order of their lowest rows, and each
+/// answers as many adjacent positions as it has rows: its own eigenvalues, position by position down the
+/// diagonal of the quasi-triangular form the iteration reaches on its rows and columns taken ascending.
+/// A matrix whose pattern is one component (any matrix with no zero entry) is therefore answered in the
+/// iteration's order, and a triangular matrix, or one with its rows and columns reordered together,
+/// answers its diagonal in order. A complex eigenvalue is always one of a conjugate pair at adjacent
+/// positions `k` and `k + 1`:
 /// `Imaginary[k] > 0`, `Imaginary[k + 1]` its negation and `Real[k + 1] = Real[k]`, bit for bit. A real
 /// eigenvalue has an imaginary part of `+0`. No part is a negative zero, a NaN or an infinity.
 [<Sealed>]
@@ -65,22 +74,130 @@ type Eigenvalues internal (real: float[], imaginary: float[], iterations: int) =
     /// The QR iterations run, on all the eigenvalues together.
     member _.Iterations: int = iterations
 
-/// The steps of one run, for the step vectors (`D1000006.1` item 11): the balancing, the Hessenberg form
-/// and every split.
+/// The steps of the run on one component, for the step vectors (`D1000006.1` item 11): its rows, the
+/// balancing, the Hessenberg form and every split.
 type internal EigenSteps =
     {
-        /// The balancing's exponents `d`: the matrix reduced is `a[i,j] · 2^(d[j] − d[i])`.
+        /// The component's rows in the matrix, ascending; the rows and columns below count within them.
+        Rows: int[]
+        /// The balancing's exponents `d`: the block reduced is `b[i,j] · 2^(d[j] − d[i])`, `b` the component's own.
         Shifts: int[]
         /// The balancing sweeps run, the last, which changed nothing, included.
         Sweeps: int
         /// Whether the answer came from the run over values with exponents of their own.
         Wide: bool
-        /// The Hessenberg form of the balanced matrix, column-major, each entry rounded to a double once.
+        /// The Hessenberg form of the balanced block, column-major, each entry rounded to a double once.
         Hessenberg: float[]
-        /// One triple a split, in the order they happened: the iterations run so far, the last row of
-        /// the block split off, and its order (one or two).
+        /// One triple a split, in the order they happened: the iterations run so far on this component,
+        /// the last row of the block split off, and its order (one or two).
         Splits: int[]
     }
+
+/// The components (`D1000006.1` item 3): the strongly connected components of the directed graph with an
+/// edge from row `i` to column `j` wherever `a[i,j]` is not zero, `i ≠ j`. Under the reordering that puts
+/// each component's rows together the matrix is block triangular, so its eigenvalues are those of the
+/// components' own square blocks, and every entry between two components is outside all of them. It
+/// reads only whether an entry is zero, so it is the same on every host and at every scale.
+module internal Components =
+
+    /// The components of the `n` by `n` matrix at `a[o ..]`, column-major: each its rows ascending, the
+    /// components in the order of their lowest rows. The partition does not depend on how it is found;
+    /// this is Tarjan's search, kept on arrays so that its depth is not the host's call stack.
+    let find (a: float[]) (o: int) (n: int) : int[][] =
+        let index = Array.create n -1
+        let low = Array.zeroCreate<int> n
+        let waiting = Array.zeroCreate<bool> n
+        let label = Array.create n -1
+        // The vertices reached and not yet given a component, and the path from the root.
+        let stack = Array.zeroCreate<int> n
+        let path = Array.zeroCreate<int> n
+        // The next column to look at from each vertex.
+        let next = Array.zeroCreate<int> n
+        let mutable held = 0
+        let mutable counter = 0
+        let mutable found = 0
+
+        for root in 0 .. n - 1 do
+            if index[root] < 0 then
+                let mutable depth = 1
+                path[0] <- root
+                index[root] <- counter
+                low[root] <- counter
+                counter <- counter + 1
+                stack[held] <- root
+                held <- held + 1
+                waiting[root] <- true
+
+                while depth > 0 do
+                    let v = path[depth - 1]
+                    let mutable w = next[v]
+                    let mutable descended = false
+
+                    while w < n && not descended do
+                        if w <> v && a[o + w * n + v] <> 0.0 then
+                            if index[w] < 0 then
+                                next[v] <- w + 1
+                                index[w] <- counter
+                                low[w] <- counter
+                                counter <- counter + 1
+                                stack[held] <- w
+                                held <- held + 1
+                                waiting[w] <- true
+                                path[depth] <- w
+                                depth <- depth + 1
+                                descended <- true
+                            elif waiting[w] && index[w] < low[v] then
+                                low[v] <- index[w]
+
+                        if not descended then
+                            w <- w + 1
+
+                    if not descended then
+                        next[v] <- n
+
+                        if low[v] = index[v] then
+                            let mutable popping = true
+
+                            while popping do
+                                held <- held - 1
+                                let x = stack[held]
+                                waiting[x] <- false
+                                label[x] <- found
+
+                                if x = v then
+                                    popping <- false
+
+                            found <- found + 1
+
+                        depth <- depth - 1
+
+                        if depth > 0 then
+                            let parent = path[depth - 1]
+
+                            if low[v] < low[parent] then
+                                low[parent] <- low[v]
+
+        // In the order of their lowest rows, each ascending.
+        let place = Array.create found -1
+        let sizes = Array.zeroCreate<int> found
+        let mutable count = 0
+
+        for v in 0 .. n - 1 do
+            if place[label[v]] < 0 then
+                place[label[v]] <- count
+                count <- count + 1
+
+            sizes[place[label[v]]] <- sizes[place[label[v]]] + 1
+
+        let parts = Array.init found (fun c -> Array.zeroCreate<int> sizes[c])
+        let filled = Array.zeroCreate<int> found
+
+        for v in 0 .. n - 1 do
+            let c = place[label[v]]
+            parts[c][filled[c]] <- v
+            filled[c] <- filled[c] + 1
+
+        parts
 
 /// The balancing (`D1000006.1` item 3): integer exponents `d` with the matrix `a[i,j] · 2^(d[j] − d[i])`
 /// better scaled. It reads and moves binary exponents only, so it is exact: the balanced matrix is a
@@ -486,14 +603,52 @@ module Eigenvalues =
           Splits = splits
           Hessenberg = hess }
 
-    /// The whole method. `forceWide` runs it over values with exponents of their own whatever the matrix,
-    /// which the laws hold to the same bits; `keep` keeps the Hessenberg form for the step vectors.
-    let internal solve
-        (cap: int)
+    /// The method on one component: the `n` by `n` matrix at `a`, column-major, balanced, reduced and
+    /// iterated. Answers the run, the balancing's exponents and sweeps, and whether the run was the one
+    /// over values with exponents of their own.
+    let private block (a: float[]) (n: int) (cap: int) (forceWide: bool) (keep: bool) : Run * int[] * int * bool =
+        let e = Balancing.exponents a 0 n
+        let d, sweeps = Balancing.shifts e n
+        let top = Balancing.top e n d
+
+        // The balanced matrix at the scale that puts its largest entry in [1, 2), where every entry
+        // is exactly a double there.
+        let atUnit =
+            if forceWide then
+                None
+            else
+                let w = Array.zeroCreate<float> (n * n)
+                let mutable exact = true
+
+                for k in 0 .. n * n - 1 do
+                    let s = d[k / n] - d[k % n] - top
+                    let y = Binary.ldexp a[k] s
+                    w[k] <- y
+
+                    if not (Factoring.exactAs a[k] y s) then
+                        exact <- false
+
+                if exact then plain w n top cap keep else None
+
+        match atUnit with
+        | Some r -> r, d, sweeps, false
+        | None -> wide a 0 n d cap keep, d, sweeps, true
+
+    /// The standing cap on the iterations between two splits of a component of order `m`: LAPACK's, which
+    /// is likewise of the block it iterates on (`D1000006.1` item 6).
+    let internal standingCap (m: int) : int = 30 * max 10 m
+
+    /// The whole method: the components in order, each through `block`, their answers side by side. A
+    /// component of order `m` is allowed `capOf m` iterations between two splits. `forceWide` runs every
+    /// component over values with exponents of their own, which the laws hold to the same bits; `keep`
+    /// keeps each Hessenberg form for the step vectors. The steps are one record a component, in the
+    /// components' order.
+    let internal solveBy
+        (capOf: int -> int)
         (forceWide: bool)
         (keep: bool)
         (m: Matrix)
-        : Result<Eigenvalues * EigenSteps, EigenError> =
+        : Result<Eigenvalues * EigenSteps[], EigenError> =
         if m.Rows <> m.Cols then
             Error(EigenError.NotSquare m.Dims)
         else
@@ -503,43 +658,66 @@ module Eigenvalues =
             match Factoring.firstNotFinite a o (n * n) with
             | Some k -> Error(EigenError.NotFinite(k % n, k / n))
             | None ->
-                let e = Balancing.exponents a o n
-                let d, sweeps = Balancing.shifts e n
-                let top = Balancing.top e n d
+                let parts = Components.find a o n
+                let re = Array.zeroCreate<float> n
+                let im = Array.zeroCreate<float> n
+                let steps = ResizeArray<EigenSteps>()
+                // A zero part has no sign: a negative zero leaves as `+0`.
+                let positive (t: float) = if t = 0.0 then 0.0 else t
+                let mutable total = 0
+                let mutable failed = false
+                let mutable at = 0
+                let mutable c = 0
 
-                // The balanced matrix at the scale that puts its largest entry in [1, 2), where every entry
-                // is exactly a double there.
-                let atUnit =
-                    if forceWide then
-                        None
+                while c < parts.Length && not failed do
+                    let rows = parts[c]
+                    let size = rows.Length
+
+                    // The component's own block. No entry outside it is read from here on.
+                    let own =
+                        Array.init (size * size) (fun k -> a[o + rows[k / size] * n + rows[k % size]])
+
+                    let run, d, sweeps, isWide = block own size (capOf size) forceWide keep
+
+                    if run.Code < 0 then
+                        total <- total + (-1 - run.Code)
+                        failed <- true
                     else
-                        let w = Array.zeroCreate<float> (n * n)
-                        let mutable exact = true
+                        total <- total + run.Code
 
-                        for k in 0 .. n * n - 1 do
-                            let s = d[k / n] - d[k % n] - top
-                            let y = Binary.ldexp a[o + k] s
-                            w[k] <- y
+                        for k in 0 .. size - 1 do
+                            re[at + k] <- positive run.Real[k]
+                            im[at + k] <- positive run.Imaginary[k]
 
-                            if not (Factoring.exactAs a[o + k] y s) then
-                                exact <- false
+                        // The splits recorded: their orders sum to the component's.
+                        let mutable splits = 0
+                        let mutable covered = 0
 
-                        if exact then plain w n top cap keep else None
+                        while covered < size do
+                            covered <- covered + run.Splits[3 * splits + 2]
+                            splits <- splits + 1
 
-                let isWide, run =
-                    match atUnit with
-                    | Some r -> false, r
-                    | None -> true, wide a o n d cap keep
+                        steps.Add
+                            { Rows = rows
+                              Shifts = d
+                              Sweeps = sweeps
+                              Wide = isWide
+                              Hessenberg = Array.map positive run.Hessenberg
+                              Splits = Array.sub run.Splits 0 (3 * splits) }
 
-                if run.Code < 0 then
-                    Error(EigenError.NotConverged(-1 - run.Code))
+                        at <- at + size
+
+                    c <- c + 1
+
+                if failed then
+                    Error(EigenError.NotConverged total)
                 else
                     let finite (t: float) = abs t <= System.Double.MaxValue
                     let mutable beyond = -1
                     let mutable k = n - 1
 
                     while k >= 0 do
-                        if not (finite run.Real[k] && finite run.Imaginary[k]) then
+                        if not (finite re[k] && finite im[k]) then
                             beyond <- k
 
                         k <- k - 1
@@ -547,50 +725,48 @@ module Eigenvalues =
                     if beyond >= 0 then
                         Error(EigenError.Overflow beyond)
                     else
-                        // A zero part has no sign: a negative zero leaves as `+0`.
-                        let positive (t: float) = if t = 0.0 then 0.0 else t
-                        // The splits recorded: their orders sum to `n`.
-                        let mutable found = 0
-                        let mutable covered = 0
+                        Ok(Eigenvalues(re, im, total), steps.ToArray())
 
-                        while covered < n do
-                            covered <- covered + run.Splits[3 * found + 2]
-                            found <- found + 1
+    /// `solveBy` with one cap for every component.
+    let internal solve
+        (cap: int)
+        (forceWide: bool)
+        (keep: bool)
+        (m: Matrix)
+        : Result<Eigenvalues * EigenSteps[], EigenError> =
+        solveBy (fun _ -> cap) forceWide keep m
 
-                        Ok(
-                            Eigenvalues(Array.map positive run.Real, Array.map positive run.Imaginary, run.Code),
-                            { Shifts = d
-                              Sweeps = sweeps
-                              Wide = isWide
-                              Hessenberg = Array.map positive run.Hessenberg
-                              Splits = Array.sub run.Splits 0 (3 * found) }
-                        )
-
-    /// The eigenvalues of the square matrix `m`, with a cap of `cap` on the QR iterations run between one
-    /// split and the next (`D1000006.1` item 6): the method of `ofMatrix`, which is this at the cap
-    /// `30 · max(10, n)`. A matrix that needs no iteration (an upper triangle, any matrix of order two or
-    /// less) is answered at any cap; `cap ≤ 0` runs none, so any other is refused as `NotConverged 0`.
-    /// The refusals are `ofMatrix`'s.
+    /// The eigenvalues of the square matrix `m`, with a cap of `cap` on the QR iterations run on a
+    /// component between one split and the next (`D1000006.1` item 6): the method of `ofMatrix`, which
+    /// allows a component of order `k` the cap `30 · max(10, k)`. A matrix that needs no iteration (one
+    /// whose components are all of order two or less, a triangle with its rows and columns in any order
+    /// among them) is answered at any cap; `cap ≤ 0` runs none, so any other is refused as
+    /// `NotConverged 0`. The refusals are `ofMatrix`'s.
     let ofMatrixWithin (cap: int) (m: Matrix) : Result<Eigenvalues, EigenError> =
         solve cap false false m |> Result.map fst
 
     /// The eigenvalues of the square matrix `m`, real and complex, as two vectors (`Eigenvalues`), in the
     /// order and the conjugate pairing that type pins.
     ///
-    /// The method (`docs/decisions/D1000006.1.md`): an exact balancing by powers of two; the reduction to
-    /// upper Hessenberg form by the batch QR's reflections; the implicit double-shift QR iteration in real
-    /// arithmetic, with an exceptional shift every tenth iteration that splits nothing. It is defined in
-    /// 53-digit arithmetic with an unbounded exponent, so no step overflows or underflows, and each part
-    /// of each eigenvalue is rounded to a double once, at the end. The answer is the same bits on every
-    /// host.
+    /// The method (`docs/decisions/D1000006.1.md`): the matrix is parted into the strongly connected
+    /// components of its non-zero pattern, and an entry between two components, which touches no
+    /// eigenvalue, is never read. Then, on each component: an exact balancing by powers of two; the
+    /// reduction to upper Hessenberg form by the batch QR's reflections; the implicit double-shift QR
+    /// iteration in real arithmetic, with an exceptional shift every tenth iteration that splits nothing.
+    /// It is defined in 53-digit arithmetic with an unbounded exponent, so no step overflows or
+    /// underflows, and each part of each eigenvalue is rounded to a double once, at the end. The answer is
+    /// the same bits on every host.
     ///
-    /// Each answer is an exact eigenvalue of a matrix near the balanced one, within the backward error of
-    /// the method. That says little about an ill-conditioned eigenvalue: one of a defective matrix of
-    /// order `n` is found only to about the `n`-th root of the rounding unit. The balancing reads binary
-    /// exponents only and stops at 256 sweeps, so it cannot repair every scaling.
+    /// Each answer is an exact eigenvalue of a matrix near its component's balanced one, within the
+    /// backward error of the method. That says little about an ill-conditioned eigenvalue: one of a
+    /// defective matrix of order `n` is found only to about the `n`-th root of the rounding unit. The
+    /// balancing reads binary exponents only and stops at 256 sweeps, so it cannot repair every scaling.
     ///
     /// Refused: a matrix that is not square (`NotSquare`); a NaN or an infinity (`NotFinite`, the first in
-    /// column-major order); `30 · max(10, n)` iterations with no split (`NotConverged`, with every
-    /// iteration run); an eigenvalue beyond the largest double (`Overflow`, the lowest position). The empty
-    /// matrix has no eigenvalues.
-    let ofMatrix (m: Matrix) : Result<Eigenvalues, EigenError> = ofMatrixWithin (30 * max 10 m.Rows) m
+    /// column-major order); `30 · max(10, k)` iterations with no split on a component of order `k`
+    /// (`NotConverged`, with every iteration run on the components so far); an eigenvalue beyond the
+    /// largest double (`Overflow`, the lowest position). Neither comes from an entry between components:
+    /// every component is answered, or refused, exactly as its own block is alone. The empty matrix has
+    /// no eigenvalues.
+    let ofMatrix (m: Matrix) : Result<Eigenvalues, EigenError> =
+        solveBy standingCap false false m |> Result.map fst

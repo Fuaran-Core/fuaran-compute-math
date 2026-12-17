@@ -206,21 +206,27 @@ module LinearAlgebraVectors =
           "imaginary", vecCell e.Imaginary
           "iterations", CorpusFile.num e.Iterations ]
 
-    /// compute#6: a run's steps before its answer: the balancing's exponents and sweeps, the Hessenberg
-    /// form of the balanced matrix, and each split as the iterations run so far, the last row of the
-    /// block split off and its order.
-    let private stepsCell (e: Eigenvalues, s: EigenSteps) : CorpusCell =
+    /// compute#6: a run's steps before its answer, one record a component in the components' order: its
+    /// rows, the balancing's exponents and sweeps, the Hessenberg form of its balanced block, and each
+    /// split as the iterations run so far on the component, the last row of the block split off (counted
+    /// within the component) and its order.
+    let private stepsCell (e: Eigenvalues, steps: EigenSteps[]) : CorpusCell =
         CorpusCell.Row(
-            [ "shifts", ints (List.ofArray s.Shifts)
-              "sweeps", CorpusFile.num s.Sweeps
-              "hessenberg", floats s.Hessenberg
-              "splits",
+            [ "components",
               CorpusCell.List
-                  [ for k in 0 .. s.Splits.Length / 3 - 1 ->
+                  [ for s in steps ->
                         CorpusCell.Row
-                            [ "iterations", CorpusFile.num s.Splits[3 * k]
-                              "row", CorpusFile.num s.Splits[3 * k + 1]
-                              "order", CorpusFile.num s.Splits[3 * k + 2] ] ] ]
+                            [ "rows", ints (List.ofArray s.Rows)
+                              "shifts", ints (List.ofArray s.Shifts)
+                              "sweeps", CorpusFile.num s.Sweeps
+                              "hessenberg", floats s.Hessenberg
+                              "splits",
+                              CorpusCell.List
+                                  [ for k in 0 .. s.Splits.Length / 3 - 1 ->
+                                        CorpusCell.Row
+                                            [ "iterations", CorpusFile.num s.Splits[3 * k]
+                                              "row", CorpusFile.num s.Splits[3 * k + 1]
+                                              "order", CorpusFile.num s.Splits[3 * k + 2] ] ] ] ] ]
             @ eigenFields e
         )
 
@@ -295,7 +301,7 @@ module LinearAlgebraVectors =
         | "eigenvalueSteps" ->
             let a = mat c "a"
 
-            Eigenvalues.solve (30 * max 10 a.Rows) false true a
+            Eigenvalues.solveBy Eigenvalues.standingCap false true a
             |> answerBy eigenErrorCell stepsCell
         | other -> failwithf "linear-algebra vector %s: no operation %s" c.Id other
 
@@ -314,10 +320,11 @@ module LinearAlgebraVectors =
     /// `2⁻⁵⁴⁰`, whose square, `2⁻¹⁰⁸⁰`, rounds to zero.
     let private m540 = List.fold (fun p _ -> p * 0.5) 1.0 [ 1..540 ]
 
-    /// compute#6: `2⁻⁵¹¹` and `2⁻⁵¹²`, whose squares are the least normal double and a quarter of it.
-    let private m511 = List.fold (fun p _ -> p * 0.5) 1.0 [ 1..511 ]
+    /// compute#6: `2⁻⁹⁷¹` and `2⁻⁹⁷²`. Twice the first, times `2⁻⁵²`, is the least normal double; twice the
+    /// second, times `2⁻⁵²`, is half of it.
+    let private m971 = List.fold (fun p _ -> p * 0.5) 1.0 [ 1..971 ]
 
-    let private m512 = m511 * 0.5
+    let private m972 = m971 * 0.5
     let private inf = Double.PositiveInfinity
     let private nan = Double.NaN
 
@@ -337,6 +344,42 @@ module LinearAlgebraVectors =
     let private square (rows: float list list) : Arg =
         let n = rows.Length
         Mat(n, n, [ for j in 0 .. n - 1 -> [ for r in rows -> r[j] ] ] |> List.concat)
+
+    /// compute#6 review: a row of its own, `5`, with links of `1e300` into the cyclic shift of order four
+    /// below it. The shift is refused or answered as it is alone; the links are not read.
+    let private linked: Arg =
+        Mat(
+            5,
+            5,
+            [ for j in 0..4 ->
+                  [ for i in 0..4 ->
+                        if i = 0 && j = 0 then 5.0
+                        elif i = 0 then 1e300
+                        elif j = 0 then 0.0
+                        elif i - 1 = j % 4 then 1.0
+                        else 0.0 ] ]
+            |> List.concat
+        )
+
+    /// compute#6 review: the general matrix of order four, and below it, joined by nothing, the cyclic shift
+    /// of order four.
+    let private after: Arg =
+        let general =
+            [ [ 4.0; 1.0; -2.0; 2.0 ]
+              [ 1.0; 2.0; 0.0; 1.0 ]
+              [ -2.0; 0.0; 3.0; -2.0 ]
+              [ 2.0; 1.0; -2.0; -1.0 ] ]
+
+        Mat(
+            8,
+            8,
+            [ for j in 0..7 ->
+                  [ for i in 0..7 ->
+                        if i < 4 && j < 4 then general[i][j]
+                        elif i >= 4 && j >= 4 && i - 4 = (j - 3) % 4 then 1.0
+                        else 0.0 ] ]
+            |> List.concat
+        )
 
     /// compute#6: the cyclic shift of order `n`, a one below each diagonal entry and one in the corner. Its
     /// eigenvalues are the `n`-th roots of one, and the plain double shift leaves it as it is.
@@ -697,7 +740,8 @@ module LinearAlgebraVectors =
               "eigenvalues-upper-triangle"
               "eigenvalues"
               [ "a", square [ [ 1.0; 1e300; -1e-300 ]; [ 0.0; -2.0; 5.0 ]; [ 0.0; 0.0; 3.0 ] ] ]
-          // A lower triangle is reduced and iterated like any matrix: its diagonal within rounding.
+          // A lower triangle: no row reaches back to an earlier one, so every row is a component of its own
+          // and the answer is the diagonal, exactly and in order, with no iteration.
           case
               "eigenvalues-lower-triangle"
               "eigenvalues"
@@ -764,36 +808,21 @@ module LinearAlgebraVectors =
           // balancing ends of itself; at order 24 it stops at its 256 sweeps, close to it.
           case "eigenvalues-chain-22" "eigenvalues" [ "a", chain 22 ]
           case "eigenvalues-chain-24-balancing-stops" "eigenvalues" [ "a", chain 24 ]
-          // The unit scale holds a subnormal entry exactly (the run in the doubles answers) ...
-          case
-              "eigenvalues-unit-scale-exact"
-              "eigenvalues"
-              [ "a", square [ [ 1.5; 1.0; tiny ]; [ 1.0; 1.5; 1.0 ]; [ 0.0; 0.0; 1.0 ] ] ]
-          // ... and would round it (the run over values with exponents of their own answers).
-          case
-              "eigenvalues-unit-scale-would-round"
-              "eigenvalues"
-              [ "a", square [ [ 3.0; 1.0; tiny ]; [ 1.0; 3.0; 1.0 ]; [ 0.0; 0.0; 1.0 ] ] ]
-          // A product of two entries at the least normal double at the unit scale, 2⁻⁵¹¹ · 2⁻⁵¹¹ ...
-          case
-              "eigenvalues-product-at-the-least-normal"
-              "eigenvalues"
-              [ "a",
-                square
-                    [ [ 1.0; 1.0; 0.0; 0.0 ]
-                      [ -1.0; 1.0; 0.0; 0.0 ]
-                      [ 0.0; 0.0; 0.0; m511 ]
-                      [ 0.0; 0.0; m511; 0.0 ] ] ]
-          // ... and below it, 2⁻⁵¹² · 2⁻⁵¹², where a double would hold no digit of it.
+          // One component whose unit scale holds its least subnormal entries exactly (the run in the doubles
+          // is tried, and thrown away at the first product with one of them) ...
+          case "eigenvalues-unit-scale-exact" "eigenvalues" [ "a", square [ [ tiny; 1.0 ]; [ 1.0; tiny ] ] ]
+          // ... and one whose unit scale, a halving, would round them away (the run in the doubles is not
+          // tried). Both are answered over values with exponents of their own, to every digit.
+          case "eigenvalues-unit-scale-would-round" "eigenvalues" [ "a", square [ [ tiny; 2.0 ]; [ 2.0; tiny ] ] ]
+          // One component in which the splitting test's product, 2⁻⁵² times the sum of two diagonal entries,
+          // is the least normal double, 2⁻⁵² · 2⁻⁹⁷⁰ (the run in the doubles answers) ...
+          case "eigenvalues-product-at-the-least-normal" "eigenvalues" [ "a", square [ [ m971; 1.0 ]; [ 1.0; m971 ] ] ]
+          // ... and half of it, 2⁻⁵² · 2⁻⁹⁷¹, which a double does not hold to 53 digits (the run over values
+          // with exponents of their own answers).
           case
               "eigenvalues-product-below-the-least-normal"
               "eigenvalues"
-              [ "a",
-                square
-                    [ [ 1.0; 1.0; 0.0; 0.0 ]
-                      [ -1.0; 1.0; 0.0; 0.0 ]
-                      [ 0.0; 0.0; 0.0; m512 ]
-                      [ 0.0; 0.0; m512; 0.0 ] ] ]
+              [ "a", square [ [ m972; 1.0 ]; [ 1.0; m972 ] ] ]
           // The largest eigenvalue is the largest double ...
           case
               "eigenvalues-at-the-largest-double"
@@ -823,7 +852,88 @@ module LinearAlgebraVectors =
               "eigenvalues-not-finite-first-in-column-order"
               "eigenvalues"
               [ "a", square [ [ 1.0; inf; 2.0 ]; [ 0.0; 1.0; 0.0 ]; [ nan; 0.0; 1.0 ] ] ]
-          // The steps: the balancing, the Hessenberg form and each split.
+          // compute#6 review: an entry between two components touches no eigenvalue and is never read. Each
+          // of the first four is a triangle with its rows and columns reordered, so it answers its diagonal.
+          case
+              "eigenvalues-one-way-link-into-a-zero"
+              "eigenvalues"
+              [ "a", square [ [ 2.0; 0.0; 0.0 ]; [ 0.0; -4.0; 0.0 ]; [ -4.0; -1e20; 0.0 ] ] ]
+          case
+              "eigenvalues-one-way-link-above-the-diagonal"
+              "eigenvalues"
+              [ "a", square [ [ -1.0; 0.0; 0.0 ]; [ -4.0; 0.0; 0.0 ]; [ 0.0; 1e20; 1.0 ] ] ]
+          case
+              "eigenvalues-one-way-link-below-a-zero"
+              "eigenvalues"
+              [ "a", square [ [ 3.0; 0.0; 0.0 ]; [ -3.0; 0.0; 0.0 ]; [ 0.0; -1e20; -2.0 ] ] ]
+          // A chain of integrators: every eigenvalue is zero, exactly, so a reading of stability is right.
+          case
+              "eigenvalues-chain-of-integrators"
+              "eigenvalues"
+              [ "a", square [ [ 0.0; 0.0; 0.0 ]; [ 1e12; 0.0; 0.0 ]; [ 4.0; -5.0; 0.0 ] ] ]
+          // Two blocks of order two joined by a block of `1e100`: each answers its own eigenvalues, the
+          // first (5 ± √33) / 2 and the second ± i.
+          case
+              "eigenvalues-two-blocks-joined-by-a-huge-block"
+              "eigenvalues"
+              [ "a",
+                square
+                    [ [ 1.0; 2.0; 1e100; -1e100 ]
+                      [ 3.0; 4.0; 1e100; 1e100 ]
+                      [ 0.0; 0.0; 0.0; 1.0 ]
+                      [ 0.0; 0.0; -1.0; 0.0 ] ] ]
+          // The order: rows 0 and 2 are one component (a rotation, ± 2i) and rows 1 and 3 another (3 and
+          // -1). The component of the lowest row comes first, its conjugate pair side by side.
+          case
+              "eigenvalues-components-interleaved"
+              "eigenvalues"
+              [ "a",
+                square
+                    [ [ 0.0; 1e20; 2.0; -1e300 ]
+                      [ 0.0; 1.0; 0.0; 2.0 ]
+                      [ -2.0; 1e-300; 0.0; 7.0 ]
+                      [ 0.0; 2.0; 0.0; 1.0 ] ] ]
+          // No link causes a refusal. Links at the largest double beside modest eigenvalues are answered ...
+          case
+              "eigenvalues-links-at-the-largest-double"
+              "eigenvalues"
+              [ "a",
+                square
+                    [ [ 1.0; 0.0; 0.0 ]
+                      [ Double.MaxValue; 2.0; 0.0 ]
+                      [ -Double.MaxValue; Double.MaxValue; 3.0 ] ] ]
+          // ... and an eigenvalue beyond the range is still refused, where it is a component's own.
+          case
+              "eigenvalues-overflow-of-a-component"
+              "eigenvalues"
+              [ "a",
+                square
+                    [ [ 1.0; 0.0; 0.0 ]
+                      [ Double.MaxValue; Double.MaxValue; Double.MaxValue ]
+                      [ Double.MaxValue; Double.MaxValue; Double.MaxValue ] ] ]
+          // A matrix whose links alone are large needs no iteration, so it is answered with none allowed ...
+          case
+              "eigenvaluesWithin-links-need-no-iteration"
+              "eigenvaluesWithin"
+              [ "cap", Scalar 0.0
+                "a", square [ [ 2.0; 0.0; 0.0 ]; [ 0.0; -4.0; 0.0 ]; [ -4.0; -1e20; 0.0 ] ] ]
+          // ... and beside a link of 1e300 the cyclic shift of order four is refused at the cap of twelve
+          // and answered at thirteen, exactly as it is alone.
+          case "eigenvaluesWithin-cap-reached-beside-a-link" "eigenvaluesWithin" [ "cap", Scalar 12.0; "a", linked ]
+          case "eigenvaluesWithin-cap-just-enough-beside-a-link" "eigenvaluesWithin" [ "cap", Scalar 13.0; "a", linked ]
+          // The refusal names every iteration run: the four of the general matrix above it, then the twelve
+          // the cyclic shift was allowed.
+          case "eigenvaluesWithin-cap-reached-after-a-component" "eigenvaluesWithin" [ "cap", Scalar 12.0; "a", after ]
+          // The steps: the balancing, the Hessenberg form and each split, a record a component.
+          case
+              "eigenvalueSteps-components-interleaved"
+              "eigenvalueSteps"
+              [ "a",
+                square
+                    [ [ 0.0; 1e20; 2.0; -1e300 ]
+                      [ 0.0; 1.0; 0.0; 2.0 ]
+                      [ -2.0; 1e-300; 0.0; 7.0 ]
+                      [ 0.0; 2.0; 0.0; 1.0 ] ] ]
           case
               "eigenvalueSteps-general-4x4"
               "eigenvalueSteps"
@@ -893,18 +1003,24 @@ module LinearAlgebraVectors =
         + "largest can be lost (`luSolve-multiplier-below-the-range`). "
         + "compute#6 adds the eigenvalues of a general real matrix (D1000006.1): `eigenvalues` answers "
         + "`{ real, imaginary, iterations }`, eigenvalue `k` being `real[k] + i · imaginary[k]`, in the method's "
-        + "own pinned order (down the diagonal of the form the iteration reaches; an upper triangle answers its "
-        + "diagonal), a complex eigenvalue beside its exact conjugate with the positive imaginary part first, "
-        + "and no zero negative; `iterations` is every QR iteration run. `eigenvaluesWithin` runs the same "
-        + "method with `cap` iterations allowed between one split and the next. `eigenvalueSteps` answers the "
-        + "run's steps before its answer: `shifts`, the balancing's exponents `d` (the matrix reduced is "
-        + "`a[i,j] · 2^(d[j] − d[i])`); `sweeps`, the balancing sweeps run; `hessenberg`, the Hessenberg form of "
-        + "the balanced matrix, column-major; and `splits`, one `{ iterations, row, order }` a split: the "
-        + "iterations run so far, the last row of the block split off and its order. The method is defined in "
+        + "own pinned order: the strongly connected components of the matrix's non-zero pattern in the order of "
+        + "their lowest rows, each filling adjacent positions with its own eigenvalues down the diagonal of the "
+        + "form the iteration reaches on its rows and columns taken ascending (a triangle, in any simultaneous "
+        + "order of its rows and columns, answers its diagonal exactly). An entry between two components is "
+        + "never read. A complex eigenvalue sits beside its exact conjugate with the positive imaginary part "
+        + "first, and no zero is negative; `iterations` is every QR iteration run. `eigenvaluesWithin` runs the "
+        + "same method with `cap` iterations allowed on a component between one split and the next. "
+        + "`eigenvalueSteps` answers the run's steps before its answer, as `components`, one record a component "
+        + "in their order: `rows`, its rows in the matrix, ascending; `shifts`, the balancing's exponents `d` "
+        + "(the block reduced is `b[i,j] · 2^(d[j] − d[i])`, `b` the component's own block); `sweeps`, the "
+        + "balancing sweeps run; `hessenberg`, the Hessenberg form of the balanced block, column-major; and "
+        + "`splits`, one `{ iterations, row, order }` a split: the iterations run so far on the component, the "
+        + "last row of the block split off, counted within the component, and its order. The method is defined in "
         + "53-digit arithmetic with an unbounded exponent, each part rounded to a double once at the end, so a "
         + "vector's answer is the same whether a host runs it in doubles at an exact scale or over values with "
         + "exponents of their own. A refusal is `{ case, … }` with the eigenvalues' own cases: `notSquare`, "
-        + "`notFinite` (the first in column-major order), `notConverged` (every iteration run) and `overflow` "
+        + "`notFinite` (the first in column-major order), `notConverged` (every iteration run, on the "
+        + "components before the one that stalled and on it) and `overflow` "
         + "(the lowest position whose eigenvalue is beyond the largest double)."
 
     /// The family's document as the one corpus writer renders it.

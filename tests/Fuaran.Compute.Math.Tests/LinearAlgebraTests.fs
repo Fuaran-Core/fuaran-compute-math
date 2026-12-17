@@ -622,9 +622,15 @@ let private eigen (r: Result<'T, EigenError>) : 'T =
     | Ok v -> v
     | Error e -> failtestf "refused: %A" e
 
-/// A run at the standing cap, with its steps kept.
+/// A run at the standing cap, with its steps kept, a record a component.
+let private allStepsOf (m: Matrix) : Eigenvalues * EigenSteps[] =
+    Eigenvalues.solveBy Eigenvalues.standingCap false true m |> eigen
+
+/// The run of a matrix that is one component, with its steps.
 let private stepsOf (m: Matrix) : Eigenvalues * EigenSteps =
-    Eigenvalues.solve (30 * max 10 m.Rows) false true m |> eigen
+    match allStepsOf m with
+    | e, [| s |] -> e, s
+    | _, parts -> failtestf "expected one component, found %d" parts.Length
 
 /// The eigenvalues as pairs, sorted by real part and then imaginary part.
 let private sorted (e: Eigenvalues) : (float * float)[] =
@@ -688,16 +694,16 @@ let eigenvalues =
                   16
                   "a cap of thirteen is enough: it bounds the iterations between two splits, not their sum"
 
-              // The iterations named are all of them, not those since the last split: below the cyclic shift
-              // sits a block that splits first, in `first` iterations of its own.
-              let easy = vectorMatrix "eigenvalues-lower-triangle"
+              // The iterations named are all of them, not those of the component that stalled: above the
+              // cyclic shift sits a component that is answered first, in `first` iterations of its own.
+              let easy = vectorMatrix "eigenvalues-general-4x4"
               let first = (Eigenvalues.ofMatrix easy |> eigen).Iterations
-              Expect.isGreaterThan first 0 "the lower block needs iterations"
+              Expect.isGreaterThan first 0 "the upper component needs iterations"
 
               let both =
-                  Matrix.init 7 7 (fun i j ->
-                      if i < 4 && j < 4 then c4[i, j]
-                      elif i >= 4 && j >= 4 then easy[i - 4, j - 4]
+                  Matrix.init 8 8 (fun i j ->
+                      if i < 4 && j < 4 then easy[i, j]
+                      elif i >= 4 && j >= 4 then c4[i - 4, j - 4]
                       else 0.0)
 
               Expect.equal
@@ -709,6 +715,25 @@ let eigenvalues =
                   (Eigenvalues.ofMatrixWithin 0 c4 |> Result.map ignore)
                   (Error(EigenError.NotConverged 0))
                   "no iteration allowed, none run"
+
+              // The standing cap is asked of a component's own order, never the matrix's: the cyclic shift
+              // of order four beside a row of its own, in a matrix of order five.
+              let beside = vectorMatrix "eigenvaluesWithin-cap-just-enough-beside-a-link"
+
+              Expect.isOk
+                  (Eigenvalues.solveBy (fun order -> if order = 4 then 13 else 0) false false beside)
+                  "the cap of a component of order four"
+
+              Expect.equal
+                  (Eigenvalues.solveBy (fun order -> if order = 5 then 13 else 0) false false beside
+                   |> Result.map ignore)
+                  (Error(EigenError.NotConverged 0))
+                  "the order of the matrix is not asked"
+
+              Expect.equal
+                  (Eigenvalues.standingCap 4, Eigenvalues.standingCap 24)
+                  (300, 720)
+                  "thirty a row, 300 at least"
 
           testCase "a cyclic shift splits only after the exceptional shift"
           <| fun () ->
@@ -731,12 +756,16 @@ let eigenvalues =
 
           testCase "each side of each boundary of the arithmetic is answered by the run it names"
           <| fun () ->
-              let wide (id: string) = (stepsOf (vectorMatrix id) |> snd).Wide
+              let wide (id: string) =
+                  allStepsOf (vectorMatrix id) |> snd |> Array.exists (fun s -> s.Wide)
+
               Expect.isFalse (wide "eigenvalues-general-4x4") "an ordinary matrix: the doubles"
-              Expect.isFalse (wide "eigenvalues-unit-scale-exact") "a subnormal entry the unit scale holds: the doubles"
+              // A subnormal entry inside a component never stays in the doubles: the unit scale rounds it, or
+              // holds it and its first product is below the range.
+              Expect.isTrue (wide "eigenvalues-unit-scale-exact") "subnormal entries held, lost at a product: wide"
               Expect.isTrue (wide "eigenvalues-unit-scale-would-round") "an entry the unit scale would round: wide"
               Expect.isFalse (wide "eigenvalues-product-at-the-least-normal") "a product of 2^-1022: the doubles"
-              Expect.isTrue (wide "eigenvalues-product-below-the-least-normal") "a product of 2^-1024: wide"
+              Expect.isTrue (wide "eigenvalues-product-below-the-least-normal") "a product of 2^-1023: wide"
 
               Expect.isFalse
                   (wide "eigenvalues-chain-22")
@@ -861,6 +890,61 @@ let eigenvalues =
                   (steps.Hessenberg[2], steps.Hessenberg[3], steps.Hessenberg[7])
                   (0.0, 0.0, 0.0)
                   "exact zeros below"
+
+          testCase "the components are the pattern's own, in the order of their lowest rows"
+          <| fun () ->
+              let find (m: Matrix) =
+                  Components.find (Matrix.toColumnMajor m) 0 m.Rows
+
+              Expect.equal (find (Matrix.init 0 0 (fun _ _ -> 0.0))) [||] "no rows, no components"
+
+              Expect.equal
+                  (find (vectorMatrix "eigenvalues-components-interleaved"))
+                  [| [| 0; 2 |]; [| 1; 3 |] |]
+                  "rows 0 and 2 reach each other, and rows 1 and 3; the links between the pairs join nothing"
+
+              // A negative zero is no entry; a subnormal is one.
+              let signed =
+                  Matrix.init 2 2 (fun i j ->
+                      if i = j then 1.0
+                      elif i = 0 then -0.0
+                      else Double.Epsilon)
+
+              Expect.equal (find signed) [| [| 0 |]; [| 1 |] |] "a negative zero joins nothing"
+
+              // The search is not the host's call stack: a path and a cycle of order 600.
+              let order = 600
+              let path = Matrix.init order order (fun i j -> if i = j + 1 then 1.0 else 0.0)
+
+              let cycle =
+                  Matrix.init order order (fun i j -> if i = (j + 1) % order then 1.0 else 0.0)
+
+              Expect.equal (find path) (Array.init order (fun k -> [| k |])) "a path: every row alone, in order"
+              Expect.equal (find cycle) [| Array.init order id |] "a cycle: one component"
+
+              // Against the definition, on drawn patterns: two rows are together where each reaches the other.
+              let random = Random 6
+
+              for _ in 1..400 do
+                  let n = random.Next(1, 8)
+                  let entry = Array.init (n * n) (fun _ -> if random.Next 4 = 0 then 1.0 else 0.0)
+                  let m = Matrix.init n n (fun i j -> entry[j * n + i])
+                  let reach = Array2D.init n n (fun i j -> i = j || m[i, j] <> 0.0)
+
+                  for k in 0 .. n - 1 do
+                      for i in 0 .. n - 1 do
+                          for j in 0 .. n - 1 do
+                              if reach[i, k] && reach[k, j] then
+                                  reach[i, j] <- true
+
+                  let expected =
+                      [| for i in 0 .. n - 1 do
+                             if not (Seq.exists (fun j -> reach[i, j] && reach[j, i]) (seq { 0 .. i - 1 })) then
+                                 [| for j in 0 .. n - 1 do
+                                        if reach[i, j] && reach[j, i] then
+                                            j |] |]
+
+                  Expect.equal (find m) expected (sprintf "a drawn pattern of order %d" n)
 
           testCase "the answers are the reference's"
           <| fun () ->
