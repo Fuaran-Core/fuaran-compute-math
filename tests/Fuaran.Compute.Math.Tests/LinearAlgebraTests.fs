@@ -52,7 +52,16 @@ let private lineOf (id: string) : string =
 /// `Operations.exactness` is held to.
 let private publishedOperations () : Set<string> =
     let modules =
-        set [ "Matrix"; "Blas"; "UpperTriangular"; "Givens"; "QR"; "LinAlgWire"; "Signal" ]
+        set
+            [ "Matrix"
+              "Blas"
+              "UpperTriangular"
+              "Givens"
+              "QR"
+              "LinAlgWire"
+              "Signal"
+              "Cholesky"
+              "LU" ]
 
     typeof<Matrix>.Assembly.GetExportedTypes()
     |> Array.filter (fun t -> t.IsAbstract && t.IsSealed && t.Namespace = "Fuaran.Compute.LinearAlgebra")
@@ -441,3 +450,154 @@ let phase780 =
                   )
 
               Expect.equal rp r0 "R of 2^100 A is 2^100 R of A, bit for bit" ]
+
+// ---------------------------------------------------------------------------
+// compute#5 — the Cholesky and LU factorizations (D1000005.1): the answers worked
+// by hand, every refusal reached, the growth bound's edge, and the wire decoders'
+// checks. The laws and vectors above hold them on both hosts.
+// ---------------------------------------------------------------------------
+
+let private vecOf (xs: float list) = Vector.ofList xs
+
+let private square (n: int) (columnMajor: float list) =
+    let a = List.toArray columnMajor
+    Matrix.init n n (fun i j -> a[j * n + i])
+
+let private solved (r: Result<Vector<float>, FactorError>) : float[] =
+    match r with
+    | Ok x -> Vector.toArray x
+    | Error e -> failtestf "refused: %A" e
+
+[<Tests>]
+let factorizations =
+    testList
+        "compute#5 - Cholesky and LU"
+        [ testCase "Cholesky and LU answer what was worked by hand"
+          <| fun () ->
+              // [[4, 2], [2, 2]]: the scales put the diagonal in [1, 4), 2^-1 and 2^0, so D A D = [[1, 1], [1, 2]]
+              // = Rᵀ R with R = [[1, 1], [0, 1]], every step exact; A [1, 1] = [6, 4].
+              match Cholesky.factor (square 2 [ 4.0; 2.0; 2.0; 2.0 ]) with
+              | Ok f ->
+                  Expect.equal f.Scales [| -1; 0 |] "the diagonal scales"
+                  Expect.equal (Matrix.toColumnMajor f.R.Matrix) [| 1.0; 0.0; 1.0; 1.0 |] "R at the unit scale"
+                  Expect.equal (solved (Cholesky.solve f (vecOf [ 6.0; 4.0 ]))) [| 1.0; 1.0 |] "x"
+              | Error e -> failtestf "%A" e
+
+              // [[1, 2], [4, 4]]: both columns scaled by 2^-2; the 4 is the pivot; det = −4.
+              match LU.factor (square 2 [ 1.0; 4.0; 2.0; 4.0 ]) with
+              | Ok f ->
+                  Expect.equal f.Pivots [| 1; 1 |] "row 1 is interchanged into place"
+                  Expect.equal f.Scales [| -2; -2 |] "the column scales"
+
+                  Expect.equal
+                      (LU.determinant f)
+                      { Sign = -1
+                        Significand = 1.0
+                        Exponent = 2 }
+                      "det = −4"
+
+                  Expect.equal (solved (LU.solve f (vecOf [ 5.0; 12.0 ]))) [| 1.0; 2.0 |] "x"
+                  Expect.equal (solved (LU.solveTransposed f (vecOf [ 9.0; 10.0 ]))) [| 1.0; 2.0 |] "xᵀ"
+              | Error e -> failtestf "%A" e
+
+          testCase "a pivot tie keeps the lowest row"
+          <| fun () ->
+              match LU.factor (square 3 [ 0.5; -2.0; 2.0; 1.0; 1.0; 3.0; 4.0; 0.0; 1.0 ]) with
+              | Ok f -> Expect.equal f.Pivots.[0] 1 "|−2| = |2|: row 1, not row 2"
+              | Error e -> failtestf "%A" e
+
+          testCase "every refusal is reached"
+          <| fun () ->
+              let spd = square 2 [ 2.0; 1.0; 1.0; 2.0 ]
+              let f = Cholesky.factor spd |> Result.defaultWith (failtestf "%A")
+              let g = LU.factor spd |> Result.defaultWith (failtestf "%A")
+
+              let z =
+                  LU.factor (square 2 [ 1.0; 2.0; 2.0; 4.0 ])
+                  |> Result.defaultWith (failtestf "%A")
+
+              let wide = Matrix.init 1 2 (fun _ j -> float (j + 1))
+
+              let tiny =
+                  Cholesky.factor (square 1 [ 1e-310 ]) |> Result.defaultWith (failtestf "%A")
+
+              let cases: (string * bool) list =
+                  [ "NotSquare", LU.factor wide = Error(FactorError.NotSquare wide.Dims)
+                    "NotFinite", Cholesky.factor (square 1 [ Double.NaN ]) = Error(FactorError.NotFinite(0, 0))
+                    "NotSymmetric",
+                    Cholesky.factor (square 2 [ 2.0; 1.0; 0.5; 2.0 ]) = Error(FactorError.NotSymmetric(1, 0))
+                    "NotPositiveDefinite",
+                    Cholesky.factor (square 2 [ 1.0; 2.0; 2.0; 1.0 ]) = Error(FactorError.NotPositiveDefinite 1)
+                    "Singular", LU.solve z (vecOf [ 1.0; 1.0 ]) = Error(FactorError.Singular 1)
+                    "RightSideLength", LU.solve g (vecOf [ 1.0 ]) = Error(FactorError.RightSideLength(2, 1))
+                    "RightSideNotFinite",
+                    Cholesky.solve f (vecOf [ 1.0; Double.PositiveInfinity ]) = Error(FactorError.RightSideNotFinite 1)
+                    "SolutionOverflow", Cholesky.solve tiny (vecOf [ 1.0 ]) = Error(FactorError.SolutionOverflow 0) ]
+
+              for name, held in cases do
+                  Expect.isTrue held name
+
+          testCase "growth beyond the double range is refused at order 1025, and reached exactly at 1024"
+          <| fun () ->
+              // Wilkinson's matrix: unit diagonal, −1 below, 1 in the last column. Partial pivoting takes no
+              // interchange and the last column doubles at every step, to 2^(n−1).
+              let wilkinson n =
+                  Matrix.init n n (fun i j ->
+                      if j = n - 1 || i = j then 1.0
+                      elif i > j then -1.0
+                      else 0.0)
+
+              Expect.equal
+                  (LU.factor (wilkinson 1025) |> Result.map ignore)
+                  (Error(FactorError.GrowthOverflow 1024))
+                  "2^1024 overflows"
+
+              match LU.factor (wilkinson 1024) with
+              | Ok f ->
+                  Expect.equal
+                      (LU.determinant f)
+                      { Sign = 1
+                        Significand = 1.0
+                        Exponent = 1023 }
+                      "det = 2^1023"
+              | Error e -> failtestf "%A" e
+
+          testCase "the factor decoders refuse a value that is not a factor"
+          <| fun () ->
+              let one, two, neg, inf =
+                  "3ff0000000000000", "4000000000000000", "bff0000000000000", "7ff0000000000000"
+
+              let cholesky (bits: string list) (order: int) (scales: string) =
+                  sprintf
+                      "{\"$type\":\"cholesky\",\"bits\":\"%s\",\"order\":%d,\"scales\":[%s]}"
+                      (String.concat "" bits)
+                      order
+                      scales
+
+              let lu (bits: string list) (order: int) (pivots: string) (scales: string) =
+                  sprintf
+                      "{\"$type\":\"lu\",\"bits\":\"%s\",\"order\":%d,\"pivots\":[%s],\"scales\":[%s]}"
+                      (String.concat "" bits)
+                      order
+                      pivots
+                      scales
+
+              let refused (text: string) =
+                  Expect.isError (LinAlgWire.decodeCholesky text) text
+
+              let refusedLU (text: string) =
+                  Expect.isError (LinAlgWire.decodeLU text) text
+
+              Expect.isOk (LinAlgWire.decodeCholesky (cholesky [ one ] 1 "0")) "a Cholesky factor"
+              refused (cholesky [ neg ] 1 "0") // a diagonal entry not positive
+              refused (cholesky [ inf ] 1 "0") // an entry not finite
+              refused (cholesky [ one ] 1 "1075") // a scale out of range
+              refused (cholesky [ one ] 1 "") // too few scales
+              refused (cholesky [ one; one; one; one ] 2 "0,0") // an entry below the diagonal
+              Expect.isError (LinAlgWire.decodeCholesky (lu [ one ] 1 "0" "0")) "the wrong type tag"
+              Expect.isOk (LinAlgWire.decodeLU (lu [ one ] 1 "0" "0")) "an LU factor"
+              refusedLU (lu [ one ] 1 "1" "0") // an interchange beyond the order
+              refusedLU (lu [ one; one; one; one ] 2 "1,0" "0,0") // an interchange above its step
+              refusedLU (lu [ one; two; one; one ] 2 "0,1" "0,0") // a multiplier larger than one
+              // A member outside the closed set.
+              refusedLU ((lu [ one ] 1 "0" "0").TrimEnd('}') + ",\"extra\":1}") ]

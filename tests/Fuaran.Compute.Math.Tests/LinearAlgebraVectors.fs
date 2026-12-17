@@ -112,13 +112,45 @@ module LinearAlgebraVectors =
         | LinAlgError.ThetaNotConverged k ->
             CorpusCell.Row [ "case", CorpusFile.str "thetaNotConverged"; "alternation", CorpusFile.num k ]
 
+    /// compute#5: a factorization's refusal, its case and fields.
+    let internal factorErrorCell (e: FactorError) : CorpusCell =
+        let one (case: string) (field: string) (v: int) =
+            CorpusCell.Row [ "case", CorpusFile.str case; field, CorpusFile.num v ]
+
+        let two (case: string) (f1: string) (v1: int) (f2: string) (v2: int) =
+            CorpusCell.Row [ "case", CorpusFile.str case; f1, CorpusFile.num v1; f2, CorpusFile.num v2 ]
+
+        match e with
+        | FactorError.NotSquare d -> CorpusCell.Row [ "case", CorpusFile.str "notSquare"; "dims", dimsCell d ]
+        | FactorError.NotFinite(r, c) -> two "notFinite" "row" r "col" c
+        | FactorError.NotSymmetric(r, c) -> two "notSymmetric" "row" r "col" c
+        | FactorError.NotPositiveDefinite c -> one "notPositiveDefinite" "column" c
+        | FactorError.Singular c -> one "singular" "column" c
+        | FactorError.GrowthOverflow c -> one "growthOverflow" "column" c
+        | FactorError.RightSideLength(o, l) -> two "rightSideLength" "order" o "length" l
+        | FactorError.RightSideNotFinite i -> one "rightSideNotFinite" "index" i
+        | FactorError.SolutionOverflow i -> one "solutionOverflow" "index" i
+
     let private okCell (value: CorpusCell) : CorpusCell =
         CorpusCell.Row [ "verdict", CorpusFile.str "ok"; "value", value ]
 
-    let internal answer (toCell: 'T -> CorpusCell) (r: Result<'T, LinAlgError>) : CorpusCell =
+    /// An answer or its refusal, the refusal written by `errorOf`.
+    let private answerBy (errorOf: 'E -> CorpusCell) (toCell: 'T -> CorpusCell) (r: Result<'T, 'E>) : CorpusCell =
         match r with
         | Ok v -> okCell (toCell v)
-        | Error e -> CorpusCell.Row [ "verdict", CorpusFile.str "error"; "error", errorCell e ]
+        | Error e -> CorpusCell.Row [ "verdict", CorpusFile.str "error"; "error", errorOf e ]
+
+    let internal answer (toCell: 'T -> CorpusCell) (r: Result<'T, LinAlgError>) : CorpusCell =
+        answerBy errorCell toCell r
+
+    let private factorAnswer (toCell: 'T -> CorpusCell) (r: Result<'T, FactorError>) : CorpusCell =
+        answerBy factorErrorCell toCell r
+
+    let private determinantCell (d: Determinant) : CorpusCell =
+        CorpusCell.Row
+            [ "sign", CorpusFile.num d.Sign
+              "significand", CorpusFile.str (hex d.Significand)
+              "exponent", CorpusFile.num d.Exponent ]
 
     let private givensCell (g: Givens) : CorpusCell =
         CorpusCell.Row
@@ -194,6 +226,27 @@ module LinearAlgebraVectors =
         | "householder" -> QR.householder (mat c "a") |> answer (UpperTriangular.toMatrix >> matrixCell)
         | "pivoted" -> QR.pivoted (mat c "a") |> answer pivotedCell
         | "convolve" -> Signal.convolve (vec c "x") (vec c "y") |> Ok |> answer vecCell
+        // compute#5 (D1000005.1): a factor is written as its wire value, which is its whole state.
+        | "cholesky" ->
+            Cholesky.factor (mat c "a")
+            |> factorAnswer (LinAlgWire.choleskyToJson >> CorpusCell.Value)
+        | "choleskySolve" ->
+            Cholesky.factor (mat c "a")
+            |> Result.bind (fun f -> Cholesky.solve f (vec c "b"))
+            |> factorAnswer vecCell
+        | "lu" -> LU.factor (mat c "a") |> factorAnswer (LinAlgWire.luToJson >> CorpusCell.Value)
+        | "luSolve" ->
+            LU.factor (mat c "a")
+            |> Result.bind (fun f -> LU.solve f (vec c "b"))
+            |> factorAnswer vecCell
+        | "luSolveTransposed" ->
+            LU.factor (mat c "a")
+            |> Result.bind (fun f -> LU.solveTransposed f (vec c "b"))
+            |> factorAnswer vecCell
+        | "luDeterminant" ->
+            LU.factor (mat c "a")
+            |> Result.map LU.determinant
+            |> factorAnswer determinantCell
         | other -> failwithf "linear-algebra vector %s: no operation %s" c.Id other
 
     // ---- the authored inputs ---------------------------------------------------------------------
@@ -209,6 +262,18 @@ module LinearAlgebraVectors =
     let private tiny = Double.Epsilon
     let private inf = Double.PositiveInfinity
     let private nan = Double.NaN
+
+    /// `2⁻⁵²`: one above `1` is `1 + epsilon`, the next double.
+    let private epsilon = 1.0 / 4503599627370496.0
+
+    /// The Hilbert matrix of order `n`, `1 / (i + j + 1)`, each entry one correctly rounded quotient.
+    let private hilbert (n: int) : Arg =
+        Mat(
+            n,
+            n,
+            [ for j in 0 .. n - 1 do
+                  for i in 0 .. n - 1 -> 1.0 / float (i + j + 1) ]
+        )
 
     let internal case (id: string) (op: string) (input: (string * Arg) list) : Case =
         { Id = id; Op = op; Input = input }
@@ -328,7 +393,100 @@ module LinearAlgebraVectors =
           case "convolve-signed-zeros" "convolve" [ "x", Vec [ -0.0 ]; "y", Vec [ -0.0; 1.0 ] ]
           case "convolve-infinity-into-nan" "convolve" [ "x", Vec [ inf; 1.0 ]; "y", Vec [ 1.0; 0.0 ] ]
           case "convolve-subnormal-products" "convolve" [ "x", Vec [ 1e-160; tiny ]; "y", Vec [ 1e-160; 0.5 ] ]
-          case "convolve-two-stays" "convolve" [ "x", Vec [ 0.0; 0.25; 0.5; 0.25 ]; "y", Vec [ 0.0; 0.25; 0.5; 0.25 ] ] ]
+          case "convolve-two-stays" "convolve" [ "x", Vec [ 0.0; 0.25; 0.5; 0.25 ]; "y", Vec [ 0.0; 0.25; 0.5; 0.25 ] ]
+          // compute#5 — the Cholesky factorization and its solve (D1000005.1).
+          case "cholesky-2x2" "cholesky" [ "a", Mat(2, 2, [ 4.0; 2.0; 2.0; 3.0 ]) ]
+          case "choleskySolve-2x2" "choleskySolve" [ "a", Mat(2, 2, [ 4.0; 2.0; 2.0; 3.0 ]); "b", Vec [ 1.0; 2.0 ] ]
+          case "cholesky-1x1" "cholesky" [ "a", Mat(1, 1, [ 9.0 ]) ]
+          case "choleskySolve-1x1" "choleskySolve" [ "a", Mat(1, 1, [ 9.0 ]); "b", Vec [ -3.0 ] ]
+          case "cholesky-empty" "choleskySolve" [ "a", Mat(0, 0, []); "b", Vec [] ]
+          case "cholesky-hilbert-8" "cholesky" [ "a", hilbert 8 ]
+          case "choleskySolve-hilbert-8" "choleskySolve" [ "a", hilbert 8; "b", Vec(List.replicate 8 1.0) ]
+          case "cholesky-negative-zero-is-symmetric" "cholesky" [ "a", Mat(2, 2, [ 1.0; -0.0; 0.0; 1.0 ]) ]
+          case "cholesky-not-square" "cholesky" [ "a", Mat(2, 3, [ 1.0; 0.0; 0.0; 1.0; 0.0; 0.0 ]) ]
+          case "cholesky-not-finite" "cholesky" [ "a", Mat(2, 2, [ 1.0; inf; inf; 1.0 ]) ]
+          case "cholesky-not-symmetric" "cholesky" [ "a", Mat(2, 2, [ 2.0; 1.0 + epsilon; 1.0; 2.0 ]) ]
+          case
+              "cholesky-not-positive-definite"
+              "cholesky"
+              [ "a", Mat(3, 3, [ 4.0; 2.0; 0.0; 2.0; 1.0; 0.0; 0.0; 0.0; 1.0 ]) ]
+          case "cholesky-indefinite" "cholesky" [ "a", Mat(2, 2, [ 1.0; 2.0; 2.0; 1.0 ]) ]
+          case "cholesky-negative-diagonal" "cholesky" [ "a", Mat(2, 2, [ -1.0; 0.0; 0.0; 1.0 ]) ]
+          case
+              "choleskySolve-near-overflow"
+              "choleskySolve"
+              [ "a", Mat(2, 2, [ 1e308; 5e307; 5e307; 1e308 ]); "b", Vec [ 1e308; -1e308 ] ]
+          case
+              "choleskySolve-spanning-diagonal"
+              "choleskySolve"
+              [ "a", Mat(2, 2, [ 1e300; 0.0; 0.0; 1e-300 ]); "b", Vec [ 1.0; 1e-20 ] ]
+          case "choleskySolve-subnormal-answered" "choleskySolve" [ "a", Mat(1, 1, [ 1e-310 ]); "b", Vec [ 1e-20 ] ]
+          case "choleskySolve-subnormal-overflows" "choleskySolve" [ "a", Mat(1, 1, [ 1e-310 ]); "b", Vec [ 1.0 ] ]
+          case "choleskySolve-least-subnormal" "choleskySolve" [ "a", Mat(1, 1, [ tiny ]); "b", Vec [ tiny ] ]
+          case "choleskySolve-right-side-length" "choleskySolve" [ "a", Mat(1, 1, [ 1.0 ]); "b", Vec [ 1.0; 2.0 ] ]
+          case
+              "choleskySolve-right-side-not-finite"
+              "choleskySolve"
+              [ "a", Mat(2, 2, [ 2.0; 0.0; 0.0; 2.0 ]); "b", Vec [ 1.0; nan ] ]
+          // compute#5 — the LU factorization with partial pivoting, its solves and its determinant.
+          case
+              "lu-pivot-tie-keeps-the-lowest-row"
+              "lu"
+              [ "a", Mat(3, 3, [ 0.5; -2.0; 2.0; 1.0; 1.0; 3.0; 4.0; 0.0; 1.0 ]) ]
+          case "lu-pivot-tie-no-interchange" "lu" [ "a", Mat(2, 2, [ 1.0; -1.0; 2.0; 3.0 ]) ]
+          case
+              "luSolve-pivot-tie"
+              "luSolve"
+              [ "a", Mat(3, 3, [ 0.5; -2.0; 2.0; 1.0; 1.0; 3.0; 4.0; 0.0; 1.0 ])
+                "b", Vec [ 1.0; 2.0; 3.0 ] ]
+          case "lu-hilbert-8" "lu" [ "a", hilbert 8 ]
+          case "luSolve-hilbert-8" "luSolve" [ "a", hilbert 8; "b", Vec(List.replicate 8 1.0) ]
+          case "luSolveTransposed-hilbert-8" "luSolveTransposed" [ "a", hilbert 8; "b", Vec(List.replicate 8 1.0) ]
+          case "luDeterminant-hilbert-8" "luDeterminant" [ "a", hilbert 8 ]
+          case
+              "luSolveTransposed-nonsymmetric"
+              "luSolveTransposed"
+              [ "a", Mat(3, 3, [ 2.0; 4.0; -2.0; 1.0; -6.0; 7.0; 1.0; 0.0; 2.0 ])
+                "b", Vec [ 5.0; -2.0; 9.0 ] ]
+          case "lu-1x1" "lu" [ "a", Mat(1, 1, [ -3.0 ]) ]
+          case "luSolve-1x1" "luSolve" [ "a", Mat(1, 1, [ -3.0 ]); "b", Vec [ 6.0 ] ]
+          case "luDeterminant-1x1" "luDeterminant" [ "a", Mat(1, 1, [ -3.0 ]) ]
+          case "luDeterminant-empty-is-one" "luDeterminant" [ "a", Mat(0, 0, []) ]
+          case "lu-singular-is-factored" "lu" [ "a", Mat(2, 2, [ 1.0; 2.0; 2.0; 4.0 ]) ]
+          case "luSolve-singular" "luSolve" [ "a", Mat(2, 2, [ 1.0; 2.0; 2.0; 4.0 ]); "b", Vec [ 1.0; 1.0 ] ]
+          case
+              "luSolveTransposed-singular"
+              "luSolveTransposed"
+              [ "a", Mat(2, 2, [ 1.0; 2.0; 2.0; 4.0 ]); "b", Vec [ 1.0; 1.0 ] ]
+          case "luDeterminant-singular" "luDeterminant" [ "a", Mat(2, 2, [ 1.0; 2.0; 2.0; 4.0 ]) ]
+          case "luSolve-zero-1x1" "luSolve" [ "a", Mat(1, 1, [ -0.0 ]); "b", Vec [ 1.0 ] ]
+          case "luDeterminant-signed-zero-pivot-row" "luDeterminant" [ "a", Mat(2, 2, [ -0.0; 1.0; 1.0; 0.0 ]) ]
+          case "lu-near-overflow" "lu" [ "a", Mat(2, 2, [ 1e308; 1e308; 1e308; -1e308 ]) ]
+          case
+              "luSolve-near-overflow"
+              "luSolve"
+              [ "a", Mat(2, 2, [ 1e308; 1e308; 1e308; -1e308 ]); "b", Vec [ 1e308; 0.0 ] ]
+          case "luDeterminant-near-overflow" "luDeterminant" [ "a", Mat(2, 2, [ 1e308; 1e308; 1e308; -1e308 ]) ]
+          case
+              "luSolve-subnormal-entries"
+              "luSolve"
+              [ "a", Mat(2, 2, [ 1e-310; 3e-310; 2e-310; 4e-310 ])
+                "b", Vec [ 1e-310; 1e-310 ] ]
+          case "luDeterminant-subnormal-entries" "luDeterminant" [ "a", Mat(2, 2, [ 1e-310; 3e-310; 2e-310; 4e-310 ]) ]
+          case
+              "luDeterminant-spanning-diagonal"
+              "luDeterminant"
+              [ "a", Mat(3, 3, [ p1000; 0.0; 0.0; 0.0; 1.0 / p1000; 0.0; 0.0; 0.0; -3.0 * p1000 ]) ]
+          case "luDeterminant-least-subnormals" "luDeterminant" [ "a", Mat(2, 2, [ tiny; 0.0; 0.0; tiny ]) ]
+          case "luSolve-answered-near-the-top" "luSolve" [ "a", Mat(1, 1, [ 1e-300 ]); "b", Vec [ 1e7 ] ]
+          case "luSolve-solution-overflow" "luSolve" [ "a", Mat(1, 1, [ 1e-300 ]); "b", Vec [ 1e9 ] ]
+          case "lu-not-square" "lu" [ "a", Mat(1, 2, [ 1.0; 2.0 ]) ]
+          case "lu-not-finite" "lu" [ "a", Mat(2, 2, [ 1.0; 2.0; nan; 4.0 ]) ]
+          case "luSolve-right-side-length" "luSolve" [ "a", Mat(2, 2, [ 1.0; 0.0; 0.0; 1.0 ]); "b", Vec [ 1.0 ] ]
+          case
+              "luSolve-right-side-not-finite"
+              "luSolve"
+              [ "a", Mat(2, 2, [ 1.0; 0.0; 0.0; 1.0 ]); "b", Vec [ -inf; 1.0 ] ] ]
 
     /// One case's row, its answer computed by `expected` — shared with `RegressionVectors` (Phase 632).
     let internal caseCellOf (expected: Case -> CorpusCell) (c: Case) : CorpusCell =
@@ -360,7 +518,12 @@ module LinearAlgebraVectors =
         + "its column, and every other step is unchanged. compute#3 adds `convolve`, the full discrete "
         + "convolution of `x` and `y`: `m + n − 1` entries, entry `k` the sum of `x[i] · y[k − i]` over every `i` "
         + "with both indices in range, `i` ascending from +0, each product rounded before it is added (so the "
-        + "two orders of a pair can differ in the last place, and the two `order-pinned` vectors show it)."
+        + "two orders of a pair can differ in the last place, and the two `order-pinned` vectors show it). "
+        + "compute#5 adds the Cholesky and LU factorizations (D1000005.1): `cholesky` and `lu` answer the factor as "
+        + "its wire value, which is its whole state (the factor at the unit scale, its scales and, for LU, its "
+        + "interchanges); `choleskySolve`, `luSolve` and `luSolveTransposed` factor `a` and solve for `b`; "
+        + "`luDeterminant` answers `{ sign, significand, exponent }`, the determinant being sign times "
+        + "significand times two to the exponent. A refusal is `{ case, … }` with the factorizations' own cases."
 
     /// The family's document as the one corpus writer renders it.
     let render () : string =
@@ -370,3 +533,46 @@ module LinearAlgebraVectors =
                   "description", CorpusFile.str description ]
               Items = "vectors"
               Rows = cases |> List.map (caseCellOf expected) }
+
+    /// compute#5 (D1000005.1 item 12): the cost of each factorization and of one solve on this host, in
+    /// milliseconds a call, the fastest of `repeats` calls at each `order`, timed by `now` (milliseconds).
+    /// The matrices are fixed, so every host times the same arithmetic: a diagonally dominant SPD matrix
+    /// for Cholesky and a general one for LU.
+    let factorCost (now: unit -> float) (orders: int list) (repeats: int) : (string * float) list =
+        let fastest (f: unit -> unit) =
+            let mutable best = Double.MaxValue
+
+            for _ in 1..repeats do
+                let t0 = now ()
+                f ()
+                let t = now () - t0
+
+                if t < best then
+                    best <- t
+
+            best
+
+        let refused e =
+            failwithf "a cost matrix was refused: %A" e
+
+        [ for n in orders do
+              let general =
+                  Matrix.init n n (fun i j -> float ((i * 37 + j * 11) % 101) / 101.0 - 0.5)
+
+              let spd =
+                  Matrix.init n n (fun i j -> if i = j then float n else 1.0 / float (i + j + 1))
+
+              let b = Vector.init n (fun i -> float (i % 7) - 3.0)
+
+              let c, l =
+                  match Cholesky.factor spd, LU.factor general with
+                  | Ok c, Ok l -> c, l
+                  | Error e, _
+                  | _, Error e -> refused e
+
+              let at (name: string) = sprintf "%s %dx%d" name n n
+              yield at "Cholesky.factor", fastest (fun () -> Cholesky.factor spd |> ignore)
+              yield at "Cholesky.solve", fastest (fun () -> Cholesky.solve c b |> ignore)
+              yield at "LU.factor", fastest (fun () -> LU.factor general |> ignore)
+              yield at "LU.solve", fastest (fun () -> LU.solve l b |> ignore)
+              yield at "LU.determinant", fastest (fun () -> LU.determinant l |> ignore) ]

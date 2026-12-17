@@ -1,7 +1,7 @@
 namespace Fuaran.Compute.Describe
 
 /// The cards of `Fuaran.Compute.LinearAlgebra`, one per row of `Operations.exactness` (with compute#3's
-/// `Signal.convolve`, `D1000003.1`). Read against the
+/// `Signal.convolve`, `D1000003.1`, and compute#5's factorizations, `D1000005.1`). Read against the
 /// decision that governs the package (D49 of the repository it was cut from): every sum is formed in a
 /// stated order from positive zero, each product rounded before it is added, so a result is the same bits
 /// on every host; a shape that does not fit is a typed refusal. Matrices and vectors are values of the host
@@ -45,6 +45,47 @@ module internal LinearAlgebraCards =
         refusal
             "DecodeError"
             "the wire value holds a matrix"
+            "repair the wire value; the refusal names the member at fault"
+
+    // compute#5: the factorizations' arguments and the cases of `FactorError` they answer.
+    let private a = host "a" "the square matrix"
+    let private f = host "f" "the factor"
+    let private b = host "b" "the right-hand side"
+
+    let private notSquare =
+        refusal "NotSquare" "the matrix is square" "supply a square matrix; the refusal names its shape"
+
+    let private factorNotFinite =
+        refusal "NotFinite" "every entry is finite" "remove or repair the entry the refusal names, by row and column"
+
+    let private rightSideLength =
+        refusal
+            "RightSideLength"
+            "the right-hand side has one entry for each row of the matrix"
+            "supply a right-hand side of the factor's order; the refusal names both"
+
+    let private rightSideNotFinite =
+        refusal
+            "RightSideNotFinite"
+            "every entry of the right-hand side is finite"
+            "remove or repair the entry the refusal names"
+
+    let private factorSingular =
+        refusal
+            "Singular"
+            "every pivot of the factor is non-zero"
+            "the matrix is singular: the system has no unique solution; the refusal names the lowest column with a zero pivot"
+
+    let private solutionOverflow =
+        refusal
+            "SolutionOverflow"
+            "every entry of the solution is within the double range"
+            "the solution is too large to hold; rescale the right-hand side; the refusal names the first entry"
+
+    let private factorDecodeError =
+        refusal
+            "DecodeError"
+            "the wire value holds a factor"
             "repair the wire value; the refusal names the member at fault"
 
     let private one (name: string) (meaning: string) = result meaning [ name, meaning ]
@@ -380,4 +421,153 @@ module internal LinearAlgebraCards =
                   "The convolution: one entry fewer than the two lengths together, or none when either vector is empty.")
               [ "The order is stated, so convolving x with y and y with x give the same values and may differ in the last place; each is the same bits on every host."
                 "Over whole numbers small enough to be exact, the convolution is the exact polynomial product." ]
-              [ "The convolution of the two vectors is in {result}." ] ]
+              [ "The convolution of the two vectors is in {result}." ]
+          // compute#5 (D1000005.1): the Cholesky and LU factorizations, their solves, the determinant and
+          // the factors' wire forms.
+          op
+              "Cholesky.factor"
+              "The Cholesky factor of a symmetric positive definite matrix: the upper-triangular R with a positive diagonal and R-transpose times R equal to the matrix, formed at the unit scale (row and column j multiplied by the power of two that puts the diagonal entry in [1, 4)), so it neither overflows nor underflows."
+              "Is this symmetric matrix positive definite, and if so what is its Cholesky factor, ready to solve systems with it many times?"
+              [ a ]
+              [ notSquare
+                factorNotFinite
+                refusal
+                    "NotSymmetric"
+                    "the matrix equals its transpose exactly, a negative zero equal to a positive one"
+                    "symmetrize the matrix before factoring it; the refusal names the first entry, below the diagonal, that differs from its mirror"
+                refusal
+                    "NotPositiveDefinite"
+                    "every pivot of the elimination is positive"
+                    "the matrix is not positive definite (or is too near it to tell); factor it with LU instead, or shift its diagonal; the refusal names the column" ]
+              (one "factor" "The factor, a value to solve with or to write on the wire.")
+              [ "A refusal of NotPositiveDefinite is the test for positive definiteness: no other test is run."
+                "The factor is a value of the host program; its wire form is its whole state." ]
+              [ "The matrix is positive definite; its Cholesky factor is in {result}." ]
+          op
+              "Cholesky.solve"
+              "The solution x of A x = b from A's Cholesky factor: R-transpose y = b by forward substitution, then R x = y by back substitution, at the unit scale, each entry of the answer rounded once to the matrix's own scale."
+              "What vector x solves A x = b, for this symmetric positive definite A, already factored?"
+              [ f; b ]
+              [ rightSideLength; rightSideNotFinite; solutionOverflow ]
+              vector
+              [ "The residual b − A x is bounded by a small multiple of the unit roundoff times the size of A and x (a backward-stable solve); the error in x is that times the matrix's condition number." ]
+              [ "The solution of the system is in {result}." ]
+          op
+              "LU.factor"
+              "The LU factor of a square matrix with partial pivoting: at each step the row of largest magnitude in the column (the lowest such row on a tie) is interchanged into place, then eliminated below the pivot. Formed at the unit scale (each column multiplied by the power of two that puts its largest magnitude in [1, 2)). A singular matrix is factored; its solves refuse it."
+              "What is the LU factor of this square matrix, ready to solve systems with it, or its transpose, many times, or to give its determinant?"
+              [ a ]
+              [ notSquare
+                factorNotFinite
+                refusal
+                    "GrowthOverflow"
+                    "every entry of the elimination stays within the double range"
+                    "element growth under partial pivoting is at most two to the order less one, so this happens only at order 1024 or above; the refusal names the column" ]
+              (one "factor" "The factor, a value to solve with, take the determinant of, or write on the wire.")
+              [ "A singular matrix is factored, with a zero pivot; LU.solve refuses it and LU.determinant answers sign zero."
+                "The factor is a value of the host program; its wire form is its whole state." ]
+              [ "The LU factor of the matrix is in {result}." ]
+          op
+              "LU.solve"
+              "The solution x of A x = b from A's LU factor: b's rows interchanged as A's were, L y = P b by forward substitution and U x = y by back substitution, at the unit scale, each entry of the answer rounded once to the matrix's own scale."
+              "What vector x solves A x = b, for this square A, already factored?"
+              [ f; b ]
+              [ rightSideLength; rightSideNotFinite; factorSingular; solutionOverflow ]
+              vector
+              [ "The residual b − A x is bounded by a small multiple of the unit roundoff times the size of L, U and x; partial pivoting keeps L's entries at most one." ]
+              [ "The solution of the system is in {result}." ]
+          op
+              "LU.solveTransposed"
+              "The solution x of A-transpose x = b from A's LU factor, without forming the transpose: U-transpose w = b, then L-transpose v = w, then the interchanges undone in reverse order, at the unit scale, each entry of the answer rounded once to the matrix's own scale."
+              "What vector x solves A-transpose x = b, for this square A, already factored?"
+              [ f; b ]
+              [ rightSideLength; rightSideNotFinite; factorSingular; solutionOverflow ]
+              vector
+              [ "The residual is bounded as LU.solve's is, with the transposed factors." ]
+              [ "The solution of the transposed system is in {result}." ]
+          op
+              "LU.determinant"
+              "The determinant of the matrix factored, as a sign, a significand in [1, 2) and a binary exponent: the pivots' product with no logarithm, each step rescaled by an exact power of two, so it neither overflows nor underflows however large or small the determinant is. A singular matrix answers sign zero; the empty matrix's determinant is one."
+              "What is the determinant of this matrix, or its logarithm, or its sign?"
+              [ f ]
+              []
+              (result
+                  "The determinant, sign times significand times two to the exponent."
+                  [ "sign", "Minus one, zero or one."
+                    "significand", "In [1, 2), or zero with sign zero."
+                    "exponent", "The power of two." ])
+              [ "The natural logarithm of a non-zero determinant's magnitude is ln(significand) + exponent · ln 2, formed by the caller."
+                "Each pivot carries the factorization's rounding, so the determinant's relative error grows with the matrix's condition; a sign of zero means a pivot was exactly zero." ]
+              [ "The determinant of the matrix is in {result}." ]
+          op
+              "LinAlgWire.choleskyToJson"
+              "A Cholesky factor as a wire value: the factor at the unit scale, column-major, its order and its scales."
+              "What wire value carries this Cholesky factor?"
+              [ f ]
+              []
+              (one "value" "The wire value.")
+              []
+              [ "The factor's wire value is in {result}." ]
+          op
+              "LinAlgWire.choleskyOfJson"
+              "The Cholesky factor a wire value holds, checked as a factor, or a typed refusal."
+              "What Cholesky factor does this wire value hold?"
+              [ host "value" "the wire value" ]
+              [ factorDecodeError ]
+              (one "factor" "The factor.")
+              [ "A member outside the closed set, a wrong type tag, an oversized order, a scale outside -1074 to 1074, an entry not finite, a non-zero entry below the diagonal or a diagonal entry not positive is refused." ]
+              [ "The factor is in {result}." ]
+          op
+              "LinAlgWire.encodeCholesky"
+              "The canonical text of a Cholesky factor: the same bytes on every host."
+              "What is this Cholesky factor's canonical text?"
+              [ f ]
+              []
+              (one "text" "The canonical text.")
+              []
+              [ "The canonical text is in {result}." ]
+          op
+              "LinAlgWire.decodeCholesky"
+              "The Cholesky factor canonical text holds, or a typed refusal."
+              "What Cholesky factor does this text hold?"
+              [ call "text" "The canonical text." ]
+              [ factorDecodeError ]
+              (one "factor" "The factor.")
+              []
+              [ "The factor is in {result}." ]
+          op
+              "LinAlgWire.luToJson"
+              "An LU factor as a wire value: the multipliers and U at the unit scale, column-major, its order, its interchanges and its scales."
+              "What wire value carries this LU factor?"
+              [ f ]
+              []
+              (one "value" "The wire value.")
+              []
+              [ "The factor's wire value is in {result}." ]
+          op
+              "LinAlgWire.luOfJson"
+              "The LU factor a wire value holds, checked as a factor, or a typed refusal."
+              "What LU factor does this wire value hold?"
+              [ host "value" "the wire value" ]
+              [ factorDecodeError ]
+              (one "factor" "The factor.")
+              [ "A member outside the closed set, a wrong type tag, an oversized order, a scale outside -1074 to 1074, an interchange that is not a row at or below its step, an entry not finite or a multiplier larger than one in magnitude is refused." ]
+              [ "The factor is in {result}." ]
+          op
+              "LinAlgWire.encodeLU"
+              "The canonical text of an LU factor: the same bytes on every host."
+              "What is this LU factor's canonical text?"
+              [ f ]
+              []
+              (one "text" "The canonical text.")
+              []
+              [ "The canonical text is in {result}." ]
+          op
+              "LinAlgWire.decodeLU"
+              "The LU factor canonical text holds, or a typed refusal."
+              "What LU factor does this text hold?"
+              [ call "text" "The canonical text." ]
+              [ factorDecodeError ]
+              (one "factor" "The factor.")
+              []
+              [ "The factor is in {result}." ] ]

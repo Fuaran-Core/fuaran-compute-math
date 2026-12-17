@@ -16,7 +16,9 @@
 ///
 /// Since Phase 629, `node <out>/LinearAlgebraNode.js --distributions-cost` prints instead the cost of
 /// the distributions' operations on this host, nanoseconds a value by operation and family over the
-/// drawn sample (`DistributionsSample.cost`, D629.1 item 9), and runs no law.
+/// drawn sample (`DistributionsSample.cost`, D629.1 item 9), and runs no law; and since compute#5,
+/// `--factor-cost` prints the cost of the factorizations, milliseconds a call at orders 50 and 200
+/// (`LinearAlgebraVectors.factorCost`, D1000005.1 item 12), and runs no law.
 module Fuaran.Compute.Tests.LinearAlgebraNode
 
 #if FABLE_COMPILER
@@ -42,9 +44,16 @@ let private argued (flag: string) : bool = jsNative
 [<Emit("performance.now()")>]
 let private now () : float = jsNative
 
-let private costOnly = argued "--distributions-cost"
+let private factorCostOnly = argued "--factor-cost"
+let private costOnly = argued "--distributions-cost" || factorCostOnly
 
-if costOnly then
+if factorCostOnly then
+    // Once unmeasured, so the figures are of compiled code.
+    LinearAlgebraVectors.factorCost now [ 50; 200 ] 1 |> ignore
+
+    for name, milliseconds in LinearAlgebraVectors.factorCost now [ 50; 200 ] 20 do
+        printfn "%s %.3f" name milliseconds
+elif costOnly then
     // Once unmeasured, so the figures are of compiled code.
     DistributionsSample.cost now 200 2 |> ignore
 

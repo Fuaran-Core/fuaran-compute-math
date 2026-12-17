@@ -514,6 +514,406 @@ module LinearAlgebraLaws =
 
         check held (fun () -> sprintf "a %dx%d matrix did not round-trip through its codec bit for bit" a.Rows a.Cols)
 
+    // ---- compute#5: the factorizations (D1000005.1) ----------------------------------------------
+
+    /// `γ(m) = m·u / (1 − m·u)`, the backward-error constant of `m` roundings (Higham §3.1).
+    let private gamma (m: int) : float = float m * u / (1.0 - float m * u)
+
+    let private fok (r: Result<'T, FactorError>) : 'T =
+        match r with
+        | Ok v -> v
+        | Error e -> failwithf "a factorization refused drawn input it admits: %A" e
+
+    /// A symmetric positive definite matrix of order `n`: the Gram matrix of a drawn square, exactly
+    /// symmetric, plus a drawn diagonal in `(0.5, 2.5)`.
+    let private spd (d: Draw) (n: int) : Matrix =
+        let g = Blas.gram (matrix d n n)
+        let shift = Array.init n (fun _ -> 1.5 + d.Unit())
+        Matrix.init n n (fun i j -> if i = j then g[i, j] + shift[i] else g[i, j])
+
+    /// `|Rᵀ| · |R|` at row `i`, column `j`, the factor at the unit scale.
+    let private absGram (r: Matrix) (i: int) (j: int) : float =
+        let mutable t = 0.0
+
+        for k in 0 .. min i j do
+            t <- t + abs r[k, i] * abs r[k, j]
+
+        t
+
+    /// `D·A·D = Rᵀ·R` within `γ(2n + 2) · |Rᵀ|·|R|`: the factorization's `γ(n + 1)` (Higham Theorem 10.3),
+    /// with the `γ(n)` of forming `Rᵀ·R` here and the rounding of the difference.
+    let private choleskyReconstructs (d: Draw) =
+        let n = d.Int 1 8
+        let a = spd d n
+        let f = Cholesky.factor a |> fok
+        let r, s = f.R.Matrix, f.Scales
+
+        let held =
+            [ for j in 0 .. n - 1 do
+                  for i in 0..j do
+                      let mutable p = 0.0
+
+                      for k in 0..i do
+                          let t = r[k, i] * r[k, j]
+                          p <- p + t
+
+                      let target = Binary.ldexp a[i, j] (s[i] + s[j])
+                      yield abs (target - p) <= gamma (2 * n + 2) * absGram r i j ]
+            |> List.forall id
+
+        check held (fun () ->
+            sprintf "a Cholesky factor does not reconstruct its matrix within its bound at order %d" n)
+
+    /// `|b − A·x| ≤ γ(3n + 2) · D⁻¹·|Rᵀ|·|R|·D⁻¹·|x| + γ(n + 2) · |A|·|x|`: the solve's backward error
+    /// `γ(3n + 1) · |Rᵀ|·|R|` (Higham Theorem 10.4) at the matrix's own scale, with the rounding of the
+    /// residual formed here.
+    let private choleskySolves (d: Draw) =
+        let n = d.Int 1 8
+        let a = spd d n
+        let b = vector d n
+        let f = Cholesky.factor a |> fok
+        let x = Cholesky.solve f b |> fok
+        let r, s = f.R.Matrix, f.Scales
+        let ax = Blas.gemv a x |> ok
+        let size = Blas.gemv (absM a) (Vector.map abs x) |> ok
+
+        let held =
+            [ for i in 0 .. n - 1 ->
+                  let mutable t = 0.0
+
+                  for j in 0 .. n - 1 do
+                      t <- t + Binary.ldexp (absGram r i j) (-(s[i] + s[j])) * abs x[j]
+
+                  abs (b[i] - ax[i]) <= gamma (3 * n + 2) * t + gamma (n + 2) * size[i] ]
+            |> List.forall id
+
+        check held (fun () -> sprintf "a Cholesky solve's residual exceeds its bound at order %d" n)
+
+    /// The interchanges `P` of an LU factor applied to the rows of `rows`, in step order.
+    let private interchange (f: LUFactor) (rows: 'T[]) : unit =
+        for k in 0 .. f.Order - 1 do
+            let p = f.Pivots[k]
+
+            if p <> k then
+                let t = rows[k]
+                rows[k] <- rows[p]
+                rows[p] <- t
+
+    /// `L[i,k]`, the unit diagonal included, and `U[k,j]`, from the packed factor.
+    let private lAt (w: Matrix) (i: int) (k: int) : float =
+        if i = k then 1.0
+        elif i > k then w[i, k]
+        else 0.0
+
+    let private uAt (w: Matrix) (k: int) (j: int) : float = if k <= j then w[k, j] else 0.0
+
+    /// `P·A·D = L·U` within `γ(2n + 1) · |L|·|U|`: the factorization's `γ(n)` (Higham Theorem 9.3), with
+    /// the `γ(n)` of forming `L·U` here and the rounding of the difference.
+    let private luReconstructs (d: Draw) =
+        let n = d.Int 1 8
+        let a = matrix d n n
+        let f = LU.factor a |> fok
+        let w = f.Packed
+
+        let pad =
+            Array.init n (fun i -> Array.init n (fun j -> Binary.ldexp a[i, j] f.Scales[j]))
+
+        interchange f pad
+
+        let held =
+            [ for i in 0 .. n - 1 do
+                  for j in 0 .. n - 1 do
+                      let mutable p = 0.0
+                      let mutable size = 0.0
+
+                      for k in 0 .. min i j do
+                          let t = lAt w i k * uAt w k j
+                          p <- p + t
+                          size <- size + abs t
+
+                      yield abs (pad[i][j] - p) <= gamma (2 * n + 1) * size ]
+            |> List.forall id
+
+        check held (fun () -> sprintf "an LU factor does not reconstruct its matrix within its bound at order %d" n)
+
+    /// `|b − A·x| ≤ γ(3n + 1) · Pᵀ·|L|·|U|·D⁻¹·|x| + γ(n + 2) · |A|·|x|`, the solve's backward error
+    /// `γ(3n) · Pᵀ·|L|·|U|` (Higham Theorem 9.4) at the matrix's own scale, and the transpose's likewise.
+    let private luSolves (d: Draw) =
+        let n = d.Int 1 8
+        let a = matrix d n n
+        let b = vector d n
+        let f = LU.factor a |> fok
+        let w = f.Packed
+        let c = f.Scales
+        let x = LU.solve f b |> fok
+        let xt = LU.solveTransposed f b |> fok
+
+        let mul (m: int -> int -> float) (v: float[]) =
+            Array.init n (fun i -> Array.fold (+) 0.0 (Array.init n (fun j -> m i j * v[j])))
+
+        // Pᵀ·|L|·|U|·D⁻¹·|x|: the interchanges undone in reverse order.
+        let t =
+            let v = Array.init n (fun j -> Binary.ldexp (abs x[j]) (-c[j]))
+            let lu = mul (fun i k -> abs (lAt w i k)) (mul (fun k j -> abs (uAt w k j)) v)
+
+            for k in n - 1 .. -1 .. 0 do
+                let p = f.Pivots[k]
+
+                if p <> k then
+                    let s = lu[k]
+                    lu[k] <- lu[p]
+                    lu[p] <- s
+
+            lu
+
+        // D⁻¹·|U|ᵀ·|L|ᵀ·P·|x|.
+        let tt =
+            let v = Array.init n (fun j -> abs xt[j])
+            interchange f v
+
+            mul (fun j k -> abs (uAt w k j)) (mul (fun k i -> abs (lAt w i k)) v)
+            |> Array.mapi (fun j s -> Binary.ldexp s (-c[j]))
+
+        let residual (m: Matrix) (y: Vector<float>) (bound: float[]) =
+            let my = Blas.gemv m y |> ok
+            let size = Blas.gemv (absM m) (Vector.map abs y) |> ok
+
+            [ for i in 0 .. n - 1 -> abs (b[i] - my[i]) <= gamma (3 * n + 1) * bound[i] + gamma (n + 2) * size[i] ]
+            |> List.forall id
+
+        check (residual a x t && residual (Matrix.transpose a) xt tt) (fun () ->
+            sprintf "an LU solve's residual exceeds its bound at order %d" n)
+
+    /// The unit scale is exact: scaling the columns of `A` (LU), or its rows and columns symmetrically
+    /// (Cholesky), by drawn powers of two leaves every computed entry and interchange of the factor byte for
+    /// byte and moves only its scales, by exactly those powers; and each solve's answer moves by exactly
+    /// the powers its right-hand side and the scaling imply.
+    let private factorsScaleExactly (d: Draw) =
+        let n = d.Int 1 8
+        let p = Array.init n (fun _ -> d.Int -400 400)
+        let q = d.Int -400 400
+        let b = vector d n
+        let colMajor (m: Matrix) = Matrix.toColumnMajor m
+
+        let shifted (scales: int[]) (moved: int[]) =
+            Array.forall2 (=) moved (Array.map2 (-) scales p)
+
+        let movedBy (x: Vector<float>) (y: Vector<float>) (by: int -> int) =
+            sameBits (Array.init n (fun j -> Binary.ldexp x[j] (by j))) (vecBits y)
+
+        let a = matrix d n n
+        let ap = Matrix.init n n (fun i j -> Binary.ldexp a[i, j] p[j])
+        let f, g = LU.factor a |> fok, LU.factor ap |> fok
+        let x = LU.solve f b |> fok
+        let y = LU.solve g (Vector.map (fun v -> Binary.ldexp v q) b) |> fok
+        let xt = LU.solveTransposed f b |> fok
+
+        let yt =
+            LU.solveTransposed g (Vector.init n (fun j -> Binary.ldexp b[j] (q + p[j])))
+            |> fok
+
+        let lu =
+            sameBits (colMajor f.Packed) (colMajor g.Packed)
+            && f.Pivots = g.Pivots
+            && shifted f.Scales g.Scales
+            && movedBy x y (fun j -> q - p[j])
+            && movedBy xt yt (fun _ -> q)
+
+        let s = spd d n
+        let sp = Matrix.init n n (fun i j -> Binary.ldexp s[i, j] (p[i] + p[j]))
+        let h, k = Cholesky.factor s |> fok, Cholesky.factor sp |> fok
+        let z = Cholesky.solve h b |> fok
+
+        let zp =
+            Cholesky.solve k (Vector.init n (fun j -> Binary.ldexp b[j] (q + p[j]))) |> fok
+
+        let cholesky =
+            sameBits (colMajor h.R.Matrix) (colMajor k.R.Matrix)
+            && shifted h.Scales k.Scales
+            && movedBy z zp (fun j -> q - p[j])
+
+        check (lu && cholesky) (fun () ->
+            sprintf "a power-of-two scaling moved more than the scales at order %d (LU %b, Cholesky %b)" n lu cholesky)
+
+    /// A permuted diagonal of entries `±m · 2ᵉ`, `m` in `{1, 3, 5, 7}` and `e` in `−1000 .. 1000`: its
+    /// determinant is the sign of the permutation times the product, exactly, though the product is far
+    /// beyond the double range.
+    let private determinantIsExact (d: Draw) =
+        let n = d.Int 1 12
+        let odd = [| 1.0; 3.0; 5.0; 7.0 |]
+        let m = Array.init n (fun _ -> odd[d.Int 0 3])
+        let negative = Array.init n (fun _ -> d.Unit() < 0.0)
+        let e = Array.init n (fun _ -> d.Int -1000 1000)
+        let perm = Array.init n id
+
+        for i in n - 1 .. -1 .. 1 do
+            let j = d.Int 0 i
+            let t = perm[i]
+            perm[i] <- perm[j]
+            perm[j] <- t
+
+        let value j =
+            (if negative[j] then -1.0 else 1.0) * Binary.ldexp m[j] e[j]
+
+        let a = Matrix.init n n (fun i j -> if perm[j] = i then value j else 0.0)
+
+        let mutable sign = 1
+
+        for i in 0 .. n - 1 do
+            if negative[i] then
+                sign <- -sign
+
+            for j in i + 1 .. n - 1 do
+                if perm[i] > perm[j] then
+                    sign <- -sign
+
+        let product = Array.fold (*) 1.0 m
+        let ex = Binary.exponent product
+
+        let expected =
+            { Sign = sign
+              Significand = Binary.ldexp product (-ex)
+              Exponent = Array.fold (+) ex e }
+
+        let got = LU.factor a |> fok |> LU.determinant
+
+        check
+            (got.Sign = expected.Sign
+             && bits got.Significand = bits expected.Significand
+             && got.Exponent = expected.Exponent)
+            (fun () -> sprintf "the determinant of a permuted diagonal of order %d is not exact" n)
+
+    /// Entries drawn at both ends of the double range, signed zeros and ordinary values: no factor holds an
+    /// entry that is not finite, and every solve answers finite values or a refusal by name.
+    let private extremesStayFinite (d: Draw) =
+        let special =
+            [| Double.MaxValue
+               -Double.MaxValue
+               1e300
+               -1e-300
+               1e-310
+               -Double.Epsilon
+               Double.Epsilon
+               0.0
+               -0.0 |]
+
+        let draw () =
+            if d.Unit() < 0.0 then
+                special[d.Int 0 (special.Length - 1)]
+            else
+                d.Unit()
+
+        let n = d.Int 1 6
+        let a = Matrix.init n n (fun _ _ -> draw ())
+        let lower = Array.init (n * n) (fun _ -> draw ())
+
+        let sym =
+            Matrix.init n n (fun i j -> if i >= j then lower[j * n + i] else lower[i * n + j])
+
+        let b = Vector.init n (fun _ -> draw ())
+
+        let finite (xs: float[]) =
+            Array.forall (fun v -> not (Double.IsNaN v || Double.IsInfinity v)) xs
+
+        let solved (r: Result<Vector<float>, FactorError>) =
+            match r with
+            | Ok x -> finite (vecBits x)
+            | Error(FactorError.Singular _)
+            | Error(FactorError.SolutionOverflow _) -> true
+            | Error _ -> false
+
+        let lu =
+            match LU.factor a with
+            | Ok f ->
+                finite (Matrix.toColumnMajor f.Packed)
+                && solved (LU.solve f b)
+                && solved (LU.solveTransposed f b)
+            | Error _ -> false
+
+        let cholesky =
+            match Cholesky.factor sym with
+            | Ok f -> finite (Matrix.toColumnMajor f.R.Matrix) && solved (Cholesky.solve f b)
+            | Error(FactorError.NotPositiveDefinite _) -> true
+            | Error _ -> false
+
+        check (lu && cholesky) (fun () ->
+            sprintf "a finite input at order %d gave a non-finite factor or answer (LU %b, Cholesky %b)" n lu cholesky)
+
+    /// Every refusal of the factorizations, reached by a drawn input and answered as stated.
+    let private factorRefusals (d: Draw) =
+        let n = d.Int 1 6
+        let s = spd d n
+        let at = d.Int 0 (n - 1)
+        let other = d.Int 0 (n - 1)
+        let wide = matrix d n (n + 1)
+
+        let nan =
+            Matrix.init n n (fun i j -> if i = at && j = other then Double.NaN else s[i, j])
+
+        let asymmetric =
+            Matrix.init n n (fun i j ->
+                if n > 1 && i = n - 1 && j = 0 then
+                    s[i, j] + 0.25
+                else
+                    s[i, j])
+
+        let indefinite =
+            Matrix.init n n (fun i j -> if i = at && j = at then -s[i, j] else s[i, j])
+
+        let zeroColumn = Matrix.init n n (fun i j -> if j = at then 0.0 else s[i, j])
+        let f = Cholesky.factor s |> fok
+        let g = LU.factor s |> fok
+        let z = LU.factor zeroColumn |> fok
+        let long = vector d (n + 1)
+        let b = vector d n
+        let bad = Vector.init n (fun i -> if i = at then Double.PositiveInfinity else b[i])
+
+        let expected: (string * bool) list =
+            [ "cholesky square", Cholesky.factor wide = Error(FactorError.NotSquare wide.Dims)
+              "lu square", LU.factor wide = Error(FactorError.NotSquare wide.Dims)
+              "cholesky finite", Cholesky.factor nan = Error(FactorError.NotFinite(at, other))
+              "lu finite", LU.factor nan = Error(FactorError.NotFinite(at, other))
+              "symmetric", n = 1 || Cholesky.factor asymmetric = Error(FactorError.NotSymmetric(n - 1, 0))
+              "definite", Cholesky.factor indefinite = Error(FactorError.NotPositiveDefinite at)
+              "singular", LU.solve z b = Error(FactorError.Singular at)
+              "singular transposed", LU.solveTransposed z b = Error(FactorError.Singular at)
+              "singular determinant", (LU.determinant z).Sign = 0
+              "cholesky length", Cholesky.solve f long = Error(FactorError.RightSideLength(n, n + 1))
+              "lu length", LU.solve g long = Error(FactorError.RightSideLength(n, n + 1))
+              "cholesky right side", Cholesky.solve f bad = Error(FactorError.RightSideNotFinite at)
+              "lu right side", LU.solveTransposed g bad = Error(FactorError.RightSideNotFinite at) ]
+
+        match expected |> List.filter (snd >> not) with
+        | [] -> None
+        | failed ->
+            Some(
+                sprintf
+                    "factorization refusals not answered as stated: %s"
+                    (failed |> List.map fst |> String.concat ", ")
+            )
+
+    /// A factor's wire form is its whole state: decoded, it is the same factor and re-encodes to the same
+    /// bytes, and it solves the same bits.
+    let private factorCodecsRoundTrip (d: Draw) =
+        let n = d.Int 0 6
+        let b = vector d n
+        let f = Cholesky.factor (spd d n) |> fok
+        let g = LU.factor (matrix d n n) |> fok
+        let ct, lt = LinAlgWire.encodeCholesky f, LinAlgWire.encodeLU g
+
+        let held =
+            match LinAlgWire.decodeCholesky ct, LinAlgWire.decodeLU lt with
+            | Ok f2, Ok g2 ->
+                f2.Equals f
+                && g2.Equals g
+                && LinAlgWire.encodeCholesky f2 = ct
+                && LinAlgWire.encodeLU g2 = lt
+                && sameBits (Cholesky.solve f b |> fok |> vecBits) (Cholesky.solve f2 b |> fok |> vecBits)
+                && sameBits (LU.solve g b |> fok |> vecBits) (LU.solve g2 b |> fok |> vecBits)
+            | _ -> false
+
+        check held (fun () -> sprintf "a factor of order %d did not round-trip through its codec" n)
+
     /// The laws, by name, each run at `count` iterations drawn from `seed`.
     let laws (seed: int) (count: int) : (string * Result<unit, string>) list =
         [ "transpose is an involution, byte for byte", transposeInvolution
@@ -536,5 +936,15 @@ module LinearAlgebraLaws =
           // compute#3 (D1000003.1).
           "the convolution is its Toeplitz product, byte for byte", convolveIsToeplitz
           "the convolution of whole numbers is exact, and an impulse shifts", convolveOfWholeNumbers
-          "the convolution commutes within its rounding bound", convolveCommutes ]
+          "the convolution commutes within its rounding bound", convolveCommutes
+          // compute#5 (D1000005.1).
+          "a Cholesky factor reconstructs its matrix within its backward-error bound", choleskyReconstructs
+          "a Cholesky solve's residual is within its backward-error bound", choleskySolves
+          "an LU factor reconstructs its interchanged matrix within its backward-error bound", luReconstructs
+          "an LU solve's residual, and its transpose's, are within their backward-error bound", luSolves
+          "a scaling by powers of two moves only a factor's scales, byte for byte", factorsScaleExactly
+          "a permuted diagonal's determinant is exact far beyond the double range", determinantIsExact
+          "no finite input gives a non-finite factor or answer", extremesStayFinite
+          "every factorization refusal is answered as stated", factorRefusals
+          "a factor round-trips through its codec, byte for byte", factorCodecsRoundTrip ]
         |> List.map (fun (name, body) -> name, law seed count body)

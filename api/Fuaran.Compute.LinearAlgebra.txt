@@ -4,9 +4,19 @@
 # and stage the baselines you meant to move BY NAME — the switch rewrites them all.
 # One ordinal-sorted line per externally-visible type, member, record field and union case.
 # See STABILITY.md "Public-surface baselines" for what each move class means.
+ctor Fuaran.Compute.LinearAlgebra.Determinant..ctor(System.Int32, System.Double, System.Int32)
 ctor Fuaran.Compute.LinearAlgebra.Dims..ctor(System.Int32, System.Int32)
 field Fuaran.Compute.LinearAlgebra.Exactness+Tags.HostRounded : System.Int32 (literal)
 field Fuaran.Compute.LinearAlgebra.Exactness+Tags.Pinned : System.Int32 (literal)
+field Fuaran.Compute.LinearAlgebra.FactorError+Tags.GrowthOverflow : System.Int32 (literal)
+field Fuaran.Compute.LinearAlgebra.FactorError+Tags.NotFinite : System.Int32 (literal)
+field Fuaran.Compute.LinearAlgebra.FactorError+Tags.NotPositiveDefinite : System.Int32 (literal)
+field Fuaran.Compute.LinearAlgebra.FactorError+Tags.NotSquare : System.Int32 (literal)
+field Fuaran.Compute.LinearAlgebra.FactorError+Tags.NotSymmetric : System.Int32 (literal)
+field Fuaran.Compute.LinearAlgebra.FactorError+Tags.RightSideLength : System.Int32 (literal)
+field Fuaran.Compute.LinearAlgebra.FactorError+Tags.RightSideNotFinite : System.Int32 (literal)
+field Fuaran.Compute.LinearAlgebra.FactorError+Tags.Singular : System.Int32 (literal)
+field Fuaran.Compute.LinearAlgebra.FactorError+Tags.SolutionOverflow : System.Int32 (literal)
 field Fuaran.Compute.LinearAlgebra.LinAlgError+Tags.InvalidPower : System.Int32 (literal)
 field Fuaran.Compute.LinearAlgebra.LinAlgError+Tags.InvalidResponse : System.Int32 (literal)
 field Fuaran.Compute.LinearAlgebra.LinAlgError+Tags.InvalidTheta : System.Int32 (literal)
@@ -30,12 +40,30 @@ method Fuaran.Compute.LinearAlgebra.Blas.gram(Fuaran.Compute.LinearAlgebra.Matri
 method Fuaran.Compute.LinearAlgebra.Blas.norm2(Fuaran.Core.Vector`1<System.Double>) : System.Double
 method Fuaran.Compute.LinearAlgebra.Blas.scale(System.Double, Fuaran.Core.Vector`1<System.Double>) : Fuaran.Core.Vector`1<System.Double>
 method Fuaran.Compute.LinearAlgebra.Blas.sub(Fuaran.Core.Vector`1<System.Double>, Fuaran.Core.Vector`1<System.Double>) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Core.Vector`1<System.Double>, Fuaran.Compute.LinearAlgebra.LinAlgError>
+method Fuaran.Compute.LinearAlgebra.Cholesky.factor(Fuaran.Compute.LinearAlgebra.Matrix) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.CholeskyFactor, Fuaran.Compute.LinearAlgebra.FactorError>
+method Fuaran.Compute.LinearAlgebra.Cholesky.solve(Fuaran.Compute.LinearAlgebra.CholeskyFactor, Fuaran.Core.Vector`1<System.Double>) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Core.Vector`1<System.Double>, Fuaran.Compute.LinearAlgebra.FactorError>
+method Fuaran.Compute.LinearAlgebra.CholeskyFactor.Equals(System.Object) : System.Boolean
+method Fuaran.Compute.LinearAlgebra.CholeskyFactor.GetHashCode() : System.Int32
 method Fuaran.Compute.LinearAlgebra.Givens.Equals(System.Object) : System.Boolean
 method Fuaran.Compute.LinearAlgebra.Givens.GetHashCode() : System.Int32
 method Fuaran.Compute.LinearAlgebra.GivensModule.apply(Fuaran.Compute.LinearAlgebra.Givens, System.Double, System.Double) : System.Tuple`2<System.Double, System.Double>
 method Fuaran.Compute.LinearAlgebra.GivensModule.make(System.Double, System.Double) : Fuaran.Compute.LinearAlgebra.Givens
+method Fuaran.Compute.LinearAlgebra.LU.determinant(Fuaran.Compute.LinearAlgebra.LUFactor) : Fuaran.Compute.LinearAlgebra.Determinant
+method Fuaran.Compute.LinearAlgebra.LU.factor(Fuaran.Compute.LinearAlgebra.Matrix) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.LUFactor, Fuaran.Compute.LinearAlgebra.FactorError>
+method Fuaran.Compute.LinearAlgebra.LU.solve(Fuaran.Compute.LinearAlgebra.LUFactor, Fuaran.Core.Vector`1<System.Double>) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Core.Vector`1<System.Double>, Fuaran.Compute.LinearAlgebra.FactorError>
+method Fuaran.Compute.LinearAlgebra.LU.solveTransposed(Fuaran.Compute.LinearAlgebra.LUFactor, Fuaran.Core.Vector`1<System.Double>) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Core.Vector`1<System.Double>, Fuaran.Compute.LinearAlgebra.FactorError>
+method Fuaran.Compute.LinearAlgebra.LUFactor.Equals(System.Object) : System.Boolean
+method Fuaran.Compute.LinearAlgebra.LUFactor.GetHashCode() : System.Int32
+method Fuaran.Compute.LinearAlgebra.LinAlgWire.choleskyOfJson(Fuaran.Core.JVal) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.CholeskyFactor, Fuaran.Core.DecodeError>
+method Fuaran.Compute.LinearAlgebra.LinAlgWire.choleskyToJson(Fuaran.Compute.LinearAlgebra.CholeskyFactor) : Fuaran.Core.JVal
+method Fuaran.Compute.LinearAlgebra.LinAlgWire.decodeCholesky(System.String) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.CholeskyFactor, Fuaran.Core.DecodeError>
+method Fuaran.Compute.LinearAlgebra.LinAlgWire.decodeLU(System.String) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.LUFactor, Fuaran.Core.DecodeError>
 method Fuaran.Compute.LinearAlgebra.LinAlgWire.decodeMatrix(System.String) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.Matrix, Fuaran.Core.DecodeError>
+method Fuaran.Compute.LinearAlgebra.LinAlgWire.encodeCholesky(Fuaran.Compute.LinearAlgebra.CholeskyFactor) : System.String
+method Fuaran.Compute.LinearAlgebra.LinAlgWire.encodeLU(Fuaran.Compute.LinearAlgebra.LUFactor) : System.String
 method Fuaran.Compute.LinearAlgebra.LinAlgWire.encodeMatrix(Fuaran.Compute.LinearAlgebra.Matrix) : System.String
+method Fuaran.Compute.LinearAlgebra.LinAlgWire.luOfJson(Fuaran.Core.JVal) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.LUFactor, Fuaran.Core.DecodeError>
+method Fuaran.Compute.LinearAlgebra.LinAlgWire.luToJson(Fuaran.Compute.LinearAlgebra.LUFactor) : Fuaran.Core.JVal
 method Fuaran.Compute.LinearAlgebra.LinAlgWire.matrixOfJson(Fuaran.Core.JVal) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.LinearAlgebra.Matrix, Fuaran.Core.DecodeError>
 method Fuaran.Compute.LinearAlgebra.LinAlgWire.matrixToJson(Fuaran.Compute.LinearAlgebra.Matrix) : Fuaran.Core.JVal
 method Fuaran.Compute.LinearAlgebra.LinearAlgebraLaws.laws(System.Int32, System.Int32) : Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Microsoft.FSharp.Core.FSharpResult`2<Microsoft.FSharp.Core.Unit, System.String>>>
@@ -63,10 +91,12 @@ method Fuaran.Compute.LinearAlgebra.UpperTriangularModule.order(Fuaran.Compute.L
 method Fuaran.Compute.LinearAlgebra.UpperTriangularModule.solveUpper(Fuaran.Compute.LinearAlgebra.UpperTriangular, Fuaran.Core.Vector`1<System.Double>) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Core.Vector`1<System.Double>, Fuaran.Compute.LinearAlgebra.LinAlgError>
 method Fuaran.Compute.LinearAlgebra.UpperTriangularModule.solveUpperT(Fuaran.Compute.LinearAlgebra.UpperTriangular, Fuaran.Core.Vector`1<System.Double>) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Core.Vector`1<System.Double>, Fuaran.Compute.LinearAlgebra.LinAlgError>
 method Fuaran.Compute.LinearAlgebra.UpperTriangularModule.toMatrix(Fuaran.Compute.LinearAlgebra.UpperTriangular) : Fuaran.Compute.LinearAlgebra.Matrix
+property Fuaran.Compute.LinearAlgebra.CholeskyFactor.Order : System.Int32 { get }
 property Fuaran.Compute.LinearAlgebra.Givens.Cos : System.Double { get }
 property Fuaran.Compute.LinearAlgebra.Givens.IsIdentity : System.Boolean { get }
 property Fuaran.Compute.LinearAlgebra.Givens.Radius : System.Double { get }
 property Fuaran.Compute.LinearAlgebra.Givens.Sin : System.Double { get }
+property Fuaran.Compute.LinearAlgebra.LUFactor.Order : System.Int32 { get }
 property Fuaran.Compute.LinearAlgebra.Matrix.Cols : System.Int32 { get }
 property Fuaran.Compute.LinearAlgebra.Matrix.Dims : Fuaran.Compute.LinearAlgebra.Dims { get }
 property Fuaran.Compute.LinearAlgebra.Matrix.Item : System.Double { get }
@@ -78,14 +108,33 @@ property Fuaran.Compute.LinearAlgebra.PivotedQR.R : Fuaran.Compute.LinearAlgebra
 property Fuaran.Compute.LinearAlgebra.PivotedQR.Rank : System.Int32 { get }
 property Fuaran.Compute.LinearAlgebra.UpperTriangular.Matrix : Fuaran.Compute.LinearAlgebra.Matrix { get }
 property Fuaran.Compute.LinearAlgebra.UpperTriangular.Order : System.Int32 { get }
+record-field Fuaran.Compute.LinearAlgebra.Determinant.Exponent #2 : System.Int32
+record-field Fuaran.Compute.LinearAlgebra.Determinant.Sign #0 : System.Int32
+record-field Fuaran.Compute.LinearAlgebra.Determinant.Significand #1 : System.Double
 record-field Fuaran.Compute.LinearAlgebra.Dims.Cols #1 : System.Int32
 record-field Fuaran.Compute.LinearAlgebra.Dims.Rows #0 : System.Int32
 type Fuaran.Compute.LinearAlgebra.Blas (module)
+type Fuaran.Compute.LinearAlgebra.Cholesky (module)
+type Fuaran.Compute.LinearAlgebra.CholeskyFactor (type)
+type Fuaran.Compute.LinearAlgebra.Determinant (record)
 type Fuaran.Compute.LinearAlgebra.Dims (record)
 type Fuaran.Compute.LinearAlgebra.Exactness (union)
 type Fuaran.Compute.LinearAlgebra.Exactness+Tags (type)
+type Fuaran.Compute.LinearAlgebra.FactorError (union)
+type Fuaran.Compute.LinearAlgebra.FactorError+GrowthOverflow (type)
+type Fuaran.Compute.LinearAlgebra.FactorError+NotFinite (type)
+type Fuaran.Compute.LinearAlgebra.FactorError+NotPositiveDefinite (type)
+type Fuaran.Compute.LinearAlgebra.FactorError+NotSquare (type)
+type Fuaran.Compute.LinearAlgebra.FactorError+NotSymmetric (type)
+type Fuaran.Compute.LinearAlgebra.FactorError+RightSideLength (type)
+type Fuaran.Compute.LinearAlgebra.FactorError+RightSideNotFinite (type)
+type Fuaran.Compute.LinearAlgebra.FactorError+Singular (type)
+type Fuaran.Compute.LinearAlgebra.FactorError+SolutionOverflow (type)
+type Fuaran.Compute.LinearAlgebra.FactorError+Tags (type)
 type Fuaran.Compute.LinearAlgebra.Givens (type)
 type Fuaran.Compute.LinearAlgebra.GivensModule (module)
+type Fuaran.Compute.LinearAlgebra.LU (module)
+type Fuaran.Compute.LinearAlgebra.LUFactor (type)
 type Fuaran.Compute.LinearAlgebra.LinAlgError (union)
 type Fuaran.Compute.LinearAlgebra.LinAlgError+InvalidPower (type)
 type Fuaran.Compute.LinearAlgebra.LinAlgError+InvalidResponse (type)
@@ -114,6 +163,15 @@ type Fuaran.Compute.LinearAlgebra.UpperTriangular (type)
 type Fuaran.Compute.LinearAlgebra.UpperTriangularModule (module)
 union-case Fuaran.Compute.LinearAlgebra.Exactness.HostRounded #1()
 union-case Fuaran.Compute.LinearAlgebra.Exactness.Pinned #0()
+union-case Fuaran.Compute.LinearAlgebra.FactorError.NewGrowthOverflow #5(column: System.Int32)
+union-case Fuaran.Compute.LinearAlgebra.FactorError.NewNotFinite #1(row: System.Int32, col: System.Int32)
+union-case Fuaran.Compute.LinearAlgebra.FactorError.NewNotPositiveDefinite #3(column: System.Int32)
+union-case Fuaran.Compute.LinearAlgebra.FactorError.NewNotSquare #0(dims: Fuaran.Compute.LinearAlgebra.Dims)
+union-case Fuaran.Compute.LinearAlgebra.FactorError.NewNotSymmetric #2(row: System.Int32, col: System.Int32)
+union-case Fuaran.Compute.LinearAlgebra.FactorError.NewRightSideLength #6(order: System.Int32, length: System.Int32)
+union-case Fuaran.Compute.LinearAlgebra.FactorError.NewRightSideNotFinite #7(index: System.Int32)
+union-case Fuaran.Compute.LinearAlgebra.FactorError.NewSingular #4(column: System.Int32)
+union-case Fuaran.Compute.LinearAlgebra.FactorError.NewSolutionOverflow #8(index: System.Int32)
 union-case Fuaran.Compute.LinearAlgebra.LinAlgError.NewInvalidPower #10(power: System.Double)
 union-case Fuaran.Compute.LinearAlgebra.LinAlgError.NewInvalidResponse #7(row: System.Int32)
 union-case Fuaran.Compute.LinearAlgebra.LinAlgError.NewInvalidTheta #12(theta: System.Double)

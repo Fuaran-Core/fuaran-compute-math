@@ -64,6 +64,35 @@ type LinAlgError =
     /// 8); the alternation it failed at.
     | ThetaNotConverged of alternation: int
 
+/// Why a Cholesky or LU factorization, or one of its solves, refused its input (compute#5,
+/// `docs/decisions/D1000005.1.md`). The factorizations' own type, beside `LinAlgError` and not a case of
+/// it: `LinAlgError` is a closed union released in 0.55.0, so a case added to it would break every
+/// exhaustive match of its readers. Nothing in either factorization throws on bad data.
+[<RequireQualifiedAccess>]
+type FactorError =
+    /// The matrix is not square; its shape.
+    | NotSquare of dims: Dims
+    /// An entry of the matrix is a NaN or an infinity; the first in column-major order, by row and column.
+    | NotFinite of row: int * col: int
+    /// The matrix offered to Cholesky is not exactly symmetric: the first entry below the diagonal, in
+    /// column-major order, that differs from its mirror above it (a zero of either sign equals the other).
+    | NotSymmetric of row: int * col: int
+    /// The symmetric matrix is not positive definite at working precision: the first column whose
+    /// radicand — its diagonal entry less the squares above it in the factor — is not positive.
+    | NotPositiveDefinite of column: int
+    /// A solve met an exactly zero pivot of the LU factor; the lowest such column. The matrix is singular.
+    | Singular of column: int
+    /// The elimination formed an entry beyond the largest double, even at the unit scale it runs at; the
+    /// column of the first such entry of the factor. Element growth under partial pivoting is at most
+    /// `2ⁿ⁻¹`, so this cannot happen below order 1024.
+    | GrowthOverflow of column: int
+    /// The right-hand side has a length other than the factor's order: the order, then the length.
+    | RightSideLength of order: int * length: int
+    /// An entry of the right-hand side is a NaN or an infinity; the first.
+    | RightSideNotFinite of index: int
+    /// The solution has an entry beyond the largest double, so no double answers it; the first.
+    | SolutionOverflow of index: int
+
 /// How exact an operation's bytes are across hosts — the vocabulary `SchemaWalk` reads a column's
 /// lineage in (DECISIONS.md D43): `Pinned`, every conformant host computes the same bits; `HostRounded`,
 /// hosts agree within a stated ulp bound only. Every operation this package ships is `Pinned`
@@ -340,6 +369,239 @@ module internal Kernels =
         else
             rotatePortable c s u uo v vo n
 #endif
+
+/// Exact scaling by powers of two (compute#5, `D1000005.1` item 3), from comparisons and multiplications
+/// only — no host `frexp`, `ldexp` or `pow` — so every host forms the same bits. A product by `2ᵏ` is exact
+/// wherever it stays in the normal range, which is what lets a factorization run at a unit scale and
+/// answer at the matrix's own.
+module internal Binary =
+
+    /// `2^(2^i)` for `i = 0 .. 9`, each the square of the one before: exact.
+    let private up: float[] =
+        let a = Array.create 10 2.0
+
+        for i in 1..9 do
+            a[i] <- a[i - 1] * a[i - 1]
+
+        a
+
+    /// `2^(−2^i)` for `i = 0 .. 9`: exact.
+    let private down: float[] =
+        let a = Array.create 10 0.5
+
+        for i in 1..9 do
+            a[i] <- a[i - 1] * a[i - 1]
+
+        a
+
+    /// `2ᵉ` for `e` in `−1074 .. 1023`, every one representable: the binary digits of `e` multiplied in,
+    /// every partial product a power of two no smaller than the answer, so exact.
+    let pow2 (e: int) : float =
+        if e >= 0 then
+            let mutable p = 1.0
+
+            for i in 0..9 do
+                if (e >>> i) &&& 1 = 1 then
+                    p <- p * up[i]
+
+            p
+        elif e >= -1022 then
+            let mutable p = 1.0
+
+            for i in 0..9 do
+                if ((-e) >>> i) &&& 1 = 1 then
+                    p <- p * down[i]
+
+            p
+        else
+            // `2⁻¹⁰²²` is the least normal power; the rest is a factor `2^(e + 1022)` of `−52 .. −1`.
+            let mutable p = 1.0
+
+            for i in 0..9 do
+                if (1022 >>> i) &&& 1 = 1 then
+                    p <- p * down[i]
+
+            let mutable q = 1.0
+
+            for i in 0..9 do
+                if ((-(e + 1022)) >>> i) &&& 1 = 1 then
+                    q <- q * down[i]
+
+            p * q
+
+    /// The binary exponent of a finite, non-zero `x`: the `e` with `2ᵉ ≤ |x| < 2ᵉ⁺¹`, from `−1074` to
+    /// `1023`. Each step multiplies by a power of two and stays in `[2⁻¹⁰¹⁰, 2¹⁰²⁴)`, so it is exact.
+    let exponent (x: float) : int =
+        let mutable a = abs x
+        let mutable e = 0
+
+        if a >= 2.0 then
+            for i in 9..-1..0 do
+                if a >= up[i] then
+                    a <- a * down[i]
+                    e <- e + (1 <<< i)
+        elif a < 1.0 then
+            // A subnormal is first lifted by `2⁶⁴`, so the ten steps below reach it.
+            if a < down[9] * down[9] * 4.0 then
+                a <- a * up[6]
+                e <- e - 64
+
+            for i in 9..-1..0 do
+                if a < down[i] then
+                    a <- a * up[i]
+                    e <- e - (1 <<< i)
+
+            // Now `a` is in `[1/2, 1)`.
+            e <- e - 1
+
+        e
+
+    /// `x · 2ᵉ`, rounded once, for any integer `e`: exact in the normal range, an infinity beyond the
+    /// largest double, the nearest subnormal or a zero of `x`'s sign below the least normal. A zero, an
+    /// infinity or a NaN `x` is returned as it is.
+    let ldexp (x: float) (e: int) : float =
+        if x = 0.0 || System.Double.IsNaN x || System.Double.IsInfinity x then
+            x
+        elif e >= -1074 && e <= 1023 then
+            // One product of two exact operands: IEEE-754 rounds it once.
+            x * pow2 e
+        elif e > 1023 then
+            // Upward steps are exact until the answer itself passes the largest double.
+            let mutable y = x
+            let mutable r = e
+
+            while r > 1023 do
+                y <- y * pow2 1023
+                r <- r - 1023
+
+            y * pow2 r
+        else
+            let ex = exponent x
+            let t = ex + e
+
+            if t < -1075 then
+                (if x < 0.0 then -0.0 else 0.0)
+            else
+                // `x · 2⁻ᵉˣ` is in `[1, 2)`, formed upward or downward in the normal range, so exact; halved,
+                // still exact; then one product rounds it into the subnormals.
+                let y =
+                    if -ex > 1023 then
+                        x * pow2 1023 * pow2 (-ex - 1023)
+                    else
+                        x * pow2 (-ex)
+
+                (y * 0.5) * pow2 (t + 1)
+
+    /// The largest magnitude of `a[o .. o + n − 1]`, every entry finite; `0` for none.
+    let maxAbs (a: float[]) (o: int) (n: int) : float =
+        let mutable m = 0.0
+
+        for k in 0 .. n - 1 do
+            let v = abs a[o + k]
+
+            if v > m then
+                m <- v
+
+        m
+
+    /// The exponent `s` that puts the largest magnitude `m` of a finite array at the unit scale:
+    /// `2ˢ · m` in `[1, 2)`, or with `even` set, `s` even and `2ˢ · m` in `[1, 4)`, so that a square root
+    /// scales by `2^(s/2)` exactly. `0` when `m` is zero.
+    let unitScale (even: bool) (m: float) : int =
+        if m = 0.0 then
+            0
+        else
+            let ex = exponent m
+
+            if not even || ex % 2 = 0 then -ex else -(ex - 1)
+
+/// What the two factorizations share (compute#5, `D1000005.1` items 3 and 6): the checks of the matrix,
+/// its copy at the unit scale, and the solve around a factor held at that scale.
+module internal Factoring =
+
+    let private finite (v: float) =
+        not (System.Double.IsNaN v || System.Double.IsInfinity v)
+
+    /// The first index of `a[o .. o + n − 1]` holding a NaN or an infinity.
+    let firstNotFinite (a: float[]) (o: int) (n: int) : int option =
+        let mutable bad = -1
+        let mutable k = 0
+
+        while bad < 0 && k < n do
+            if not (finite a[o + k]) then
+                bad <- k
+
+            k <- k + 1
+
+        if bad < 0 then None else Some bad
+
+    /// The matrix's backing, offset and order, after two checks in this order: it is square (else
+    /// `NotSquare`); every entry is finite (else `NotFinite`, the first in column-major order).
+    let squareAndFinite (m: Matrix) : Result<float[] * int * int, FactorError> =
+        if m.Rows <> m.Cols then
+            Error(FactorError.NotSquare m.Dims)
+        else
+            let a, o = Kernels.lend m.Storage
+            let n = m.Rows
+
+            match firstNotFinite a o (n * n) with
+            | Some k -> Error(FactorError.NotFinite(k % n, k / n))
+            | None -> Ok(a, o, n)
+
+    /// A fresh copy of the `n` by `n` matrix at `a[o ..]`, the entry at row `i`, column `j` multiplied by
+    /// `2^(rowScale i + colScale j)` and rounded once.
+    let scaled (a: float[]) (o: int) (n: int) (rowScale: int -> int) (colScale: int -> int) : float[] =
+        let w = Array.zeroCreate<float> (n * n)
+
+        for j in 0 .. n - 1 do
+            let cj = colScale j
+
+            for i in 0 .. n - 1 do
+                w[j * n + i] <- Binary.ldexp a[o + j * n + i] (rowScale i + cj)
+
+        w
+
+    /// The solve of a system through a factor held at the unit scale: `b` is checked (its length, then its
+    /// entries), each entry multiplied by `2^pre[i]` and the whole by the `2^q` that puts the largest of
+    /// them in `[1, 2)`, each entry rounded once; `solveUnit` solves at that scale into `z`; and the answer
+    /// is `x[i] = 2^(post[i] − q) · z[i]`, rounded once. An entry of `x` that is not finite is
+    /// `SolutionOverflow`, the first.
+    let solveScaled
+        (order: int)
+        (pre: int[])
+        (post: int[])
+        (b: Vector<float>)
+        (solveUnit: float[] -> Result<float[], FactorError>)
+        : Result<Vector<float>, FactorError> =
+        if b.Length <> order then
+            Error(FactorError.RightSideLength(order, b.Length))
+        else
+            let ba, bo = Kernels.lend b
+
+            match firstNotFinite ba bo order with
+            | Some i -> Error(FactorError.RightSideNotFinite i)
+            | None ->
+                // The largest binary exponent of `b[i] · 2^pre[i]`, read without forming the product.
+                let mutable top = System.Int32.MinValue
+
+                for i in 0 .. order - 1 do
+                    let v = ba[bo + i]
+
+                    if v <> 0.0 then
+                        let e = Binary.exponent v + pre[i]
+
+                        if e > top then
+                            top <- e
+
+                let q = if top = System.Int32.MinValue then 0 else -top
+
+                solveUnit (Array.init order (fun i -> Binary.ldexp ba[bo + i] (pre[i] + q)))
+                |> Result.bind (fun z ->
+                    let x = Array.init order (fun i -> Binary.ldexp z[i] (post[i] - q))
+
+                    match firstNotFinite x 0 order with
+                    | Some i -> Error(FactorError.SolutionOverflow i)
+                    | None -> Ok(Kernels.adopt x))
 
 /// The storage operations over `Matrix`: construction, reads and the transpose. Every constructor
 /// takes a fresh backing it owns; every read that answers a column answers a zero-copy view.

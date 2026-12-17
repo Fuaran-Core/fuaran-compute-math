@@ -99,7 +99,24 @@ let internal roots: WireRoot list =
                 "linearAlgebra / matrix (empty)",
                 Fuaran.Compute.LinearAlgebra.LinAlgWire.encodeMatrix (
                     Fuaran.Compute.LinearAlgebra.Matrix.init 0 0 (fun _ _ -> 0.0)
-                ) ] }
+                )
+                // compute#5 — the factors' codecs: every member, an interchange and two scales.
+                "linearAlgebra / cholesky",
+                (match
+                    Fuaran.Compute.LinearAlgebra.Cholesky.factor (
+                        Fuaran.Compute.LinearAlgebra.Matrix.init 2 2 (fun i j -> if i = j then 4.0 else 2.0)
+                    )
+                 with
+                 | Ok f -> Fuaran.Compute.LinearAlgebra.LinAlgWire.encodeCholesky f
+                 | Error e -> failwithf "%A" e)
+                "linearAlgebra / lu",
+                (match
+                    Fuaran.Compute.LinearAlgebra.LU.factor (
+                        Fuaran.Compute.LinearAlgebra.Matrix.init 2 2 (fun i j -> float (2 * i + j + 1))
+                    )
+                 with
+                 | Ok f -> Fuaran.Compute.LinearAlgebra.LinAlgWire.encodeLU f
+                 | Error e -> failwithf "%A" e) ] }
       // Phase 591 — the least-squares accumulator's codec, Fuaran.Compute.Regression's since Phase 632
       // (the same specimens, the same bytes). `QRAccumulator` is opaque, so its documents are written by
       // hand.

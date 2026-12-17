@@ -46,7 +46,22 @@ module Operations =
           "LinAlgWire.matrixOfJson", Exactness.Pinned
           "LinAlgWire.encodeMatrix", Exactness.Pinned
           "LinAlgWire.decodeMatrix", Exactness.Pinned
-          "Signal.convolve", Exactness.Pinned ]
+          "Signal.convolve", Exactness.Pinned
+          // compute#5 (D1000005.1): the factorizations, their solves and their wire forms.
+          "Cholesky.factor", Exactness.Pinned
+          "Cholesky.solve", Exactness.Pinned
+          "LU.factor", Exactness.Pinned
+          "LU.solve", Exactness.Pinned
+          "LU.solveTransposed", Exactness.Pinned
+          "LU.determinant", Exactness.Pinned
+          "LinAlgWire.choleskyToJson", Exactness.Pinned
+          "LinAlgWire.choleskyOfJson", Exactness.Pinned
+          "LinAlgWire.encodeCholesky", Exactness.Pinned
+          "LinAlgWire.decodeCholesky", Exactness.Pinned
+          "LinAlgWire.luToJson", Exactness.Pinned
+          "LinAlgWire.luOfJson", Exactness.Pinned
+          "LinAlgWire.encodeLU", Exactness.Pinned
+          "LinAlgWire.decodeLU", Exactness.Pinned ]
 
     /// The class of one operation, or `None` for a name this package does not publish.
     let exactnessOf (operation: string) : Exactness option =

@@ -148,3 +148,171 @@ module LinAlgWire =
     /// The matrix canonical text holds.
     let decodeMatrix (text: string) : Result<Matrix, DecodeError> =
         Canonical.read text |> Result.bind matrixOfJson
+
+    // ---- the factorizations (compute#5, D1000005.1 item 7) ----------------------------------------
+
+    /// A factor's `n` scales, the exponents of its unit scale: `−1074 .. 1074` holds every one a finite
+    /// matrix gives.
+    let private scalesField (n: int) : Decoder<int[]> =
+        Decoder.field
+            "scales"
+            (Decoder.list Decoder.int
+             |> Decoder.andThen (fun cs ->
+                 let cs = List.toArray cs
+
+                 if cs.Length <> n then
+                     Error(RootDecodeCode.OutOfRange, sprintf "%d scales" n, sprintf "%d scales" cs.Length)
+                 else
+                     match Array.tryFind (fun v -> v < -1074 || v > 1074) cs with
+                     | Some v -> Error(RootDecodeCode.OutOfRange, "a scale from -1074 to 1074", string v)
+                     | None -> Ok cs))
+
+    /// A factor's order, bounded as a matrix's shape is.
+    let private orderField: Decoder<int> =
+        nonNegativeInt "order"
+        |> Decoder.andThen (fun n -> bounded n (int64 n) |> Result.map (fun () -> n))
+
+    let private outOfRange (what: string) (i: int) (j: int) =
+        Error(RootDecodeCode.OutOfRange, what, sprintf "the entry at row %d, column %d" i j)
+
+    /// The first entry of an `n` by `n` column-major array at which `bad i j v` holds.
+    let private firstWhere (n: int) (a: float[]) (bad: int -> int -> float -> bool) : (int * int) option =
+        let mutable found = None
+        let mutable j = 0
+
+        while found.IsNone && j < n do
+            let mutable i = 0
+
+            while found.IsNone && i < n do
+                if bad i j a[j * n + i] then
+                    found <- Some(i, j)
+
+                i <- i + 1
+
+            j <- j + 1
+
+        found
+
+    let private notFinite (v: float) =
+        System.Double.IsNaN v || System.Double.IsInfinity v
+
+    /// The Cholesky factor as a wire value: `{"$type":"cholesky","bits":…,"order":n,"scales":[…]}`, `bits`
+    /// the factor `R` at the unit scale in column-major order, zeros below the diagonal, with
+    /// `D · A · D = Rᵀ · R` for `D = diag(2^scales[j])`.
+    let choleskyToJson (f: CholeskyFactor) : JVal =
+        let data = Matrix.toColumnMajor f.R.Matrix
+
+        Canonical.typed
+            "cholesky"
+            [ "bits", JStr(bitsText data.Length (fun k -> data[k]))
+              "order", JInt f.Order
+              "scales", JArr [ for c in f.Scales -> JInt c ] ]
+
+    /// The Cholesky factor a wire value holds, or the typed refusal: a member outside the closed set, a
+    /// wrong `$type`, a negative or oversized order, `scales` not `order` integers in `−1074 .. 1074`, a
+    /// `bits` member that is not `order²` floats, or a factor no factorization gives — an entry not finite, an entry
+    /// below the diagonal not zero, or a diagonal entry not positive.
+    let choleskyOfJson (value: JVal) : Result<CholeskyFactor, DecodeError> =
+        Decoder.closed
+            [ "$type"; "bits"; "order"; "scales" ]
+            (typeIs "cholesky"
+             |> Decoder.bind (fun () ->
+                 orderField
+                 |> Decoder.bind (fun n -> scalesField n |> Decoder.map (fun s -> n, s))
+                 |> Decoder.bind (fun (n, s) ->
+                     bitsField "bits" (n * n)
+                     |> Decoder.andThen (fun r ->
+                         match firstWhere n r (fun _ _ v -> notFinite v) with
+                         | Some(i, j) -> outOfRange "a finite entry" i j
+                         | None ->
+                             match firstWhere n r (fun i j v -> i > j && v <> 0.0) with
+                             | Some(i, j) -> outOfRange "a zero below the diagonal" i j
+                             | None ->
+                                 match firstWhere n r (fun i j v -> i = j && not (v > 0.0)) with
+                                 | Some(i, j) -> outOfRange "a positive diagonal entry" i j
+                                 | None ->
+                                     Ok(
+                                         CholeskyFactor(
+                                             UpperTriangular(Matrix.init n n (fun i j -> r[j * n + i])),
+                                             s
+                                         )
+                                     )))))
+            value
+
+    /// The canonical text of a Cholesky factor: the same bytes on every host.
+    let encodeCholesky (f: CholeskyFactor) : string =
+        Canonical.write Rendering.CrossHost (choleskyToJson f)
+
+    /// The Cholesky factor canonical text holds.
+    let decodeCholesky (text: string) : Result<CholeskyFactor, DecodeError> =
+        Canonical.read text |> Result.bind choleskyOfJson
+
+    /// The LU factor as a wire value: `{"$type":"lu","bits":…,"order":n,"pivots":[…],"scales":[…]}`, `bits`
+    /// the multipliers of `L` below the diagonal and `U` at the unit scale on and above it, column-major,
+    /// and `pivots[k]` the row interchanged with row `k` at step `k`, with `P · A · D = L · U` for
+    /// `D = diag(2^scales[j])`.
+    let luToJson (f: LUFactor) : JVal =
+        let data = Matrix.toColumnMajor f.Packed
+
+        Canonical.typed
+            "lu"
+            [ "bits", JStr(bitsText data.Length (fun k -> data[k]))
+              "order", JInt f.Order
+              "pivots", JArr [ for p in f.Pivots -> JInt p ]
+              "scales", JArr [ for c in f.Scales -> JInt c ] ]
+
+    /// The LU factor a wire value holds, or the typed refusal: a member outside the closed set, a wrong
+    /// `$type`, a negative or oversized order, `scales` not `order` integers in `−1074 .. 1074`, a `bits`
+    /// member that is not `order²` floats, `pivots` not `order` rows with `pivots[k]` from `k` to
+    /// `order − 1`, or a factor no factorization gives — an entry not finite, or a multiplier above one in
+    /// magnitude.
+    let luOfJson (value: JVal) : Result<LUFactor, DecodeError> =
+        Decoder.closed
+            [ "$type"; "bits"; "order"; "pivots"; "scales" ]
+            (typeIs "lu"
+             |> Decoder.bind (fun () ->
+                 orderField
+                 |> Decoder.bind (fun n -> scalesField n |> Decoder.map (fun s -> n, s))
+                 |> Decoder.bind (fun (n, s) ->
+                     Decoder.pair
+                         (bitsField "bits" (n * n))
+                         (Decoder.field
+                             "pivots"
+                             (Decoder.list Decoder.int
+                              |> Decoder.andThen (fun ps ->
+                                  let ps = List.toArray ps
+
+                                  if ps.Length <> n then
+                                      Error(
+                                          RootDecodeCode.OutOfRange,
+                                          sprintf "%d pivots" n,
+                                          sprintf "%d pivots" ps.Length
+                                      )
+                                  else
+                                      match
+                                          Array.tryFindIndex (fun k -> ps[k] < k || ps[k] >= n) [| 0 .. n - 1 |]
+                                      with
+                                      | Some k ->
+                                          Error(
+                                              RootDecodeCode.OutOfRange,
+                                              sprintf "a pivot from %d to %d" k (n - 1),
+                                              sprintf "pivot %d is %d" k ps[k]
+                                          )
+                                      | None -> Ok ps)))
+                         (fun lu ps -> lu, ps)
+                     |> Decoder.andThen (fun (lu, ps) ->
+                         match firstWhere n lu (fun _ _ v -> notFinite v) with
+                         | Some(i, j) -> outOfRange "a finite entry" i j
+                         | None ->
+                             match firstWhere n lu (fun i j v -> i > j && abs v > 1.0) with
+                             | Some(i, j) -> outOfRange "a multiplier at most one in magnitude" i j
+                             | None -> Ok(LUFactor(Matrix.init n n (fun i j -> lu[j * n + i]), ps, s))))))
+            value
+
+    /// The canonical text of an LU factor: the same bytes on every host.
+    let encodeLU (f: LUFactor) : string =
+        Canonical.write Rendering.CrossHost (luToJson f)
+
+    /// The LU factor canonical text holds.
+    let decodeLU (text: string) : Result<LUFactor, DecodeError> =
+        Canonical.read text |> Result.bind luOfJson
