@@ -299,6 +299,15 @@ let private rootReferences: (string * (float * float) list) list =
         2.409919865102884e-181, 0.0 ]
       "roots-small-beside-large-kept", [ -1.2676506002282294e+30, 0.0; -6.26302612502804e-294, 0.0 ]
       "roots-small-beside-large-lost", [ -1.2676506002282294e+30, 0.0; -3.914391328142525e-295, 0.0 ]
+      "roots-not-accurate-small-reals-answered-a-pair",
+      [ 887831468220.8408, 0.0
+        -7.498292577654265e-12, 0.0
+        -1.1197987494292689e-14, 0.0
+        -1.532101277798464e-13, 0.0 ]
+      "roots-not-accurate-small-pair-answered-real",
+      [ 5.289395568338824e+250, 0.0
+        1.7080657518481777e-103, 5.41653246055093e-10
+        1.7080657518481777e-103, -5.41653246055093e-10 ]
       "roots-within-no-iteration-degree-two", [ 2.0, 0.0; 1.0, 0.0 ]
       "roots-within-just-enough", [ -1.0, 0.0; 0.0, 1.0; 0.0, -1.0; 1.0, 0.0 ] ]
 
@@ -313,6 +322,15 @@ let private rootBounds: (string * float) list =
 /// The vectors whose small roots are lost beside the larger ones: the limit the card states (`D1000008.1`
 /// item 7). Each root is held instead within `16 n u` of the largest true root's magnitude.
 let private absoluteOnly = set [ "roots-small-beside-large-lost" ]
+
+/// The vectors pinned as NOT accurate (`D1000008.1` item 7): a root much smaller than the largest is answered far
+/// from every true root, with the wrong sign or as complex where the true roots are real, or the reverse. The suite
+/// holds that each IS wrong by at least half a root's size, so that no one reads its answer as a promise, and that
+/// the check the card names, `p(r) / p′(r)` by `evaluateComplex`, flags each such root.
+let private notAccurate =
+    set
+        [ "roots-not-accurate-small-reals-answered-a-pair"
+          "roots-not-accurate-small-pair-answered-real" ]
 
 let private u = 1.0 / 9007199254740992.0
 let private leastSubnormal = 4.9406564584124654e-324
@@ -493,19 +511,84 @@ let tests =
                   let n = float reference.Length
                   let largest = reference |> List.map (fun (a, b) -> sqrt (a * a + b * b)) |> List.max
 
-                  for (cr, ci), (tr, ti) in List.zip computed reference do
-                      let gap = sqrt ((cr - tr) * (cr - tr) + (ci - ti) * (ci - ti))
-
-                      let bound =
-                          if absoluteOnly.Contains id then
-                              16.0 * n * u * largest
-                          else
-                              let own = max (sqrt (tr * tr + ti * ti)) 2.2250738585072014e-308
-                              (boundOf.TryFind id |> Option.defaultValue (32.0 * u)) * own
+                  if notAccurate.Contains id then
+                      let worst =
+                          List.zip computed reference
+                          |> List.map (fun ((cr, ci), (tr, ti)) ->
+                              sqrt ((cr - tr) * (cr - tr) + (ci - ti) * (ci - ti)) / sqrt (tr * tr + ti * ti))
+                          |> List.max
 
                       Expect.isTrue
-                          (gap <= bound)
-                          (sprintf "%s: (%g, %g) is %g from (%g, %g), above %g" id cr ci gap tr ti bound)
+                          (worst >= 0.5)
+                          (sprintf "%s is NOT accurate, as pinned: its worst root is %g of its size" id worst)
+                  else
+                      for (cr, ci), (tr, ti) in List.zip computed reference do
+                          let gap = sqrt ((cr - tr) * (cr - tr) + (ci - ti) * (ci - ti))
+
+                          let bound =
+                              if absoluteOnly.Contains id then
+                                  16.0 * n * u * largest
+                              else
+                                  let own = max (sqrt (tr * tr + ti * ti)) 2.2250738585072014e-308
+                                  (boundOf.TryFind id |> Option.defaultValue (32.0 * u)) * own
+
+                          Expect.isTrue
+                              (gap <= bound)
+                              (sprintf "%s: (%g, %g) is %g from (%g, %g), above %g" id cr ci gap tr ti bound)
+
+          testCase "the check the card names flags each root pinned as NOT accurate, and passes the found ones"
+          <| fun () ->
+              let answers = committedAnswers ()
+              let vectors = NumbersVectors.cases |> List.map (fun c -> c.Id, c) |> Map.ofList
+
+              for id, reference in rootReferences |> List.filter (fun (id, _) -> notAccurate.Contains id) do
+                  let coefficients =
+                      use doc = JsonDocument.Parse(File.ReadAllText(committedPath ()))
+
+                      doc.RootElement.GetProperty("vectors").EnumerateArray()
+                      |> Seq.find (fun v -> v.GetProperty("id").GetString() = id)
+                      |> fun v ->
+                          v.GetProperty("input").GetProperty("p").EnumerateArray()
+                          |> Seq.map (fun e -> ofHex (e.GetString()))
+                          |> Array.ofSeq
+
+                  Expect.isTrue (vectors.ContainsKey id) (sprintf "%s is a vector" id)
+
+                  match Polynomial.ofCoefficients coefficients with
+                  | Error e -> failtestf "%s refused: %A" id e
+                  | Ok p ->
+                      let d =
+                          match Polynomial.derivative p with
+                          | Ok d -> d
+                          | Error e -> failtestf "%A" e
+
+                      let _, flat = answers[id]
+
+                      for (cr, ci), (tr, ti) in
+                          List.zip (flat |> List.chunkBySize 2 |> List.map (fun xs -> xs[0], xs[1])) reference do
+                          let r = { Re = cr; Im = ci }
+                          // `|p(r) / p′(r)|`, about a simple root's error; a quotient refused is a step beyond any root.
+                          let step =
+                              match
+                                  Complex.divide (Polynomial.evaluateComplex p r) (Polynomial.evaluateComplex d r)
+                              with
+                              | Ok q -> Complex.modulus q
+                              | Error _ -> infinity
+
+                          let size = Complex.modulus r
+
+                          let wrong =
+                              sqrt ((cr - tr) * (cr - tr) + (ci - ti) * (ci - ti)) / sqrt (tr * tr + ti * ti)
+
+                          if wrong >= 0.5 then
+                              Expect.isTrue
+                                  (step >= 0.25 * size && step < infinity)
+                                  (sprintf "%s: the check flags (%g, %g): p/p' is %g" id cr ci step)
+                          // Where `p(r)` is beyond the largest double the check reads infinity and says nothing.
+                          elif wrong <= 1e-12 && step < infinity then
+                              Expect.isTrue
+                                  (step <= 1e-12 * size)
+                                  (sprintf "%s: the check passes (%g, %g): p/p' is %g" id cr ci step)
 
           testCase "the roots are the companion matrix's eigenvalues bit for bit, by the one eigenvalue method"
           <| fun () ->
