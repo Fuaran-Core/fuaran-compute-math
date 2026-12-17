@@ -493,6 +493,43 @@ module ProbabilityVectors =
         let states = [ for i in 0..41 -> "c" + string i ]
         ofRows states [ for i in 0..41 -> [ for j in 0..41 -> if j = (i + 1) % 42 then 1.0 else 0.0 ] ]
 
+    // ---- compute#11 (D1000011.1): the quasi-random sequences -------------------------------------------
+
+    let private sequenceRefusal (e: SequenceError) : (string * CorpusCell) list =
+        match e with
+        | SequenceError.NegativeIndex i -> [ "error", CorpusFile.str "NegativeIndex"; "index", CorpusFile.num i ]
+        | SequenceError.IndexBeyondLimit(i, h) ->
+            [ "error", CorpusFile.str "IndexBeyondLimit"
+              "index", CorpusFile.num i
+              "highest", CorpusFile.num h ]
+        | SequenceError.NoDimensions d -> [ "error", CorpusFile.str "NoDimensions"; "dimensions", CorpusFile.num d ]
+        | SequenceError.DimensionsBeyondTable(d, h) ->
+            [ "error", CorpusFile.str "DimensionsBeyondTable"
+              "dimensions", CorpusFile.num d
+              "highest", CorpusFile.num h ]
+
+    let private sequencePoint
+        (id: string)
+        (op: string)
+        (f: int -> int -> Result<float list, SequenceError>)
+        (index: int)
+        (dimensions: int)
+        : Case =
+        { Id = id
+          Op = op
+          Input = [ "index", CorpusFile.num index; "dimensions", CorpusFile.num dimensions ]
+          Run =
+            fun () ->
+                match f index dimensions with
+                | Ok xs -> CorpusCell.Row [ "verdict", CorpusFile.str "ok"; "point", floats xs ]
+                | Error e -> CorpusCell.Row(("verdict", CorpusFile.str "refused") :: sequenceRefusal e) }
+
+    let private sobol (id: string) (index: int) (dimensions: int) : Case =
+        sequencePoint id "Sobol.point" Sobol.point index dimensions
+
+    let private halton (id: string) (index: int) (dimensions: int) : Case =
+        sequencePoint id "Halton.point" Halton.point index dimensions
+
     let cases: Case list =
         [ // Estimation, and the table read back.
           estimate "estimate-consumer-counts" consumerStates consumerTallies
@@ -658,7 +695,31 @@ module ProbabilityVectors =
           semiStationary
               "semi-stationary-largest-means-cycle-42"
               cycle42
-              (List.replicate 42 (Leave 5.56268464626801e-309)) ]
+              (List.replicate 42 (Leave 5.56268464626801e-309))
+
+          // compute#11 (D1000011.1): the Sobol and Halton sequences, on both sides of every limit.
+          sobol "sobol-index-0" 0 8
+          sobol "sobol-index-1" 1 8
+          sobol "sobol-index-2" 2 8
+          sobol "sobol-index-3" 3 8
+          sobol "sobol-index-12345-dims-40" 12345 40
+          sobol "sobol-index-2-pow-20-dims-1000" 1048576 1000
+          sobol "sobol-highest-index-dims-1000" 1073741823 1000
+          sobol "sobol-refuses-index-2-pow-30" 1073741824 1
+          sobol "sobol-refuses-negative-index" -1 1
+          sobol "sobol-one-dimension" 7 1
+          sobol "sobol-refuses-no-dimensions" 7 0
+          sobol "sobol-refuses-1001-dimensions" 7 1001
+          halton "halton-index-0" 0 8
+          halton "halton-index-1" 1 8
+          halton "halton-index-7" 7 8
+          halton "halton-index-12345-dims-40" 12345 40
+          halton "halton-index-2-pow-20-dims-1000" 1048576 1000
+          halton "halton-highest-index-dims-1000" 2147483647 1000
+          halton "halton-refuses-negative-index" -1 1
+          halton "halton-one-dimension" 7 1
+          halton "halton-refuses-no-dimensions" 7 0
+          halton "halton-refuses-1001-dimensions" 7 1001 ]
 
     let private caseCell (c: Case) : CorpusCell =
         CorpusCell.Row
@@ -689,8 +750,13 @@ module ProbabilityVectors =
         + "cycle's moves (not ready to ready; ready to not ready at 0.2 and to bought at 0.8; bought to not "
         + "ready) with geometric stays at 0.3 and 0.5 and three periods just bought, whose long-run shares are "
         + "25/58, 15/58 and 9/29, beside the same with a geometric or a spread stay just bought; and a two-cycle "
-        + "with fixed stays, which is periodic. `sharesOverTime` answers a row a period from zero. Every cell is "
-        + "compared byte for byte on .NET and under node."
+        + "with fixed stays, which is periodic. `sharesOverTime` answers a row a period from zero. compute#11 "
+        + "(D1000011.1) adds `Sobol.point` and `Halton.point`: a question is an `index` from zero and a number of "
+        + "`dimensions` from one to 1000, and the answer a `point`, its coordinates in dimension order. Sobol is "
+        + "unscrambled, in Gray-code order, over the direction numbers of Joe and Kuo (new-joe-kuo-6.21201), each "
+        + "coordinate a multiple of 2^-30, to index 2^30 - 1; Halton is the radical inverse in the first 1000 "
+        + "primes, each coordinate rounded once, to index 2^31 - 1. Every cell is compared byte for byte on .NET "
+        + "and under node."
 
     /// The family's document as the one corpus writer renders it.
     let render () : string =

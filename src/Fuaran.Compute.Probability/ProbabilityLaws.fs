@@ -12,7 +12,10 @@ open Fuaran.Compute.LinearAlgebra
 /// `D1000003.1`): every refusal of a stay is reached by name, stays of one period are the chain, geometric
 /// stays reproduce it, the long-run shares read each stay only through its mean, the shares over time
 /// approach them where the process is aperiodic, the consumer cycle with a fixed stay just bought answers
-/// its closed forms, and a renewal process approaches its steady state.
+/// its closed forms, and a renewal process approaches its steady state. The sequence laws (compute#11,
+/// `D1000011.1`): every aligned block of a power of two of Sobol points, and of a prime power of Halton points,
+/// fills each interval once in each dimension; a Sobol point read by index is the Gray-code step from the one
+/// before; and every refusal of a point is reached by name.
 ///
 /// Every input is drawn from the pinned generator (`Rng.ofSeed seed 2`), so a seed draws the same chains on
 /// every host, and running the laws under Fable runs them over the same chains as on .NET. A law answers
@@ -1007,6 +1010,253 @@ module ProbabilityLaws =
             | None -> Ok()
             | Some why -> Error why
 
+    // ---- compute#11 (D1000011.1): the Sobol and Halton sequences ------------------------------------
+
+    /// `2³⁰`, the scale of a Sobol coordinate.
+    let private sobolScale: float = 1073741824.0
+
+    /// A Sobol coordinate as its integer, exactly: every coordinate is a multiple of `2⁻³⁰`.
+    let private sobolInteger (index: int) (dimension: int) : int =
+        int (SequenceKernels.sobolCoordinate index dimension * sobolScale)
+
+    /// The magnitude of `x`, written out: the package reaches no host mathematics call.
+    let private magnitude (x: float) : float = if x < 0.0 then -x else x
+
+    /// `a × b` as the double nearest it and the exact error of that rounding (Dekker's product over
+    /// Veltkamp's split): additions and multiplications only, so the same on every host.
+    let private twoProduct (a: float) (b: float) : float * float =
+        let split (x: float) =
+            let c = 134217729.0 * x
+            let hi = c - (c - x)
+            hi, x - hi
+
+        let p = a * b
+        let ah, al = split a
+        let bh, bl = split b
+        p, ((ah * bh - p) + ah * bl + al * bh) + al * bl
+
+    /// `y × denominator − numerator` for a `y` within a few units of `numerator / denominator`: the product's
+    /// rounding error is exact, and so is the difference of its head and the numerator (Sterbenz).
+    let private residual (numerator: float) (denominator: float) (y: float) : float =
+        let p, e = twoProduct y denominator
+        (p - numerator) + e
+
+    /// The exact radical inverse of `index` in prime `p`, as its integer numerator and denominator in binary64:
+    /// the definition, written here apart from the kernel.
+    let private reflected (index: int) (p: int) : float * float =
+        let mutable i = index
+        let mutable numerator = 0.0
+        let mutable denominator = 1.0
+
+        while i > 0 do
+            numerator <- numerator * float p + float (i % p)
+            denominator <- denominator * float p
+            i <- i / p
+
+        numerator, denominator
+
+    /// Every coordinate is exact arithmetic's, checked first at the last allowed index and then at a drawn one,
+    /// in a drawn dimension: a Sobol coordinate is a whole multiple of `2⁻³⁰` in `[0, 1)`, and a Halton
+    /// coordinate is the double nearest its exact radical inverse, nearer than the doubles on either side of
+    /// it (each distance formed exactly by Dekker's product), so it is rounded once and correctly.
+    let private coordinatesAreExact (g: Rng.Stream) =
+        let d = between g 0 (SequenceKernels.HighestDimension - 1)
+        let p = SequenceKernels.primes[d]
+        let sobolIndex = between g 0 SequenceKernels.HighestSobolIndex
+        // `between` forms `hi − lo + 1`, so the draw stops one short of the largest int.
+        let haltonIndex = between g 0 (System.Int32.MaxValue - 1)
+
+        let sobolExact (index: int) =
+            let x = SequenceKernels.sobolCoordinate index d
+            let scaled = x * sobolScale
+            x >= 0.0 && x < 1.0 && scaled = float (int scaled)
+
+        let haltonExact (index: int) =
+            let x = SequenceKernels.haltonCoordinate index d
+            let numerator, denominator = reflected index p
+
+            if numerator = 0.0 then
+                x = 0.0
+            else
+                // The power of two at or below `x`, and the spacing of doubles there.
+                let mutable binade = 1.0
+
+                while binade > x do
+                    binade <- binade * 0.5
+
+                let spacing = binade * (1.0 / 4503599627370496.0)
+                let below = if x = binade then x - spacing * 0.5 else x - spacing
+                let above = x + spacing
+                let at = magnitude (residual numerator denominator x)
+
+                at <= magnitude (residual numerator denominator below)
+                && at <= magnitude (residual numerator denominator above)
+
+        firstFailure
+            [ "the Sobol coordinate at the last allowed index is a multiple of 2^-30",
+              sobolExact SequenceKernels.HighestSobolIndex
+              "the Halton coordinate at the last allowed index is its radical inverse rounded once",
+              haltonExact System.Int32.MaxValue
+              "a drawn Sobol coordinate is a multiple of 2^-30", sobolExact sobolIndex
+              "a drawn Halton coordinate is its radical inverse rounded once", haltonExact haltonIndex ]
+        |> Option.map (fun why ->
+            sprintf "dimension %d (prime %d), indices %d and %d: %s" (d + 1) p sobolIndex haltonIndex why)
+
+    /// Every aligned block of `2^m` Sobol points, `m` from 0 to 10 and the block anywhere in the index range,
+    /// puts exactly one point in each interval `[j 2⁻ᵐ, (j + 1) 2⁻ᵐ)` of each of four drawn dimensions, and each
+    /// coordinate is a multiple of `2⁻³⁰` in `[0, 1)`.
+    let private sobolBlocksFill (g: Rng.Stream) =
+        let m = between g 0 10
+        let size = 1 <<< m
+        // Each bound is drawn before its loop: Fable re-reads a loop's bound at every pass.
+        let blocks = 1 <<< (SequenceKernels.SobolBits - m)
+        let block = between g 0 (blocks - 1)
+
+        let dimensions =
+            List.init 4 (fun _ -> between g 0 (SequenceKernels.HighestDimension - 1))
+
+        dimensions
+        |> List.tryPick (fun d ->
+            let seen = Array.create size false
+            let mutable why = None
+
+            for j in 0 .. size - 1 do
+                let index = block * size + j
+                let x = SequenceKernels.sobolCoordinate index d
+
+                if not (x >= 0.0 && x < 1.0) then
+                    why <- Some(sprintf "index %d, dimension %d: %s is outside [0, 1)" index (d + 1) (string x))
+                elif float (int (x * sobolScale)) <> x * sobolScale then
+                    why <-
+                        Some(sprintf "index %d, dimension %d: %s is not a multiple of 2^-30" index (d + 1) (string x))
+                else
+                    let cell = int (x * float size)
+
+                    if seen[cell] then
+                        why <-
+                            Some(
+                                sprintf
+                                    "block %d of %d points, dimension %d: interval %d holds two points"
+                                    block
+                                    size
+                                    (d + 1)
+                                    cell
+                            )
+                    else
+                        seen[cell] <- true
+
+            why)
+
+    /// A Sobol point read by index is the sequential construction's: stepping from index `i` to `i + 1`
+    /// changes each coordinate by the direction number at the lowest zero bit of `i` (Antonov and Saleev's
+    /// Gray-code step, as Joe and Kuo's program and the reference take it). The index is drawn over the whole
+    /// range, so the last step reaches `2³⁰ − 1`.
+    let private sobolStepsAreGrayCode (g: Rng.Stream) =
+        let i = between g 0 (SequenceKernels.HighestSobolIndex - 1)
+        let d = between g 0 (SequenceKernels.HighestDimension - 1)
+        let mutable c = 0
+
+        while (i >>> c) &&& 1 = 1 do
+            c <- c + 1
+
+        let stepped = sobolInteger i d ^^^ SequenceKernels.sobolDirections[d][c]
+
+        if stepped = sobolInteger (i + 1) d then
+            None
+        else
+            Some(sprintf "index %d to %d, dimension %d: the step is not the direction number %d" i (i + 1) (d + 1) c)
+
+    /// Every aligned block of `p^m` Halton points, in a drawn dimension of prime `p` (`p^m` at most 8192, and
+    /// one digit for a prime above it), puts exactly one point in each interval between the doubles nearest
+    /// `j / p^m` and `(j + 1) / p^m`. Rounding is monotone, and an exact coordinate that does not sit on a
+    /// boundary is at least `2⁻⁴⁴` from it (both are fractions over at most `p · 2³¹`), far more than a rounding,
+    /// so the rounded points fill the rounded intervals exactly as the exact points fill the exact ones.
+    let private haltonBlocksFill (g: Rng.Stream) =
+        let d = between g 0 (SequenceKernels.HighestDimension - 1)
+        let p = SequenceKernels.primes[d]
+        let mutable most = 1
+        let mutable power = p
+
+        while power * p <= 8192 do
+            power <- power * p
+            most <- most + 1
+
+        let m = between g 1 most
+        let mutable size = 1
+
+        for _ in 1..m do
+            size <- size * p
+
+        let blocks = System.Int32.MaxValue / size
+        let block = between g 0 (blocks - 1)
+        let boundary (j: int) = float j / float size
+        let seen = Array.create size false
+        let mutable why = None
+
+        for j in 0 .. size - 1 do
+            let index = block * size + j
+            let x = SequenceKernels.haltonCoordinate index d
+            let mutable cell = int (x * float size)
+
+            if cell >= size then
+                cell <- size - 1
+
+            while cell > 0 && x < boundary cell do
+                cell <- cell - 1
+
+            while cell + 1 < size && x >= boundary (cell + 1) do
+                cell <- cell + 1
+
+            if seen[cell] then
+                why <- Some(sprintf "block %d of %d points, prime %d: interval %d holds two points" block size p cell)
+            else
+                seen[cell] <- true
+
+        why
+
+    /// Every refusal of a point is reached by name, the index first; an answered point has its dimensions,
+    /// and index zero is the origin in every dimension.
+    let private sequencesRefuseByName (g: Rng.Stream) =
+        let good = between g 1 SequenceKernels.HighestDimension
+        let index = between g 0 SequenceKernels.HighestSobolIndex
+        let negative = -(between g 1 1000000)
+        let beyond = SequenceKernels.HighestSobolIndex + between g 1 1000000
+        let few = -(between g 0 1000)
+        let many = SequenceKernels.HighestDimension + between g 1 1000000
+        let highest = SequenceKernels.HighestDimension
+
+        let length r =
+            match r with
+            | Ok(xs: float list) -> xs.Length
+            | Error _ -> -1
+
+        firstFailure
+            [ "a negative index is refused, before the dimensions",
+              Sobol.point negative many = Error(SequenceError.NegativeIndex negative)
+              && Halton.point negative few = Error(SequenceError.NegativeIndex negative)
+              "a Sobol index beyond 2^30 - 1 is refused, naming the highest",
+              Sobol.point beyond good = Error(SequenceError.IndexBeyondLimit(beyond, SequenceKernels.HighestSobolIndex))
+              "the highest Sobol index is answered", length (Sobol.point SequenceKernels.HighestSobolIndex good) = good
+              "the highest Sobol index is the Gray-code step from the one before it in every dimension asked",
+              List.init good (fun d ->
+                  let last = SequenceKernels.HighestSobolIndex
+                  // The index before the last ends in twenty-nine ones and a zero: its lowest zero bit is bit 0.
+                  (sobolInteger (last - 1) d ^^^ SequenceKernels.sobolDirections[d][0]) = sobolInteger last d)
+              |> List.forall id
+              "the highest Halton index is answered", length (Halton.point System.Int32.MaxValue good) = good
+              "fewer than one dimension is refused",
+              Sobol.point index few = Error(SequenceError.NoDimensions few)
+              && Halton.point index few = Error(SequenceError.NoDimensions few)
+              "more dimensions than the table holds are refused, naming the highest",
+              Sobol.point index many = Error(SequenceError.DimensionsBeyondTable(many, highest))
+              && Halton.point index many = Error(SequenceError.DimensionsBeyondTable(many, highest))
+              "an answered point has its dimensions",
+              length (Sobol.point index good) = good
+              && length (Halton.point beyond good) = good
+              "index zero is the origin",
+              Sobol.point 0 good = Ok(List.replicate good 0.0)
+              && Halton.point 0 good = Ok(List.replicate good 0.0) ]
+
     /// The laws, by name, each run at `count` iterations drawn from `seed`; the Monte Carlo law runs once.
     let laws (seed: int) (count: int) : (string * Result<unit, string>) list =
         [ "each estimated probability is its count over its row's total, and a state with no move out is refused",
@@ -1031,7 +1281,18 @@ module ProbabilityLaws =
           "where the process is aperiodic its shares over time approach the long-run shares",
           sharesOverTimeApproachTheLongRun
           "the consumer cycle with a fixed stay just bought answers its closed forms", consumerCycleWithAFixedStay
-          "a renewal process approaches its steady state, and a geometric stay is memoryless", renewalIdentities ]
+          "a renewal process approaches its steady state, and a geometric stay is memoryless", renewalIdentities
+          // compute#11 (D1000011.1), the reviewer's three first: the last allowed index and every refusal, exact
+          // arithmetic, and the one-dimensional projections for repeats.
+          "every refusal of a quasi-random point is reached by name, the last allowed index is answered, and index zero is the origin",
+          sequencesRefuseByName
+          "every Sobol coordinate is a multiple of 2^-30 and every Halton coordinate its radical inverse rounded once",
+          coordinatesAreExact
+          "every aligned block of 2^m Sobol points fills each interval of width 2^-m once in each dimension",
+          sobolBlocksFill
+          "every aligned block of p^m Halton points fills each interval of width p^-m once in its dimension",
+          haltonBlocksFill
+          "a Sobol point read by index is the Gray-code step from the point before it", sobolStepsAreGrayCode ]
         |> List.map (fun (name, body) -> name, law seed count body)
         |> fun drawn ->
             drawn

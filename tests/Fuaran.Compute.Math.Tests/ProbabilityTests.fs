@@ -12,7 +12,11 @@ module Fuaran.Compute.Tests.ProbabilityTests
 //   * the consumer cycle answers its closed forms;
 //   * every refusal is answered by name;
 //   * the source reaches no host mathematics call;
-//   * the operation table is the public surface.
+//   * the operation table is the public surface;
+//   * compute#11 (D1000011.1): the vendored Joe and Kuo table is the published
+//     one, the Sobol points are SciPy's and the Halton points within two units
+//     of its (`ProbabilityReference/sequence_reference.py` checks every vector),
+//     no 64-bit integer is formed, and the card's Halton correlations hold.
 // ============================================================================
 
 open System
@@ -37,14 +41,14 @@ let private sourceName (t: Type) : string =
         n
 
 /// The public functions of the operation modules (`Chain`; and `Stay`, `SemiMarkov` and `Renewal`,
-/// compute#3), spelled `<Module>.<function>`: the census `ProbabilityOperations.exactness` is held to.
+/// compute#3; `Sobol` and `Halton`, compute#11), spelled `<Module>.<function>`: the census `ProbabilityOperations.exactness` is held to.
 let private publishedOperations () : Set<string> =
     probabilityAssembly.GetExportedTypes()
     |> Array.filter (fun t -> t.IsAbstract && t.IsSealed && not t.IsNested)
     |> Array.collect (fun t ->
         let name = sourceName t
 
-        if Set.contains name (set [ "Chain"; "Stay"; "SemiMarkov"; "Renewal" ]) then
+        if Set.contains name (set [ "Chain"; "Stay"; "SemiMarkov"; "Renewal"; "Sobol"; "Halton" ]) then
             t.GetMethods(BindingFlags.Public ||| BindingFlags.Static)
             |> Array.filter (fun m -> not m.IsSpecialName)
             |> Array.map (fun m -> name + "." + m.Name)
@@ -331,7 +335,11 @@ let tests =
         [ testCase "probabilityLaws hold on .NET"
           <| fun () ->
               let laws = ProbabilityLaws.laws 590 200
-              Expect.equal laws.Length 17 "the family is the ten laws of compute#2 and the seven of compute#3"
+
+              Expect.equal
+                  laws.Length
+                  22
+                  "the family is the ten laws of compute#2, the seven of compute#3 and the five of compute#11"
 
               for name, verdict in laws do
                   match verdict with
@@ -720,7 +728,12 @@ let tests =
                       @"Math\.\w+|(?<![\w.])(exp|log|log10|log2|pown|floor|ceil|round|truncate|abs|sqrt|sin|cos|tan|sinh|cosh|tanh|atan|atan2|asin|acos)\s+[\w(]|\*\*"
                   )
 
-              for file in [ "Chain.fs"; "SemiMarkov.fs"; "ProbabilityOperations.fs" ] do
+              for file in
+                  [ "Chain.fs"
+                    "SemiMarkov.fs"
+                    "JoeKuo.fs"
+                    "Sequences.fs"
+                    "ProbabilityOperations.fs" ] do
                   let source =
                       File.ReadAllText(Snapshots.repoFile (Path.Combine("src", "Fuaran.Compute.Probability", file)))
 
@@ -737,6 +750,145 @@ let tests =
 
                   Expect.isEmpty hits (sprintf "no host mathematics call in %s" file)
 
+          // ---- compute#11 (D1000011.1): the Sobol and Halton sequences ----------------------------------
+
+          testCase "the vendored direction numbers are the published table's first 1000 dimensions"
+          <| fun () ->
+              let rows = JoeKuo.rows
+              Expect.equal rows.Length 999 "dimensions 2 to 1000, one row each"
+
+              Expect.equal (rows |> Array.map (fun r -> int (r.Split(' ').[0]))) [| 2..1000 |] "in the table's order"
+
+              let text = rows |> Array.map (fun r -> r + "\n") |> String.concat ""
+              Expect.equal text.Length 47958 "47 958 bytes"
+
+              use sha = Security.Cryptography.SHA256.Create()
+
+              let digest =
+                  sha.ComputeHash(Text.Encoding.ASCII.GetBytes text)
+                  |> Array.map (fun b -> b.ToString "x2")
+                  |> String.concat ""
+
+              // The digest of the published file's rows for dimensions 2 to 1000, whitespace written as one
+              // space; `sequence_reference.py` checks it against the file itself.
+              Expect.equal
+                  digest
+                  "44320a8f3b6f43d6fce0cd25d5fa1f96edcf0e496ecfe7de66b16a1bfb5fa1e5"
+                  "the table is unchanged"
+
+          testCase "the Sobol points are SciPy's, and the Halton points its within two units"
+          <| fun () ->
+              let sobolIntegers index dimensions =
+                  match Sobol.point index dimensions with
+                  | Ok xs -> xs |> List.map (fun x -> int (x * 1073741824.0))
+                  | Error e -> failtestf "refused: %A" e
+
+              // scipy.stats.qmc.Sobol(scramble=False, bits=30), 1.18.1; each coordinate times 2^30.
+              Expect.equal
+                  (sobolIntegers 12345 10)
+                  [ 688193536
+                    873398272
+                    172163072
+                    565641216
+                    954007552
+                    63242240
+                    136642560
+                    121700352
+                    860946432
+                    461307904 ]
+                  "index 12345"
+
+              Expect.equal
+                  (sobolIntegers 1073741823 1000 |> List.skip 994)
+                  [ 75830219; 531398217; 496417857; 199502541; 464944323; 515449421 ]
+                  "the last allowed index, dimensions 995 to 1000"
+
+              let halton =
+                  match Halton.point 12345 5 with
+                  | Ok xs -> xs
+                  | Error e -> failtestf "refused: %A" e
+
+              // scipy.stats.qmc.Halton(scramble=False), 1.18.1, which forms each coordinate in floating point.
+              let scipy =
+                  [ 0.60955810546875
+                    0.24635472234923536
+                    0.190272
+                    0.7116677574820016
+                    0.27559592923980597 ]
+
+              for x, r in List.zip halton scipy do
+                  Expect.isLessThanOrEqual (ulps x r) 2L "within two units of SciPy's"
+
+          testCase "the sequences form no 64-bit integer, so the node leg runs them in exact integers"
+          <| fun () ->
+              let wide =
+                  Text.RegularExpressions.Regex(@"\b(u?int64|bigint|decimal|nativeint|Int64|UInt64)\b|\b\d+u?L\b")
+
+              for file in [ "JoeKuo.fs"; "Sequences.fs" ] do
+                  let code =
+                      File
+                          .ReadAllText(Snapshots.repoFile (Path.Combine("src", "Fuaran.Compute.Probability", file)))
+                          .Split('\n')
+                      |> Array.filter (fun l -> not (l.TrimStart().StartsWith "//"))
+                      |> String.concat "\n"
+
+                  Expect.isEmpty
+                      (wide.Matches code |> Seq.map (fun m -> m.Value) |> List.ofSeq)
+                      (sprintf "no 64-bit integer in %s" file)
+
+          testCase "index zero is the origin, index one the first reflected digit, and every refusal is by name"
+          <| fun () ->
+              Expect.equal (Sobol.point 0 3) (Ok [ 0.0; 0.0; 0.0 ]) "Sobol starts at the origin"
+              Expect.equal (Halton.point 0 3) (Ok [ 0.0; 0.0; 0.0 ]) "Halton starts at the origin"
+              Expect.equal (Sobol.point 1 3) (Ok [ 0.5; 0.5; 0.5 ]) "Sobol's second point is one half"
+
+              Expect.equal
+                  (Halton.point 1 3)
+                  (Ok [ 0.5; 1.0 / 3.0; 0.2 ])
+                  "Halton's second point is one over each prime"
+
+              Expect.equal
+                  (Sobol.point 1073741824 1)
+                  (Error(SequenceError.IndexBeyondLimit(1073741824, 1073741823)))
+                  "one past the last Sobol index"
+
+              Expect.equal (Sobol.point -1 1) (Error(SequenceError.NegativeIndex -1)) "below zero"
+              Expect.equal (Halton.point -1 0) (Error(SequenceError.NegativeIndex -1)) "the index first"
+              Expect.equal (Halton.point 0 0) (Error(SequenceError.NoDimensions 0)) "no dimensions"
+
+              Expect.equal
+                  (Sobol.point 0 1001)
+                  (Error(SequenceError.DimensionsBeyondTable(1001, 1000)))
+                  "one past the table"
+
+              Expect.isOk (Sobol.point 1073741823 1000) "the last Sobol index, the last dimension"
+              Expect.isOk (Halton.point Int32.MaxValue 1000) "the last Halton index, the last dimension"
+
+          testCase "Halton fills high dimensions poorly: the correlations the card states"
+          <| fun () ->
+              let correlation (points: int) (d: int) =
+                  let pairs =
+                      [ for i in 0 .. points - 1 ->
+                            match Halton.point i (d + 1) with
+                            | Ok xs -> xs[d - 1], xs[d]
+                            | Error e -> failtestf "refused: %A" e ]
+
+                  let n = float points
+                  let mx = (pairs |> List.sumBy fst) / n
+                  let my = (pairs |> List.sumBy snd) / n
+                  let sxy = pairs |> List.sumBy (fun (x, y) -> (x - mx) * (y - my))
+                  let sxx = pairs |> List.sumBy (fun (x, _) -> (x - mx) * (x - mx))
+                  let syy = pairs |> List.sumBy (fun (_, y) -> (y - my) * (y - my))
+                  sxy / sqrt (sxx * syy)
+
+              let near (expected: float) (measured: float) =
+                  Expect.floatClose { absolute = 5e-5; relative = 0.0 } measured expected "the measured correlation"
+
+              // Dimensions 100 and 101 (primes 541 and 547), and dimensions 1 and 2 (primes 2 and 3).
+              near 0.9594 (correlation 1000 100)
+              near 0.7656 (correlation 4096 100)
+              near -0.0022 (correlation 1000 1)
+
           testCase "ProbabilityOperations.exactness classifies exactly the published operations, every one Pinned"
           <| fun () ->
               let declared = ProbabilityOperations.exactness |> List.map fst
@@ -745,8 +897,8 @@ let tests =
 
               Expect.equal
                   published.Count
-                  19
-                  "the census found the eleven operations of the Chain module and the eight of compute#3"
+                  21
+                  "the census found the eleven operations of the Chain module, the eight of compute#3 and the two of compute#11"
 
               Expect.equal (Set.ofList declared) published "the table is the published operation set"
 

@@ -1,7 +1,7 @@
 namespace Fuaran.Compute.Probability
 
 /// Every public operation of this package with its exactness class (D43's vocabulary; compute#2,
-/// `D1000002.1`, and compute#3, `D1000003.1`), as data a schema walk reads through. Every operation is
+/// `D1000002.1`, compute#3, `D1000003.1`, and compute#11, `D1000011.1`), as data a schema walk reads through. Every operation is
 /// `Pinned`: each is `+ × ÷` (and a geometric stay's one `1 − leave`), comparisons and the pinned generator
 /// of `Fuaran.Compute.Elementary` in one order, with no fused multiply-add and no host mathematics call, so
 /// it answers the same bits on every conformant host. The
@@ -39,7 +39,11 @@ module ProbabilityOperations =
           "SemiMarkov.stationary", Exactness.Pinned
           "SemiMarkov.sharesOverTime", Exactness.Pinned
           "Renewal.expectedEvents", Exactness.Pinned
-          "Renewal.timeToNext", Exactness.Pinned ]
+          "Renewal.timeToNext", Exactness.Pinned
+          // compute#11 (D1000011.1): the Sobol and Halton sequences, integer operations and one exact scaling or
+          // one division rounded once.
+          "Sobol.point", Exactness.Pinned
+          "Halton.point", Exactness.Pinned ]
 
     /// The class of one operation, or `None` for a name this package does not publish.
     let exactnessOf (operation: string) : Exactness option =

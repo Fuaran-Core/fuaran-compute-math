@@ -7,7 +7,8 @@ namespace Fuaran.Compute.Describe
 /// start distribution and a list of states are values of the host program, which a call cannot carry
 /// (`D1000001.1` item 4), so the host supplies them; a state's name, a number of periods, a seed and a stream
 /// are call arguments. The operations' answers are lists and matrices, so the cards carry no worked example:
-/// the law vectors hold the answers.
+/// the law vectors hold the answers. The Sobol and Halton sequences (compute#11, `D1000011.1`) take an index and
+/// a number of dimensions, both call arguments, and answer a point.
 module internal ProbabilityCards =
 
     open Author
@@ -94,6 +95,40 @@ module internal ProbabilityCards =
                 [ "that the path is the chain's most likely path: it is one draw" ]
 
         { drawn with Seed = Some "seed" }
+
+    // ---- compute#11 (D1000011.1): the quasi-random sequences ----------------------------------------------
+
+    let private negativeIndex =
+        refused
+            "NegativeIndex"
+            "the index is not negative"
+            "use an index of zero or more; the first point is index zero"
+
+    let private noDimensions =
+        refused "NoDimensions" "the point has at least one dimension" "ask for one or more dimensions"
+
+    let private beyondTable =
+        refused
+            "DimensionsBeyondTable"
+            "the point has at most 1000 dimensions"
+            "ask for 1000 dimensions or fewer; the refusal names the highest"
+
+    /// A sequence's card: the index and the number of dimensions are call arguments, and the answer is a point.
+    let private sequence operation summary answers (highestIndex: float) refusals rules say neverSay : Authored =
+        { card operation summary answers with
+            Arguments =
+                [ bounded "index" "The index of the point, from zero." (Some 0.0) (Some highestIndex)
+                  bounded "dimensions" "The number of dimensions, from one to 1000." (Some 1.0) (Some 1000.0) ]
+            Refusals = refusals
+            Outputs =
+                result "The point." [ "point", "The coordinates in the unit interval, the first dimension first." ]
+            Interpretation =
+                reading
+                    rules
+                    say
+                    (neverSay
+                     @ [ "a result as differing between hosts: every coordinate is formed from integers in one order, the same bits on every host" ])
+            Presentation = shown [ "the answer" ] }
 
     let authored: Authored list =
         [ op
@@ -429,4 +464,41 @@ module internal ProbabilityCards =
               [ "From a fresh start the wait is the stay itself; in the steady state the chance of a wait of k periods is the chance of a stay lasting more than k − 1 periods over the mean stay."
                 "A geometric stay waits the same from a fresh start and in the steady state: it is memoryless." ]
               [ "The chances of waiting each number of periods are {result}." ]
-              [ "that an observer arriving at a random time waits half a mean stay: the steady state's wait is longer, by the inspection paradox" ] ]
+              [ "that an observer arriving at a random time waits half a mean stay: the steady state's wait is longer, by the inspection paradox" ]
+
+          // compute#11 (D1000011.1): the Sobol and Halton sequences.
+          sequence
+              "Sobol.point"
+              "The point of the Sobol sequence at an index, over the first dimensions: unscrambled, in Gray-code order, with the direction numbers of Joe and Kuo (2008, new-joe-kuo-6.21201) in the order of their table."
+              "Which evenly spread point of the unit cube comes at this index of the Sobol sequence?"
+              1073741823.0
+              [ negativeIndex
+                refused
+                    "IndexBeyondLimit"
+                    "the index is at most two to the thirty, less one"
+                    "use an index below two to the thirty; the refusal names the highest"
+                noDimensions
+                beyondTable ]
+              [ "Each coordinate is a whole multiple of two to the minus thirty, formed from integers and scaled exactly: nothing is rounded."
+                "Every aligned block of two to the m points, starting at a multiple of two to the m, puts exactly one point in each interval of width two to the minus m in each dimension."
+                "Index zero is the origin in every dimension, and index one is one half in every dimension. The sequence starts at index zero: dropping the origin breaks the balance of every block that holds it. A quantile function maps a zero coordinate to minus infinity, so a caller transforming points through a quantile starts at index one, or replaces the zero."
+                "The highest dimension is 1000, the vendored rows of the table; the highest index is two to the thirty, less one."
+                "Nothing is skipped, leapt over or scrambled: no initial points are discarded and no random shift or digit scramble is applied." ]
+              [ "The Sobol point at index {index} over {dimensions} dimensions is {result}." ]
+              [ "that the points are random: they are a fixed sequence, and an average over them has no sampling error to quote"
+                "that the coordinates are independent across dimensions" ]
+
+          sequence
+              "Halton.point"
+              "The point of the Halton sequence at an index, over the first dimensions: in each dimension the radical inverse of the index in its own prime, the first 1000 primes in order, unscrambled."
+              "Which evenly spread point of the unit cube comes at this index of the Halton sequence?"
+              2147483647.0
+              [ negativeIndex; noDimensions; beyondTable ]
+              [ "Each coordinate is the exact fraction of the index's reflected digits over a power of its prime, both integers formed exactly, rounded once to the nearest double."
+                "Index zero is the origin in every dimension. The sequence starts at index zero; a quantile function maps a zero coordinate to minus infinity, so a caller transforming points through a quantile starts at index one."
+                "High dimensions are poorly filled: two neighbouring primes step almost together until the index passes them. Over the first 1000 points, dimensions 100 and 101 (primes 541 and 547) have a correlation of 0.96, where dimensions 1 and 2 have -0.002; over the first 4096 it is still 0.77. Prefer Sobol beyond a few tens of dimensions."
+                "The highest dimension is 1000, the first 1000 primes (the last 7919); the highest index is two to the thirty-one, less one, the largest the call carries."
+                "Nothing is skipped, leapt over or scrambled: no initial points are discarded and no random permutation of digits is applied." ]
+              [ "The Halton point at index {index} over {dimensions} dimensions is {result}." ]
+              [ "that the points are random: they are a fixed sequence, and an average over them has no sampling error to quote"
+                "that the high dimensions are evenly filled over few points" ] ]
