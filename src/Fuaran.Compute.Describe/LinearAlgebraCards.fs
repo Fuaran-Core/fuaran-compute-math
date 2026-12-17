@@ -74,7 +74,13 @@ module internal LinearAlgebraCards =
         refusal
             "Singular"
             "every pivot of the factor is non-zero"
-            "the matrix is singular: the system has no unique solution; the refusal names the lowest column with a zero pivot"
+            "the matrix is singular, or so near it that the elimination's own rounding cancelled a pivot to zero (never an entry rounded away, which LU.factor refuses): the system has no unique solution; the refusal names the lowest column with a zero pivot"
+
+    let private pivotUnderflow =
+        refusal
+            "PivotUnderflow"
+            "no pivot of the elimination lost its digits to gradual underflow"
+            "the matrix's entries span so far below the double range that a pivot cannot be held to working precision; rescale the matrix; the refusal names the column"
 
     let private solutionOverflow =
         refusal
@@ -426,7 +432,7 @@ module internal LinearAlgebraCards =
           // the factors' wire forms.
           op
               "Cholesky.factor"
-              "The Cholesky factor of a symmetric positive definite matrix: the upper-triangular R with a positive diagonal and R-transpose times R equal to the matrix, formed at the unit scale (row and column j multiplied by the power of two that puts the diagonal entry in [1, 4)), so it neither overflows nor underflows."
+              "The Cholesky factor of a symmetric positive definite matrix: the upper-triangular R with a positive diagonal and R-transpose times R equal to the matrix, formed at the unit scale (row and column j multiplied by the power of two that puts the diagonal entry in [1, 4), or, where that would round an entry, by one that only lifts the diagonals below one), so the scaling rounds no entry and a positive definite matrix's factor cannot overflow."
               "Is this symmetric matrix positive definite, and if so what is its Cholesky factor, ready to solve systems with it many times?"
               [ a ]
               [ notSquare
@@ -438,14 +444,16 @@ module internal LinearAlgebraCards =
                 refusal
                     "NotPositiveDefinite"
                     "every pivot of the elimination is positive"
-                    "the matrix is not positive definite (or is too near it to tell); factor it with LU instead, or shift its diagonal; the refusal names the column" ]
+                    "the matrix is not positive definite (or is too near it to tell); factor it with LU instead, or shift its diagonal; the refusal names the column"
+                pivotUnderflow ]
               (one "factor" "The factor, a value to solve with or to write on the wire.")
               [ "A refusal of NotPositiveDefinite is the test for positive definiteness: no other test is run."
+                "An entry of R off the diagonal that falls below the double range is rounded to the subnormal grid, an absolute error of at most two to the minus 1075 at the factor's scale; a pivot that may have lost its digits so is refused."
                 "The factor is a value of the host program; its wire form is its whole state." ]
               [ "The matrix is positive definite; its Cholesky factor is in {result}." ]
           op
               "Cholesky.solve"
-              "The solution x of A x = b from A's Cholesky factor: R-transpose y = b by forward substitution, then R x = y by back substitution, at the unit scale, each entry of the answer rounded once to the matrix's own scale."
+              "The solution x of A x = b from A's Cholesky factor: R-transpose y = b by forward substitution, then R x = y by back substitution, at the unit scale, each entry of the answer rounded once to the matrix's own scale; where that solve would round an entry of b, leave the double range or lose digits to gradual underflow, the same steps over values with exponents of their own."
               "What vector x solves A x = b, for this symmetric positive definite A, already factored?"
               [ f; b ]
               [ rightSideLength; rightSideNotFinite; solutionOverflow ]
@@ -454,7 +462,7 @@ module internal LinearAlgebraCards =
               [ "The solution of the system is in {result}." ]
           op
               "LU.factor"
-              "The LU factor of a square matrix with partial pivoting: at each step the row of largest magnitude in the column (the lowest such row on a tie) is interchanged into place, then eliminated below the pivot. Formed at the unit scale (each column multiplied by the power of two that puts its largest magnitude in [1, 2)). A singular matrix is factored; its solves refuse it."
+              "The LU factor of a square matrix with partial pivoting: at each step the row of largest magnitude in the column (the lowest such row on a tie) is interchanged into place, then eliminated below the pivot. Formed at the unit scale (each column multiplied by the power of two that puts its largest magnitude in [1, 2), or, where that would round an entry, by the one that keeps its smallest at or above two to the minus 1022), so the scaling rounds no entry. A singular matrix is factored; its solves refuse it."
               "What is the LU factor of this square matrix, ready to solve systems with it, or its transpose, many times, or to give its determinant?"
               [ a ]
               [ notSquare
@@ -462,14 +470,15 @@ module internal LinearAlgebraCards =
                 refusal
                     "GrowthOverflow"
                     "every entry of the elimination stays within the double range"
-                    "element growth under partial pivoting is at most two to the order less one, so this happens only at order 1024 or above; the refusal names the column" ]
+                    "element growth under partial pivoting is at most two to the order less one, so this happens only at order 1024 or above, or for a column whose entries span more than the double range; the refusal names the column"
+                pivotUnderflow ]
               (one "factor" "The factor, a value to solve with, take the determinant of, or write on the wire.")
               [ "A singular matrix is factored, with a zero pivot; LU.solve refuses it and LU.determinant answers sign zero."
                 "The factor is a value of the host program; its wire form is its whole state." ]
               [ "The LU factor of the matrix is in {result}." ]
           op
               "LU.solve"
-              "The solution x of A x = b from A's LU factor: b's rows interchanged as A's were, L y = P b by forward substitution and U x = y by back substitution, at the unit scale, each entry of the answer rounded once to the matrix's own scale."
+              "The solution x of A x = b from A's LU factor: b's rows interchanged as A's were, L y = P b by forward substitution and U x = y by back substitution, at the unit scale, each entry of the answer rounded once to the matrix's own scale; where that solve would round an entry of b, leave the double range or lose digits to gradual underflow, the same steps over values with exponents of their own."
               "What vector x solves A x = b, for this square A, already factored?"
               [ f; b ]
               [ rightSideLength; rightSideNotFinite; factorSingular; solutionOverflow ]
@@ -478,7 +487,7 @@ module internal LinearAlgebraCards =
               [ "The solution of the system is in {result}." ]
           op
               "LU.solveTransposed"
-              "The solution x of A-transpose x = b from A's LU factor, without forming the transpose: U-transpose w = b, then L-transpose v = w, then the interchanges undone in reverse order, at the unit scale, each entry of the answer rounded once to the matrix's own scale."
+              "The solution x of A-transpose x = b from A's LU factor, without forming the transpose: U-transpose w = b, then L-transpose v = w, then the interchanges undone in reverse order, at the unit scale, each entry of the answer rounded once to the matrix's own scale; where that solve would round an entry of b, leave the double range or lose digits to gradual underflow, the same steps over values with exponents of their own."
               "What vector x solves A-transpose x = b, for this square A, already factored?"
               [ f; b ]
               [ rightSideLength; rightSideNotFinite; factorSingular; solutionOverflow ]
@@ -497,11 +506,11 @@ module internal LinearAlgebraCards =
                     "significand", "In [1, 2), or zero with sign zero."
                     "exponent", "The power of two." ])
               [ "The natural logarithm of a non-zero determinant's magnitude is ln(significand) + exponent · ln 2, formed by the caller."
-                "Each pivot carries the factorization's rounding, so the determinant's relative error grows with the matrix's condition; a sign of zero means a pivot was exactly zero." ]
+                "Each pivot carries the factorization's rounding, so the determinant's relative error grows with the matrix's condition; a sign of zero means a pivot was exactly zero: the matrix is singular, or the elimination's own rounding cancelled the pivot, never an entry rounded away." ]
               [ "The determinant of the matrix is in {result}." ]
           op
               "LinAlgWire.choleskyToJson"
-              "A Cholesky factor as a wire value: the factor at the unit scale, column-major, its order and its scales."
+              "A Cholesky factor as a wire value: the factor at its scales, column-major, its order and its scales."
               "What wire value carries this Cholesky factor?"
               [ f ]
               []
@@ -537,7 +546,7 @@ module internal LinearAlgebraCards =
               [ "The factor is in {result}." ]
           op
               "LinAlgWire.luToJson"
-              "An LU factor as a wire value: the multipliers and U at the unit scale, column-major, its order, its interchanges and its scales."
+              "An LU factor as a wire value: the multipliers and U at its scales, column-major, its order, its interchanges and its scales."
               "What wire value carries this LU factor?"
               [ f ]
               []

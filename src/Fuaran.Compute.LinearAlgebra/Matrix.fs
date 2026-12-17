@@ -78,20 +78,28 @@ type FactorError =
     /// column-major order, that differs from its mirror above it (a zero of either sign equals the other).
     | NotSymmetric of row: int * col: int
     /// The symmetric matrix is not positive definite at working precision: the first column whose
-    /// radicand — its diagonal entry less the squares above it in the factor — is not positive.
+    /// radicand — its diagonal entry less the squares above it in the factor — is not positive, or the
+    /// first column holding an entry whose square exceeds the product of its two diagonal entries by more
+    /// than the double range allows.
     | NotPositiveDefinite of column: int
-    /// A solve met an exactly zero pivot of the LU factor; the lowest such column. The matrix is singular.
+    /// A solve met an exactly zero pivot of the LU factor; the lowest such column. The matrix is singular,
+    /// or the elimination's own rounding, in the normal range, cancelled the pivot to zero; never an entry
+    /// rounded away by the scaling or by gradual underflow, which `PivotUnderflow` refuses instead.
     | Singular of column: int
-    /// The elimination formed an entry beyond the largest double, even at the unit scale it runs at; the
-    /// column of the first such entry of the factor. Element growth under partial pivoting is at most
-    /// `2ⁿ⁻¹`, so this cannot happen below order 1024.
+    /// The elimination formed an entry beyond the largest double at the factor's scales; the column of the
+    /// first such entry of the factor. Element growth under partial pivoting is at most `2ⁿ⁻¹`, so this
+    /// needs an order of 1024 or more, or a column whose entries span more than the double range.
     | GrowthOverflow of column: int
     /// The right-hand side has a length other than the factor's order: the order, then the length.
     | RightSideLength of order: int * length: int
     /// An entry of the right-hand side is a NaN or an infinity; the first.
     | RightSideNotFinite of index: int
-    /// The solution has an entry beyond the largest double, so no double answers it; the first.
+    /// The solution has an entry beyond the largest double, so no double answers it; the first. Never an
+    /// intermediate's overflow: a solve that would leave the double range runs with exponents of its own.
     | SolutionOverflow of index: int
+    /// A pivot of the elimination, or an entry it was chosen from, may have lost `2⁻⁵⁰` of the pivot's
+    /// magnitude, or more, to gradual underflow, so no factor at working precision answers it; the column.
+    | PivotUnderflow of column: int
 
 /// How exact an operation's bytes are across hosts — the vocabulary `SchemaWalk` reads a column's
 /// lineage in (DECISIONS.md D43): `Pinned`, every conformant host computes the same bits; `HostRounded`,
@@ -516,7 +524,7 @@ module internal Binary =
             if not even || ex % 2 = 0 then -ex else -(ex - 1)
 
 /// What the two factorizations share (compute#5, `D1000005.1` items 3 and 6): the checks of the matrix,
-/// its copy at the unit scale, and the solve around a factor held at that scale.
+/// its copy at scales that round no entry, and the solve around a factor held at those scales.
 module internal Factoring =
 
     let private finite (v: float) =
@@ -561,26 +569,218 @@ module internal Factoring =
 
         w
 
-    /// The solve of a system through a factor held at the unit scale: `b` is checked (its length, then its
-    /// entries), each entry multiplied by `2^pre[i]` and the whole by the `2^q` that puts the largest of
-    /// them in `[1, 2)`, each entry rounded once; `solveUnit` solves at that scale into `z`; and the answer
-    /// is `x[i] = 2^(post[i] − q) · z[i]`, rounded once. An entry of `x` that is not finite is
-    /// `SolutionOverflow`, the first.
+    /// `2⁻¹⁰²²`, the least normal double: a result below it in magnitude has fewer than 53 digits.
+    let tiny: float = Binary.pow2 -1022
+
+    /// Whether `y`, `x · 2ˢ` rounded once, is `x · 2ˢ` exactly: a finite result at or above `2⁻¹⁰²²` in
+    /// magnitude is; a subnormal, a zero or an infinity is when scaling it back recovers `x`.
+    let exactAs (x: float) (y: float) (s: int) : bool =
+        x = 0.0
+        || abs y >= tiny && abs y <= System.Double.MaxValue
+        || Binary.ldexp y (-s) = x
+
+    /// Whether `x · 2ˢ` is exactly a double.
+    let exact (x: float) (s: int) : bool = exactAs x (Binary.ldexp x s) s
+
+    /// Whether a value whose loss to gradual underflow is at most `bound · 2⁻¹⁰⁷⁵` may be answered as it
+    /// stands: the loss is below `2⁻⁵⁰` of its magnitude. A zero with any loss may not.
+    let withinLoss (bound: float) (value: float) : bool =
+        bound = 0.0 || bound < Binary.ldexp (abs value) 1025
+
+    /// The loss, in units of `2⁻¹⁰⁷⁵`, of a product or quotient `r` of non-zero operands rounded to the
+    /// subnormal range: one unit when it fell below `2⁻¹⁰²²` (to zero included), else none.
+    let underflowed (r: float) : float = if abs r < tiny then 1.0 else 0.0
+
+    /// The column scales of the `n` by `n` matrix at `a[o ..]`, and the matrix at them. Column `j`'s is
+    /// the unit scale, putting its largest magnitude in `[1, 2)`, when every entry of the column is
+    /// exactly a double at it; otherwise the least scale, no greater than zero, that keeps the smallest
+    /// non-zero magnitude at or above `2⁻¹⁰²²`, at which every entry is exact. So no entry is rounded by
+    /// the scaling (D1000005.1 item 3).
+    let columnScaled (a: float[]) (o: int) (n: int) : int[] * float[] =
+        let c =
+            Array.init n (fun j -> Binary.unitScale false (Binary.maxAbs a (o + j * n) n))
+
+        let w = scaled a o n (fun _ -> 0) (fun j -> c[j])
+
+        for j in 0 .. n - 1 do
+            let mutable ok = true
+
+            for i in 0 .. n - 1 do
+                if ok && not (exactAs a[o + j * n + i] w[j * n + i] c[j]) then
+                    ok <- false
+
+            if not ok then
+                let mutable least = System.Double.MaxValue
+
+                for i in 0 .. n - 1 do
+                    let v = abs a[o + j * n + i]
+
+                    if v <> 0.0 && v < least then
+                        least <- v
+
+                c[j] <- min (-1022 - Binary.exponent least) 0
+
+                for i in 0 .. n - 1 do
+                    w[j * n + i] <- Binary.ldexp a[o + j * n + i] c[j]
+
+        c, w
+
+    /// The symmetric scales of the `n` by `n` matrix at `a[o ..]`, and the matrix at them: `d_j`, half the
+    /// even unit scale of the diagonal entry, when every entry `a[i,j] · 2^(d_i + d_j)` is exactly a
+    /// double; otherwise `max(d_j, 0)`, which only scales up, so rounds no entry and overflows none of a
+    /// positive definite matrix's (an entry it overflows has `a[i,j]² > a[i,i] · a[j,j]`).
+    let symmetricScaled (a: float[]) (o: int) (n: int) : int[] * float[] =
+        let d = Array.init n (fun j -> Binary.unitScale true (abs a[o + j * n + j]) / 2)
+
+        let w = scaled a o n (fun i -> d[i]) (fun j -> d[j])
+        let mutable ok = true
+
+        for j in 0 .. n - 1 do
+            for i in 0 .. n - 1 do
+                if ok && not (exactAs a[o + j * n + i] w[j * n + i] (d[i] + d[j])) then
+                    ok <- false
+
+        if ok then
+            d, w
+        else
+            let up = Array.map (fun s -> max s 0) d
+            up, scaled a o n (fun i -> up[i]) (fun j -> up[j])
+
+    /// Forward substitution `Rᵀ · z = y` over the upper-triangular `R` at `a[o ..]`, in
+    /// `UpperTriangular.solveUpperT`'s order: `z_i = (((y_i − R[0,i]·z_0) − R[1,i]·z_1) − …) / R[i,i]`.
+    /// Beside each `z_i`, a bound on what gradual underflow took from it, in units of `2⁻¹⁰⁷⁵`, carried
+    /// from the bounds `ly` on `y`. The diagonal has no zero.
+    let forward (a: float[]) (o: int) (n: int) (y: float[]) (ly: float[]) : float[] * float[] =
+        let z = Array.zeroCreate<float> n
+        let lz = Array.zeroCreate<float> n
+
+        for i in 0 .. n - 1 do
+            let mutable s = y[i]
+            let mutable lost = ly[i]
+
+            // Unchecked under JavaScript (`Kernels.get`): every index is within the order.
+            for j in 0 .. i - 1 do
+                let r = Kernels.get (o + i * n + j) a
+                let zj = Kernels.get j z
+                let p = r * zj
+                s <- s - p
+                lost <- lost + abs r * Kernels.get j lz
+
+                if r <> 0.0 && zj <> 0.0 then
+                    lost <- lost + underflowed p
+
+            let d = a[o + i * n + i]
+            let q = s / d
+            z[i] <- q
+            lz[i] <- lost / abs d + (if s <> 0.0 then underflowed q else 0.0)
+
+        z, lz
+
+    /// Back substitution `R · z = y` over the upper-triangular `R` at `a[o ..]`, in
+    /// `UpperTriangular.solveUpper`'s order: for `j` from `n − 1` down, `z_j = y'_j / R[j,j]`, then
+    /// `y'_i ← y'_i − z_j · R[i,j]` for every `i < j`. The bounds are carried as `forward`'s are.
+    let backward (a: float[]) (o: int) (n: int) (y: float[]) (ly: float[]) : float[] * float[] =
+        let x = Array.copy y
+        let lx = Array.copy ly
+
+        for j in n - 1 .. -1 .. 0 do
+            let s = x[j]
+            let d = a[o + j * n + j]
+            let xj = s / d
+            x[j] <- xj
+            lx[j] <- lx[j] / abs d + (if s <> 0.0 then underflowed xj else 0.0)
+
+            let lj = lx[j]
+
+            // Unchecked under JavaScript (`Kernels.get`, `Kernels.set`): every index is within the order.
+            for i in 0 .. j - 1 do
+                let r = Kernels.get (o + j * n + i) a
+                let p = xj * r
+                Kernels.set x i (Kernels.get i x - p)
+
+                let lost =
+                    Kernels.get i lx
+                    + abs r * lj
+                    + (if r <> 0.0 && xj <> 0.0 then underflowed p else 0.0)
+
+                Kernels.set lx i lost
+
+        x, lx
+
+    /// A value `m · 2^e` with an exponent of its own: `m` is zero or in `[1, 2)`. Products, quotients and
+    /// differences of such values are each rounded once, to 53 digits, and never overflow or underflow.
+    module Wide =
+
+        /// `x · 2^e` with its significand put in `[1, 2)`, exactly.
+        let make (x: float) (e: int) : struct (float * int) =
+            if x = 0.0 then
+                struct (0.0, 0)
+            else
+                let k = Binary.exponent x
+                struct (Binary.ldexp x (-k), e + k)
+
+        let mul (struct (a: float, ea: int)) (struct (b: float, eb: int)) : struct (float * int) =
+            make (a * b) (ea + eb)
+
+        let div (struct (a: float, ea: int)) (struct (b: float, eb: int)) : struct (float * int) =
+            make (a / b) (ea - eb)
+
+        /// `a − b`: the smaller-exponent operand is brought to the larger's, where only a part below half
+        /// a unit of the larger's last place can round, then the difference is rounded once.
+        let sub (struct (a: float, ea: int) as u) (struct (b: float, eb: int)) : struct (float * int) =
+            if b = 0.0 then u
+            elif a = 0.0 then struct (-b, eb)
+            elif ea >= eb then make (a - Binary.ldexp b (eb - ea)) ea
+            else make (Binary.ldexp a (ea - eb) - b) eb
+
+        /// `forward`'s order over values with their own exponents, in place.
+        let forward (a: float[]) (o: int) (n: int) (y: struct (float * int)[]) : unit =
+            for i in 0 .. n - 1 do
+                let mutable s = y[i]
+
+                for j in 0 .. i - 1 do
+                    s <- sub s (mul (make a[o + i * n + j] 0) y[j])
+
+                y[i] <- div s (make a[o + i * n + i] 0)
+
+        /// `backward`'s order over values with their own exponents, in place.
+        let backward (a: float[]) (o: int) (n: int) (y: struct (float * int)[]) : unit =
+            for j in n - 1 .. -1 .. 0 do
+                let xj = div y[j] (make a[o + j * n + j] 0)
+                y[j] <- xj
+
+                for i in 0 .. j - 1 do
+                    y[i] <- sub y[i] (mul xj (make a[o + j * n + i] 0))
+
+    /// The solve of a system through a factor held at its scales. `b` is checked: its length
+    /// (`RightSideLength`), then its entries (`RightSideNotFinite`, the first); then `singular`, the
+    /// lowest zero pivot, is refused as `Singular` before any arithmetic.
+    ///
+    /// The plain solve: each entry multiplied by `2^pre[i]` and the whole by the `2^q` that puts the
+    /// largest of them in `[1, 2)`; `plain` solves at that scale; `x[i] = 2^(post[i] − q) · z[i]`, rounded
+    /// once. It is answered when the scaling rounded no entry, no step left the double range, and every
+    /// `z[i]` lost less than `2⁻⁵⁰` of itself to gradual underflow. Otherwise the wide solve answers: the
+    /// same steps in the same order over values that carry their own exponents (`Wide`), from
+    /// `b[i] · 2^pre[i]` exactly, with `x[i] = 2^post[i] · z[i]` rounded once. Either way, an entry of `x`
+    /// beyond the largest double is `SolutionOverflow`, the first.
     let solveScaled
         (order: int)
         (pre: int[])
         (post: int[])
+        (singular: int option)
         (b: Vector<float>)
-        (solveUnit: float[] -> Result<float[], FactorError>)
+        (plain: float[] -> float[] -> float[] * float[])
+        (wide: struct (float * int)[] -> unit)
         : Result<Vector<float>, FactorError> =
         if b.Length <> order then
             Error(FactorError.RightSideLength(order, b.Length))
         else
             let ba, bo = Kernels.lend b
 
-            match firstNotFinite ba bo order with
-            | Some i -> Error(FactorError.RightSideNotFinite i)
-            | None ->
+            match firstNotFinite ba bo order, singular with
+            | Some i, _ -> Error(FactorError.RightSideNotFinite i)
+            | None, Some k -> Error(FactorError.Singular k)
+            | None, None ->
                 // The largest binary exponent of `b[i] · 2^pre[i]`, read without forming the product.
                 let mutable top = System.Int32.MinValue
 
@@ -595,13 +795,36 @@ module internal Factoring =
 
                 let q = if top = System.Int32.MinValue then 0 else -top
 
-                solveUnit (Array.init order (fun i -> Binary.ldexp ba[bo + i] (pre[i] + q)))
-                |> Result.bind (fun z ->
-                    let x = Array.init order (fun i -> Binary.ldexp z[i] (post[i] - q))
+                let answered =
+                    if Array.forall id (Array.init order (fun i -> exact ba[bo + i] (pre[i] + q))) then
+                        let z, lz =
+                            plain
+                                (Array.init order (fun i -> Binary.ldexp ba[bo + i] (pre[i] + q)))
+                                (Array.zeroCreate order)
 
-                    match firstNotFinite x 0 order with
-                    | Some i -> Error(FactorError.SolutionOverflow i)
-                    | None -> Ok(Kernels.adopt x))
+                        let x = Array.init order (fun i -> Binary.ldexp z[i] (post[i] - q))
+
+                        let clean =
+                            Array.forall id (Array.init order (fun i -> finite z[i] && withinLoss lz[i] z[i]))
+
+                        if clean then Some x else None
+                    else
+                        None
+
+                let x =
+                    match answered with
+                    | Some x -> x
+                    | None ->
+                        let y = Array.init order (fun i -> Wide.make ba[bo + i] pre[i])
+                        wide y
+
+                        Array.init order (fun i ->
+                            let struct (m, e) = y[i]
+                            Binary.ldexp m (e + post[i]))
+
+                match firstNotFinite x 0 order with
+                | Some i -> Error(FactorError.SolutionOverflow i)
+                | None -> Ok(Kernels.adopt x)
 
 /// The storage operations over `Matrix`: construction, reads and the transpose. Every constructor
 /// takes a fresh backing it owns; every read that answers a column answers a zero-copy view.
