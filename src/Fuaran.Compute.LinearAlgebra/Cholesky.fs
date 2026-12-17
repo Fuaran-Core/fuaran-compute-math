@@ -102,12 +102,19 @@ module Cholesky =
                         + 2.0 * abs rk * lr[j * n + k]
                         + (if rk <> 0.0 then Factoring.underflowed p else 0.0)
 
-            if j = overflowed then
+            // Not positive definite whatever underflow took: a diagonal entry that is not positive; a
+            // radicand that left the double range, or is NaN, which only an entry of R past the largest
+            // double gives, and no positive definite matrix's factor has one; or a radicand still at or
+            // below zero with its whole loss added back (both in units of `2⁻¹⁰⁷⁵`).
+            let certain =
+                w[j * n + j] <= 0.0
+                || not (radicand >= -System.Double.MaxValue && radicand <= System.Double.MaxValue)
+                || radicand <= 0.0 && Binary.ldexp radicand 1075 + lost <= 0.0
+
+            if j = overflowed || certain then
                 failed <- Some(FactorError.NotPositiveDefinite j)
             elif track && not (Factoring.withinLoss lost radicand) then
                 failed <- Some(FactorError.PivotUnderflow j)
-            // A NaN radicand fails this test too: it can only come of an entry the matrix's
-            // definiteness has already let grow past the largest double.
             elif radicand > 0.0 then
                 let root = sqrt radicand
                 let lroot = lost / root
@@ -172,8 +179,12 @@ module Cholesky =
     /// root; and for each `i > j`, `R[j,i]` is the entry above the diagonal at row `j`, column `i`, less
     /// `R[k,j] · R[k,i]` for `k` ascending, divided by `R[j,j]`. Both triangles are read: the lower one only
     /// to check that it mirrors the upper. Where a product or quotient may have underflowed, the same
-    /// steps run again with a bound on each entry's loss, and a radicand that may have lost `2⁻⁵⁰` of
-    /// itself, or more, is refused as `PivotUnderflow`, its column; the answer is the same either way.
+    /// steps run again with a bound on each entry's loss. A radicand that is certainly not positive
+    /// whatever underflow took (a diagonal entry not positive, a radicand beyond the double range, or one
+    /// still at or below zero with its whole loss added back) is `NotPositiveDefinite`; one whose sign or
+    /// digits the loss leaves in doubt, `2⁻⁵⁰` of it or more, is refused as `PivotUnderflow`, its column.
+    /// The answer is the same either way. An entry of `R` off the diagonal that underflow rounds keeps an
+    /// absolute error of at most `2⁻¹⁰⁷⁵` at the factor's scale, stated, not refused (`D1000005.1` item 3).
     let factor (a: Matrix) : Result<CholeskyFactor, FactorError> =
         match Factoring.squareAndFinite a with
         | Error e -> Error e
@@ -198,6 +209,10 @@ module Cholesky =
     /// own exponents. Refused, in this order: a right-hand side of another length (`RightSideLength`), an
     /// entry of it that is not finite (`RightSideNotFinite`), and a solution entry beyond the largest
     /// double (`SolutionOverflow`).
+    ///
+    /// When the matrix's entries span most of the double range, an entry of the solution very much smaller
+    /// than the largest can be lost, though every other entry is right: the factor's own entries that
+    /// underflow rounded (`factor`) carry an absolute error the solve cannot see (`D1000005.1` item 3).
     let solve (f: CholeskyFactor) (b: Vector<float>) : Result<Vector<float>, FactorError> =
         let r, o = Kernels.lend f.R.Matrix.Storage
         let n = f.Order

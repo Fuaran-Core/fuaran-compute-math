@@ -261,6 +261,9 @@ module LinearAlgebraVectors =
     /// `2¹⁰⁰⁰`, by exact doublings.
     let private p1000 = List.fold (fun p _ -> p * 2.0) 1.0 [ 1..1000 ]
     let private tiny = Double.Epsilon
+
+    /// `2⁻⁵⁴⁰`, whose square, `2⁻¹⁰⁸⁰`, rounds to zero.
+    let private m540 = List.fold (fun p _ -> p * 0.5) 1.0 [ 1..540 ]
     let private inf = Double.PositiveInfinity
     let private nan = Double.NaN
 
@@ -539,7 +542,34 @@ module LinearAlgebraVectors =
               [ "a", Mat(2, 2, [ 4e300; 1e-300; 1e-300; 1.0 ]); "b", Vec [ 1.0; 1.0 ] ]
           // [[3, 3], [1e-310, 2e-310]]: the multiplier and its product fall below the double range, and the
           // second pivot, near 1e-310, may have lost more than 2⁻⁵⁰ of itself.
-          case "lu-pivot-underflow" "lu" [ "a", Mat(2, 2, [ 3.0; 1e-310; 3.0; 2e-310 ]) ] ]
+          case "lu-pivot-underflow" "lu" [ "a", Mat(2, 2, [ 3.0; 1e-310; 3.0; 2e-310 ]) ]
+          // compute#5 second review. Not positive definite whatever underflow took: R[1,2]² is beyond the
+          // double range, so the radicand is −∞ ([[1, 1e-170, 0], [1e-170, 1, 1e200], [0, 1e200, 1]]) ...
+          case
+              "cholesky-radicand-beyond-the-range"
+              "cholesky"
+              [ "a", Mat(3, 3, [ 1.0; 1e-170; 0.0; 1e-170; 1.0; 1e200; 0.0; 1e200; 1.0 ]) ]
+          // ... and a diagonal entry that is not positive ([[1, 1e-170], [1e-170, 0]]).
+          case "cholesky-zero-diagonal-beside-an-underflow" "cholesky" [ "a", Mat(2, 2, [ 1.0; 1e-170; 1e-170; 0.0 ]) ]
+          // [[1, 0, 1], [0, 1, t], [1, t, 1]], t = 2⁻⁵⁴⁰: the radicand cancels to zero, less t² which rounds to
+          // zero, so underflow alone decides its sign: the elimination cannot tell.
+          case
+              "cholesky-pivot-underflow"
+              "cholesky"
+              [ "a", Mat(3, 3, [ 1.0; 0.0; 1.0; 0.0; 1.0; m540; 1.0; m540; 1.0 ]) ]
+          // The stated loss: [[2.107e99, 1.47e-225], [1.47e-225, 1.199e-93]] by rows. The multiplier
+          // 1.47e-225 / 2.107e99 rounds to zero, so LU answers x₁ ≈ 1.16e-188 where the solution's is about
+          // 9.42e44 (Cholesky's answer); x₀ is right.
+          case
+              "luSolve-multiplier-below-the-range"
+              "luSolve"
+              [ "a", Mat(2, 2, [ 2.107e99; 1.47e-225; 1.47e-225; 1.199e-93 ])
+                "b", Vec [ -1.6185532529913924e276; 1.389348601273302e-281 ] ]
+          case
+              "choleskySolve-multiplier-below-the-range"
+              "choleskySolve"
+              [ "a", Mat(2, 2, [ 2.107e99; 1.47e-225; 1.47e-225; 1.199e-93 ])
+                "b", Vec [ -1.6185532529913924e276; 1.389348601273302e-281 ] ] ]
 
     /// One case's row, its answer computed by `expected` — shared with `RegressionVectors` (Phase 632).
     let internal caseCellOf (expected: Case -> CorpusCell) (c: Case) : CorpusCell =
@@ -580,7 +610,10 @@ module LinearAlgebraVectors =
         + "No scaling rounds an entry: where a column's unit scale, or the symmetric one, would, another "
         + "exact scale is taken, and where a solve at the unit scale would round an entry of `b`, leave the "
         + "double range or lose digits to gradual underflow, it runs over values with exponents of their own; "
-        + "a pivot that gradual underflow may have robbed of `2⁻⁵⁰` of itself is refused as `pivotUnderflow`."
+        + "a pivot that gradual underflow may have robbed of `2⁻⁵⁰` of itself is refused as `pivotUnderflow`. "
+        + "An entry of a factor off its pivots that gradual underflow rounds is not refused, so where the "
+        + "matrix's entries span most of the double range a solution entry very much smaller than the "
+        + "largest can be lost (`luSolve-multiplier-below-the-range`)."
 
     /// The family's document as the one corpus writer renders it.
     let render () : string =
