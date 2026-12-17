@@ -694,10 +694,15 @@ let tests =
                   |> Array.filter (fun f ->
                       not (f.Contains $"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
                   |> Array.filter (fun f ->
-                      Text.RegularExpressions.Regex.IsMatch(
-                          File.ReadAllText f,
-                          @"let\s+(convolve|convolution|entry)\s*\("
-                      ))
+                      let text = File.ReadAllText f
+
+                      let isMatch pattern =
+                          Text.RegularExpressions.Regex.IsMatch(text, pattern)
+                      // `convolve` and `convolution` name a convolution wherever they are defined. `entry` is only the
+                      // kernel's entry inside a `SignalKernels` module: an unrelated `let entry (...)` helper elsewhere
+                      // is not a second convolution.
+                      isMatch @"let\s+(convolve|convolution)\s*\("
+                      || (isMatch @"module\s+(internal\s+)?SignalKernels\b" && isMatch @"let\s+entry\s*\("))
                   |> Array.map Path.GetFileName
                   |> Set.ofArray
 
