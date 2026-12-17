@@ -640,6 +640,12 @@ module ProbabilityLaws =
                | Error(ChainError.InvalidLeave v) -> System.Double.IsNaN v
                | _ -> false)
               "a stay that never ends", Stay.geometric 0.0 = Error ChainError.InfiniteMean
+              // 2⁻¹⁰²⁴, whose reciprocal overflows, and the next double above it, the smallest chance admitted.
+              "a stay whose mean overflows", Stay.geometric 5.562684646268003e-309 = Error ChainError.InfiniteMean
+              "the smallest chance of leaving admitted, with a finite mean",
+              (match Stay.geometric 5.56268464626801e-309 with
+               | Ok s -> Stay.mean s = 1.7976931348623143e+308
+               | Error _ -> false)
               "too few stays",
               SemiMarkov.ofChain chain (List.replicate (n - 1) stay) = Error(ChainError.StayCount(n, n - 1))
               "too many stays",

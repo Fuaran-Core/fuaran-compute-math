@@ -83,7 +83,8 @@ type ChainError =
     | StaySum of sum: float
     /// A geometric stay's chance of leaving each period is a NaN, negative or above one; the chance.
     | InvalidLeave of leave: float
-    /// A stay's mean is not finite: a geometric stay whose chance of leaving is zero never ends.
+    /// A stay's mean is not finite: a geometric stay whose chance of leaving is zero never ends, and one whose
+    /// chance is at most `2⁻¹⁰²⁴` has a mean, one over it, beyond the largest double.
     | InfiniteMean
     /// A process is not given one stay per state of its chain; the number of states and of stays.
     | StayCount of states: int * stays: int

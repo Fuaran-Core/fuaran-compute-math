@@ -315,7 +315,7 @@ module internal ProbabilityCards =
               "What is the stay that leaves with this chance each period?"
               [ bounded
                     "leave"
-                    "The chance of leaving at the end of each period, above zero and at most one."
+                    "The chance of leaving at the end of each period, at most one and large enough that one over it is a finite number (above two to the minus 1024)."
                     (Some 0.0)
                     (Some 1.0) ]
               [ refused
@@ -324,8 +324,8 @@ module internal ProbabilityCards =
                     "state the chance of leaving as a probability"
                 refused
                     "InfiniteMean"
-                    "the chance of leaving is above zero"
-                    "a stay that never ends has no finite mean; make the state absorbing in the chain instead" ]
+                    "the mean, one over the chance of leaving, is a finite number: the chance is above two to the minus 1024"
+                    "a stay that never ends, or whose mean is beyond the largest number, has no finite mean; make the state absorbing in the chain instead" ]
               (result "The stay." [ "mean", "The mean length of the stay, one over the chance of leaving." ])
               [ "A stay of k periods has probability leave times (1 − leave) to the power k − 1." ]
               [ "A stay leaving with chance {leave} a period has a mean of {result} periods." ]

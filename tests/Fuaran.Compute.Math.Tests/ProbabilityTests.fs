@@ -623,6 +623,37 @@ let tests =
                   (Renewal.timeToNext RenewalStart.Fresh unit -3)
                   "a negative number of periods to the next event"
 
+          testCase "a mean beyond the largest double is refused, and the largest finite means are answered"
+          <| fun () ->
+              // 2⁻¹⁰²⁴: its reciprocal overflows. Before the review fix this was admitted with an infinite mean.
+              refusedAs ChainError.InfiniteMean (Stay.geometric 5.562684646268003e-309) "a mean that overflows"
+              refusedAs ChainError.InfiniteMean (Stay.geometric -0.0) "a chance of minus zero"
+              let largest = ok (Stay.geometric 5.56268464626801e-309)
+              Expect.equal (Stay.mean largest) 1.7976931348623143e+308 "the next double up has a finite mean"
+
+              // A cycle of 42 such stays: the visits times the means total beyond the largest double.
+              let states = [ for i in 0..41 -> "c" + string i ]
+
+              let cycle =
+                  ok (Chain.ofMoves states [ for i in 0..41 -> move states[i] states[(i + 1) % 42] 1.0 ])
+
+              let visits = ok (Chain.stationary cycle)
+
+              Expect.isTrue
+                  (Double.IsInfinity(List.fold (fun t v -> t + v * Stay.mean largest) 0.0 visits))
+                  "the unscaled total overflows"
+
+              let shares =
+                  ok (SemiMarkov.stationary (ok (SemiMarkov.ofChain cycle (List.replicate 42 largest))))
+
+              Expect.equal (List.distinct shares) [ List.head shares ] "every state has the same share"
+              Expect.isLessThanOrEqual (ulps (List.head shares) (1.0 / 42.0)) referenceBound "and it is one in 42"
+
+              Expect.equal
+                  (ok (Renewal.expectedEvents RenewalStart.Steady largest 2))
+                  [ 0.0; 1.0 / 1.7976931348623143e+308; 2.0 / 1.7976931348623143e+308 ]
+                  "the steady renewal answers over the largest mean are finite"
+
           testCase "a renewal process over one, two or three periods answers its forms"
           <| fun () ->
               // A quarter at one, a half at two, a quarter at three: mean 2, E[X(X - 1)] = 2.5.
