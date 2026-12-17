@@ -244,18 +244,18 @@ module VectorAlgebraLaws =
     /// scaled apart (`aᵢ 2^kᵢ` with `bᵢ 2^(s − kᵢ)`), the matrix product's rows, inner index and columns apart
     /// (`(D₁ A D)(D⁻¹ B D₂) = D₁ (A B) D₂`), so a component's products leave the range while others do not.
     let private sumsOfProductsAreImages (g: Rng.Stream) : string option =
-        let entry () = 8.0 * moderate g
+        let drawn () = 8.0 * moderate g
 
         let vec () : Vec3 =
-            { X = entry ()
-              Y = entry ()
-              Z = entry () }
+            { X = drawn ()
+              Y = drawn ()
+              Z = drawn () }
 
         let quat () : Quaternion =
-            { W = entry ()
-              X = entry ()
-              Y = entry ()
-              Z = entry () }
+            { W = drawn ()
+              X = drawn ()
+              Y = drawn ()
+              Z = drawn () }
 
         let a, b = vec (), vec ()
         let s = between g -1100 1100
@@ -281,8 +281,8 @@ module VectorAlgebraLaws =
               Y = lift k x.Y
               Z = lift k x.Z }
 
-        let ma = Mat4.ofEntries (Array.init 16 (fun _ -> entry ()))
-        let mb = Mat4.ofEntries (Array.init 16 (fun _ -> entry ()))
+        let ma = Mat4.ofEntries (Array.init 16 (fun _ -> drawn ()))
+        let mb = Mat4.ofEntries (Array.init 16 (fun _ -> drawn ()))
         let rows = Array.init 4 (fun _ -> between g -560 560)
         // The vector's power from 2⁻¹¹⁰⁰ to 2¹¹⁰⁰, so a matrix applied to it has products and answers beyond
         // either end; the inner index's powers keep each scaled component a normal double.
@@ -300,10 +300,10 @@ module VectorAlgebraLaws =
             Mat4.ofEntries (Mat4.toArray mb |> Array.mapi (fun i x -> lift (cols[i / 4] - inner[i % 4]) x))
 
         let v4: Vec4 =
-            { X = entry ()
-              Y = entry ()
-              Z = entry ()
-              W = entry () }
+            { X = drawn ()
+              Y = drawn ()
+              Z = drawn ()
+              W = drawn () }
 
 
         let sv: Vec4 =
@@ -719,7 +719,7 @@ module VectorAlgebraLaws =
     /// subnormals (the quotient rounded once there, its image twice), `PointOutOfRange` naming the first
     /// coordinate whose image is beyond the largest double. In the plane and in space.
     let private pointsAreImages (g: Rng.Stream) : string option =
-        let entry () = 8.0 * moderate g
+        let drawn () = 8.0 * moderate g
 
         let agrees (expected: float[]) (answer: Result<float[], VectorError>) =
             match expected |> Array.tryFindIndex (fun x -> not (Exact.finite x)), answer with
@@ -737,8 +737,8 @@ module VectorAlgebraLaws =
 
         let check (n: int) (point: float[] -> float[] -> Result<float[], VectorError>) =
             // n is the matrix's order: n − 1 coordinates and the weight.
-            let m = Array.init (n * n) (fun _ -> entry ())
-            let p = Array.init (n - 1) (fun _ -> entry ())
+            let m = Array.init (n * n) (fun _ -> drawn ())
+            let p = Array.init (n - 1) (fun _ -> drawn ())
             // The weight's power anywhere from 2⁻¹⁰⁰⁰ to 2¹⁰²⁰, each coordinate's within 2²⁰⁰ of it, so the
             // homogeneous coordinates over- and underflow together while their quotients stay in range; each
             // column's power keeps every scaled entry a normal double.
