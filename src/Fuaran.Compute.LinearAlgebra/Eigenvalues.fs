@@ -7,8 +7,9 @@ open Fuaran.Core
 //  (docs/decisions/D1000006.1.md).
 //
 //  The matrix is first parted into the strongly connected components of its
-//  non-zero pattern, and each is solved alone: an entry between two components
-//  touches no eigenvalue, so none is ever read.
+//  non-zero pattern, and each is solved alone: a finite entry between two
+//  components touches no eigenvalue, so none is read after the check that every
+//  entry is finite (a NaN or an infinity there is refused, as anywhere).
 //
 //  The method on a component is DEFINED in 53-digit binary arithmetic, rounding
 //  to nearest with ties to even, whose exponent has no bound: an exact balancing
@@ -579,13 +580,16 @@ module Eigenvalues =
                   Splits = splits
                   Hessenberg = hess }
 
+    /// The exponent offset of entry `k`: `x[k]`, or `0` where no offsets are given (every public path).
+    let private offset (x: int[]) (k: int) : int = if x.Length = 0 then 0 else x[k]
+
     /// The run over values with exponents of their own, from the balanced matrix exactly.
-    let private wide (a: float[]) (o: int) (n: int) (d: int[]) (cap: int) (keep: bool) : Run =
+    let private wide (a: float[]) (x: int[]) (n: int) (d: int[]) (cap: int) (keep: bool) : Run =
         let ar = WideFloats()
         let zero = Factoring.Wide.make 0.0 0
 
         let h =
-            Array.init (n * n) (fun k -> Factoring.Wide.make a[o + k] (d[k / n] - d[k % n]))
+            Array.init (n * n) (fun k -> Factoring.Wide.make a[k] (d[k / n] - d[k % n] + offset x k))
 
         let v = Array.create (max n 3) zero
         let out = Array.create 2 zero
@@ -603,11 +607,23 @@ module Eigenvalues =
           Splits = splits
           Hessenberg = hess }
 
-    /// The method on one component: the `n` by `n` matrix at `a`, column-major, balanced, reduced and
-    /// iterated. Answers the run, the balancing's exponents and sweeps, and whether the run was the one
-    /// over values with exponents of their own.
-    let private block (a: float[]) (n: int) (cap: int) (forceWide: bool) (keep: bool) : Run * int[] * int * bool =
-        let e = Balancing.exponents a 0 n
+    /// The method on one component: the `n` by `n` matrix at `a`, column-major, entry `k` standing for
+    /// `a[k] · 2^x[k]` (`x` empty: `a[k]` itself), balanced, reduced and iterated. Answers the run, the
+    /// balancing's exponents and sweeps, and whether the run was the one over values with exponents of
+    /// their own. The offsets only move each entry's exponent, so the balancing, the unit scale and the
+    /// wide values read the entry the offset stands for, in the arithmetic with no range.
+    let private block
+        (a: float[])
+        (x: int[])
+        (n: int)
+        (cap: int)
+        (forceWide: bool)
+        (keep: bool)
+        : Run * int[] * int * bool =
+        let e =
+            Balancing.exponents a 0 n
+            |> Array.mapi (fun k t -> if t = Balancing.none then t else t + offset x k)
+
         let d, sweeps = Balancing.shifts e n
         let top = Balancing.top e n d
 
@@ -621,7 +637,7 @@ module Eigenvalues =
                 let mutable exact = true
 
                 for k in 0 .. n * n - 1 do
-                    let s = d[k / n] - d[k % n] - top
+                    let s = d[k / n] - d[k % n] - top + offset x k
                     let y = Binary.ldexp a[k] s
                     w[k] <- y
 
@@ -632,18 +648,20 @@ module Eigenvalues =
 
         match atUnit with
         | Some r -> r, d, sweeps, false
-        | None -> wide a 0 n d cap keep, d, sweeps, true
+        | None -> wide a x n d cap keep, d, sweeps, true
 
     /// The standing cap on the iterations between two splits of a component of order `m`: LAPACK's, which
     /// is likewise of the block it iterates on (`D1000006.1` item 6).
     let internal standingCap (m: int) : int = 30 * max 10 m
 
-    /// The whole method: the components in order, each through `block`, their answers side by side. A
-    /// component of order `m` is allowed `capOf m` iterations between two splits. `forceWide` runs every
-    /// component over values with exponents of their own, which the laws hold to the same bits; `keep`
-    /// keeps each Hessenberg form for the step vectors. The steps are one record a component, in the
-    /// components' order.
-    let internal solveBy
+    /// The whole method over the matrix whose entry `k` (column-major) is `m`'s times `2^x[k]`, `x` empty
+    /// for `m` itself: the components in order, each through `block`, their answers side by side. A zero
+    /// entry is zero at any offset, so the components are `m`'s own. A component of order `k` is allowed
+    /// `capOf k` iterations between two splits. `forceWide` runs every component over values with exponents
+    /// of their own, which the laws hold to the same bits; `keep` keeps each Hessenberg form for the step
+    /// vectors. The steps are one record a component, in the components' order.
+    let private solveOver
+        (x: int[])
         (capOf: int -> int)
         (forceWide: bool)
         (keep: bool)
@@ -674,10 +692,16 @@ module Eigenvalues =
                     let size = rows.Length
 
                     // The component's own block. No entry outside it is read from here on.
-                    let own =
-                        Array.init (size * size) (fun k -> a[o + rows[k / size] * n + rows[k % size]])
+                    let place k = rows[k / size] * n + rows[k % size]
+                    let own = Array.init (size * size) (fun k -> a[o + place k])
 
-                    let run, d, sweeps, isWide = block own size (capOf size) forceWide keep
+                    let ownOffsets =
+                        if x.Length = 0 then
+                            x
+                        else
+                            Array.init (size * size) (fun k -> x[place k])
+
+                    let run, d, sweeps, isWide = block own ownOffsets size (capOf size) forceWide keep
 
                     if run.Code < 0 then
                         total <- total + (-1 - run.Code)
@@ -727,6 +751,32 @@ module Eigenvalues =
                     else
                         Ok(Eigenvalues(re, im, total), steps.ToArray())
 
+    /// The whole method on `m` (`solveOver` with no offsets): the public path.
+    let internal solveBy
+        (capOf: int -> int)
+        (forceWide: bool)
+        (keep: bool)
+        (m: Matrix)
+        : Result<Eigenvalues * EigenSteps[], EigenError> =
+        solveOver [||] capOf forceWide keep m
+
+    /// The eigenvalues of the `n` by `n` matrix whose entry `k`, column-major, is `significands[k] · 2^exponents[k]`,
+    /// an exponent of any size (compute#8, `docs/decisions/D1000008.1.md`): the method of `ofMatrix` on a
+    /// matrix the doubles may not hold, with no entry rounded and no scaling taken, each part rounded to a
+    /// double once at the end. The roots of a polynomial read its companion matrix through this, the
+    /// quotients of its coefficients by the leading one given at their own exponents. Answers the real and
+    /// imaginary parts in `ofMatrix`'s order and pairing, and the iterations run; its refusals are
+    /// `ofMatrix`'s.
+    let internal ofScaled
+        (capOf: int -> int)
+        (n: int)
+        (significands: float[])
+        (exponents: int[])
+        : Result<struct (float[] * float[] * int), EigenError> =
+        Matrix(n, n, Kernels.adopt (Array.copy significands))
+        |> solveOver exponents capOf false false
+        |> Result.map (fun (e, _) -> struct (Vector.toArray e.Real, Vector.toArray e.Imaginary, e.Iterations))
+
     /// `solveBy` with one cap for every component.
     let internal solve
         (cap: int)
@@ -749,8 +799,8 @@ module Eigenvalues =
     /// order and the conjugate pairing that type pins.
     ///
     /// The method (`docs/decisions/D1000006.1.md`): the matrix is parted into the strongly connected
-    /// components of its non-zero pattern, and an entry between two components, which touches no
-    /// eigenvalue, is never read. Then, on each component: an exact balancing by powers of two; the
+    /// components of its non-zero pattern, and a finite entry between two components, which touches no
+    /// eigenvalue, is never read after the check that every entry is finite. Then, on each component: an exact balancing by powers of two; the
     /// reduction to upper Hessenberg form by the batch QR's reflections; the implicit double-shift QR
     /// iteration in real arithmetic, with an exceptional shift every tenth iteration that splits nothing.
     /// It is defined in 53-digit arithmetic with an unbounded exponent, so no step overflows or
@@ -765,7 +815,7 @@ module Eigenvalues =
     /// Refused: a matrix that is not square (`NotSquare`); a NaN or an infinity (`NotFinite`, the first in
     /// column-major order); `30 · max(10, k)` iterations with no split on a component of order `k`
     /// (`NotConverged`, with every iteration run on the components so far); an eigenvalue beyond the
-    /// largest double (`Overflow`, the lowest position). Neither comes from an entry between components:
+    /// largest double (`Overflow`, the lowest position). Neither comes from a finite entry between components:
     /// every component is answered, or refused, exactly as its own block is alone. The empty matrix has
     /// no eigenvalues.
     let ofMatrix (m: Matrix) : Result<Eigenvalues, EigenError> =
