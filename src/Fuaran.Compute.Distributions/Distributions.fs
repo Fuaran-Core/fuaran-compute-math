@@ -371,7 +371,10 @@ module ChiSquare =
     /// `P(X ≤ x) = P(k/2, x/2)`, the regularized lower incomplete gamma function.
     ///
     /// `0` for every `x ≤ 0` and `1` at `+∞`. NaN for a NaN, for a `k` not above zero or not finite, and
-    /// where the special function answers NaN (a `k` beyond about `10⁸` with `x` near it).
+    /// where the special function answers NaN: a `k` beyond about `1.624 × 10⁸`, at an `x` just below
+    /// `k + 2`, where the incomplete gamma function's series has not settled in 65536 terms. Measured,
+    /// not proved: every `x` is answered up to `k = 1.624 × 10⁸`, and some `x` answers NaN from about
+    /// `1.62418 × 10⁸`, the stretch of such `x` widening as `k` grows.
     let cdf (k: float) (x: float) : float =
         if Double.IsNaN x || not (positiveFinite k) then Double.NaN
         elif x <= 0.0 then 0.0
@@ -412,7 +415,9 @@ module ChiSquare =
     ///
     /// `0` at `p = 0` and `+∞` at `p = 1`; `0` where the start at zero underflows. NaN for a NaN, for a
     /// `k` not above zero or not finite, for a `p` outside `[0, 1]`, and where the solver refuses (the
-    /// cap, or a special function that answered NaN).
+    /// cap, or a special function that answered NaN at any point it read, so a NaN is never passed
+    /// over). The median answers NaN beyond a `k` of about `1.624 × 10⁸` (measured: answered at
+    /// `1.624 × 10⁸`, NaN at `1.626 × 10⁸`), a tail level further out.
     let quantile (k: float) (p: float) : float =
         if notProbability p || not (positiveFinite k) then
             Double.NaN

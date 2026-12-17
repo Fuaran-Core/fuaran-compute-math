@@ -377,6 +377,12 @@ module Continuous =
 
     /// `P(X ≤ x)`. The t, chi-square and F cases are `StudentT.cdf`, `ChiSquare.cdf` and `FisherF.cdf`
     /// bit for bit, and a normal case of mean zero and deviation one is `Normal.cdf`.
+    ///
+    /// NaN where the special function answers NaN: the gamma beyond a shape of about `8.12 × 10⁷`
+    /// (the chi-square beyond `k` of about `1.624 × 10⁸`), at an `x / scale` just below the shape plus
+    /// one, where the incomplete gamma function's series has not settled in 65536 terms. Measured, not
+    /// proved: every point is answered up to a shape of `8.12 × 10⁷`, and some point answers NaN from
+    /// about `8.1209 × 10⁷`, the stretch of such points widening as the shape grows.
     let cdf (d: Continuous) (x: float) : float =
         if Double.IsNaN x || Option.isSome (refusal d) then
             nan
@@ -426,7 +432,8 @@ module Continuous =
     /// `P(X > x)`, the survival function, computed from the complementary kernel and never as one
     /// minus `cdf`, so an upper tail keeps its relative accuracy: the normal function at the reflected
     /// argument, `Special.regularizedGammaQ`, `Special.regularizedBetaComplement`, the exponential
-    /// itself for the Weibull, and the t at the negated point.
+    /// itself for the Weibull, and the t at the negated point. NaN where `cdf` is, the gamma beyond a
+    /// shape of about `8.12 × 10⁷` and the chi-square beyond `k` of about `1.624 × 10⁸`.
     let sf (d: Continuous) (x: float) : float =
         if Double.IsNaN x || Option.isSome (refusal d) then
             nan
@@ -477,7 +484,11 @@ module Continuous =
     ///   - the Weibull and the uniform are closed forms, the Weibull's logarithm by `ln1p`.
     ///
     /// The lower end of the support at `p = 0` and the upper at `p = 1`. NaN for a `p` outside
-    /// `[0, 1]`, and where the special function or the solver answers NaN.
+    /// `[0, 1]`, and where the special function or the solver answers NaN. The solver refuses a
+    /// distribution function that answers NaN at any point it reads, so a NaN is never passed over:
+    /// the gamma's median answers NaN beyond a shape of about `8.12 × 10⁷` (the chi-square's beyond `k`
+    /// of about `1.624 × 10⁸`; measured, answered at `8.12 × 10⁷` and NaN at `8.13 × 10⁷`), and a tail
+    /// level further out.
     let quantile (d: Continuous) (p: float) : float =
         if notProbability p || Option.isSome (refusal d) then
             nan

@@ -10,9 +10,11 @@ namespace Fuaran.Compute.Tests
 //  shape near zero and very large, a beta with both parameters below one and at
 //  both sides of the incomplete beta function's switch, a binomial with `p`
 //  near zero and near one and a large `n`, a Poisson rate near zero and of a
-//  million, the hypergeometric at the ends of its support, tail probabilities
-//  to `1e-10`, the ends of every support, and values no family admits. A seeded
-//  `sampleN` of every family is a vector too, replayed byte for byte.
+//  million, its median on both sides of the rate where the incomplete gamma
+//  function stops answering, the hypergeometric at the ends of its support,
+//  tail probabilities to `1e-10`, the ends of every support, and values no
+//  family admits. A seeded `sampleN` of every family is a vector too, replayed
+//  byte for byte.
 //
 //  A density, a mass, a distribution function, a survival function and a
 //  continuous quantile computed to a finite, non-zero answer carry `reference`,
@@ -425,6 +427,14 @@ module DistributionsFamilyVectors =
           yield! at "poisson-rate-million" busy [ "below", 993000.0; "mean", 1e6; "above", 1006500.0 ]
           yield! quantiles "poisson-rate-million" busy [ "1e-10", 1e-10; "half", 0.5; "upper-1e-10", 1.0 - 1e-10 ]
 
+          // ---- the Poisson median on both sides of the rate where the incomplete gamma function's
+          //      series stops settling in 65536 terms: answered below, NaN beyond, never a number read
+          //      past a NaN ----
+          let settled = ("Poisson", [ "rate", 8.12e7 ])
+          yield! quantiles "poisson-rate-81.2-million" settled [ "half", 0.5 ]
+          let unsettled = ("Poisson", [ "rate", 8.2e7 ])
+          yield! quantiles "poisson-rate-82-million" unsettled [ "half", 0.5 ]
+
           // ---- the negative binomial and the geometric at their corners ----
           let almostSure = ("NegativeBinomial", [ "r", 0.1; "p", 0.999 ])
           yield! at "negative-binomial-near-certain" almostSure [ "zero", 0.0; "one", 1.0; "three", 3.0 ]
@@ -595,7 +605,8 @@ module DistributionsFamilyVectors =
         + "inputs are every family at an ordinary value, a gamma shape near zero and up to a million, a beta "
         + "with both parameters below one and at both sides of the incomplete beta function's switch, a "
         + "binomial with `p` near zero and near one and a large `n`, a Poisson rate near zero and of a million, "
-        + "the hypergeometric at the ends of its support, tail probabilities to `1e-10`, and the ends of every "
+        + "the Poisson median on both sides of the rate (about 8.12e7) beyond which the incomplete gamma function "
+        + "answers NaN and the quantile with it, the hypergeometric at the ends of its support, tail probabilities to `1e-10`, and the ends of every "
         + "support. A density, a mass, a distribution function, a survival function and a continuous quantile "
         + "computed to a finite, non-zero answer carry `reference` and `ulps` as above; a discrete tail's "
         + "reference is the masses summed at fifty digits."

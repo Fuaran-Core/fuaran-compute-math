@@ -115,7 +115,7 @@ module internal DistributionsCards =
               "The chi-square distribution function: the probability that a chi-square variable with the given degrees of freedom is at most the point."
               "How likely is a chi-square variable with these degrees of freedom to be at most this value?"
               [ freedom "k" "The degrees of freedom, above zero."; call "x" "The point." ]
-              [ "Zero at every point at or below zero and one at infinity; NaN where the incomplete gamma function cannot settle, at degrees of freedom beyond about a hundred million with the point near them." ]
+              [ "Zero at every point at or below zero and one at infinity; NaN where the incomplete gamma function cannot settle in 65536 terms: at degrees of freedom beyond about 1.624 × 10⁸, with the point just below the degrees of freedom plus two. The bound is measured, not proved." ]
               [ "A chi-square variable with {k} degrees of freedom is at most {x} with probability {result}." ]
               []
               [ ex "chi-cdf-one-one" "One degree of freedom at one" [ "k", 1.0; "x", 1.0 ] 0.682689492137086 ]
@@ -125,7 +125,8 @@ module internal DistributionsCards =
               "The chi-square quantile: the point below which a chi-square variable with the given degrees of freedom falls with a given probability, found by bracketed Newton."
               "Below what value does a chi-square variable with these degrees of freedom fall with this probability?"
               [ freedom "k" "The degrees of freedom, above zero."; probability ]
-              [ "Above one half the residual is read on the upper tail, so a quantile far in that tail keeps its accuracy." ]
+              [ "Above one half the residual is read on the upper tail, so a quantile far in that tail keeps its accuracy."
+                "NaN where the distribution function answers NaN at any point the search reads, never a number past it: the median beyond about 1.624 × 10⁸ degrees of freedom, a tail level further out. The bound is measured, not proved." ]
               [ "A chi-square variable with {k} degrees of freedom falls below {result} with probability {p}." ]
               [ ex
                     "chi-quantile-one-median"
@@ -464,7 +465,8 @@ module internal DistributionsCards =
               [ continuousValue; point ]
               "probability"
               "The probability that the variable is at most the point."
-              [ "Zero below the support and one above it." ]
+              [ "Zero below the support and one above it."
+                "NaN where the incomplete gamma function cannot settle in 65536 terms: the gamma beyond a shape of about 8.12 × 10⁷ and the chi-square beyond about 1.624 × 10⁸ degrees of freedom, at a point just below the mean. The bound is measured, not proved." ]
               [ "The variable is at most {x} with probability {result}." ]
               [ pValue ]
               [ instead "compute.distributions.continuous.sf" "the probability above the point is the small one" ]
@@ -476,7 +478,8 @@ module internal DistributionsCards =
               "probability"
               "The probability that the variable is above the point."
               [ "One below the support and zero above it."
-                "A small upper tail keeps its relative accuracy, where one minus the distribution function would have lost it." ]
+                "A small upper tail keeps its relative accuracy, where one minus the distribution function would have lost it."
+                "NaN where the distribution function is: the gamma beyond a shape of about 8.12 × 10⁷ and the chi-square beyond about 1.624 × 10⁸ degrees of freedom." ]
               [ "The variable exceeds {x} with probability {result}." ]
               [ pValue ]
               [ instead "compute.distributions.continuous.cdf" "the probability at or below the point is the small one" ]
@@ -488,7 +491,8 @@ module internal DistributionsCards =
               "quantile"
               "The point below which the variable falls with the probability given."
               [ "The lower end of the support at zero and the upper end at one, either of which may be infinite; NaN for a probability outside the unit interval."
-                "Above one half the problem is read on the upper tail, where one minus the probability is exact." ]
+                "Above one half the problem is read on the upper tail, where one minus the probability is exact."
+                "NaN where the distribution function answers NaN at any point the solver reads, never a number past it: the gamma's median beyond a shape of about 8.12 × 10⁷ and the chi-square's beyond about 1.624 × 10⁸ degrees of freedom, a tail level further out. The bound is measured, not proved." ]
               [ "The variable falls below {result} with probability {p}." ]
               [ "that the quantile is a likely value of the variable" ]
               [] ]
@@ -629,7 +633,8 @@ module internal DistributionsCards =
               "probability"
               "The probability that the variable is at most the count."
               [ "Zero below the support and one from its greatest point."
-                "The count itself is included: this is the probability of at most the count, not of fewer." ]
+                "The count itself is included: this is the probability of at most the count, not of fewer."
+                "NaN where the incomplete gamma function cannot settle in 65536 terms: the Poisson beyond a rate of about 8.12 × 10⁷, at a count just below the rate. The bound is measured, not proved." ]
               [ "The variable is at most {k} with probability {result}." ]
               [ pValue ]
               [ instead "compute.distributions.discrete.sf" "the probability above the count is the small one" ]
@@ -641,7 +646,8 @@ module internal DistributionsCards =
               "probability"
               "The probability that the variable is above the count."
               [ "One below the support and zero from its greatest point."
-                "The count itself is excluded: the probability of at least a count is this function at the count before it." ]
+                "The count itself is excluded: the probability of at least a count is this function at the count before it."
+                "NaN where the distribution function is: the Poisson beyond a rate of about 8.12 × 10⁷." ]
               [ "The variable exceeds {k} with probability {result}." ]
               [ pValue
                 "that it is the probability of at least the count: the count itself is excluded" ]
@@ -656,7 +662,8 @@ module internal DistributionsCards =
               [ "The least point of the support at zero; at one, the greatest point, or plus infinity where the support has none."
                 "Above one half the search reads the survival function, where one minus the probability is exact."
                 "At a probability that is exactly a value of the distribution function the answer is decided by the computed function, and may be the next count."
-                "NaN for a probability outside the unit interval, and where the search's upper end is beyond the 32-bit integers." ]
+                "NaN for a probability outside the unit interval, and where the search's upper end is beyond the 32-bit integers."
+                "NaN where the distribution function answers NaN at any count the search reads, never a number past it: the Poisson's median beyond a rate of about 8.12 × 10⁷, a tail level further out, and every level by 10⁹. The bound is measured, not proved." ]
               [ "The variable is at most {result} with probability at least {p}." ]
               [ "that the variable falls below the quantile with exactly the probability given: a discrete distribution function steps over it" ]
               [] ]
@@ -669,7 +676,7 @@ module internal DistributionsCards =
                 "draw"
                 "The draw."
                 (drawRules
-                 @ [ "Minus one, which no family takes, where the quantile is not a number: a value its family does not admit, or a quantile beyond the 32-bit integers." ])
+                 @ [ "Minus one, which no family takes, where the quantile is not a number: a value its family does not admit, a quantile beyond the 32-bit integers, or a distribution function that answers NaN where the search reads it." ])
                 [ "The draw is {result}." ]
                 [ notRandomEachRun ]
                 [ instead "compute.distributions.discrete.sample-n" "more than one draw is wanted" ]

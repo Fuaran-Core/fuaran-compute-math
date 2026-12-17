@@ -233,11 +233,15 @@ let private references: (string * string * float list) list =
       "open-unreached-state", "present.1.pmf", [ 1.0 ]
       "open-unreached-state", "present.1.cdf", [ 1.0 ] ]
 
-/// The bound every reference is held to, in units in the last place, twice the largest measured
-/// (`D1000004.1` item 9): the package's own answers, a rate, a share, a mean and an occupancy's probability
-/// and its logarithm, measured within 2, and the masses at the mean, `Fuaran.Compute.Distributions`' own,
-/// measured within 15 (a Poisson mean of about `4.5 × 10⁷`).
-let private referenceBound = 30L
+/// The bound the package's own answers are held to, in units in the last place, twice the largest measured
+/// (`D1000004.1` item 9): a rate, a departure, a share, a mean and an occupancy's probability and its
+/// logarithm, measured within 2.
+let private ownBound = 4L
+
+/// The bound a mass the queue reports is held to, twice the largest measured: these are
+/// `Fuaran.Compute.Distributions`' Poisson and binomial masses, measured within 15 at a Poisson mean of about
+/// `4.5 × 10⁷` (`D1000004.1` item 9).
+let private massBound = 30L
 
 /// The bound a distribution function at its mean is held to, twice the largest measured: these are
 /// `Fuaran.Compute.Distributions`' Poisson and binomial distribution functions, whose relative error grows
@@ -307,8 +311,14 @@ let tests =
                   for a, r in List.zip answered expected do
                       if r = 0.0 then
                           Expect.equal a 0.0 (sprintf "%s %s: an exact zero stays zero" id path)
-                      elif ulps a r > (if path.EndsWith ".cdf" then cdfBound else referenceBound) then
-                          failtestf "%s: %s answered %.17g, %d ulps from the reference %.17g" id path a (ulps a r) r
+                      else
+                          let bound =
+                              if path.EndsWith ".cdf" then cdfBound
+                              elif path.EndsWith ".pmf" then massBound
+                              else ownBound
+
+                          if ulps a r > bound then
+                              failtestf "%s: %s answered %.17g, %d ulps from the reference %.17g" id path a (ulps a r) r
 
           testCase "the consumer market of a million answers its closed forms, open and closed"
           <| fun () ->

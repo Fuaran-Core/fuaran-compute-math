@@ -322,6 +322,12 @@ module Discrete =
     ///   - Geometric: `−expm1 ((k + 1) ln1p (−p))`.
     ///   - Hypergeometric: below the mean, the masses summed downwards from `k` until a term leaves
     ///     the sum's bits unchanged; from the mean, one minus the upper tail summed the same way.
+    ///
+    /// NaN where the special function answers NaN. For the Poisson that is beyond a rate of about
+    /// `8.12 × 10⁷`, at a `k` just below the rate, where the incomplete gamma function's series has not
+    /// settled in 65536 terms: measured, every `k` is answered up to a rate of `8.12 × 10⁷`, and some
+    /// `k` answers NaN from about `8.1209 × 10⁷` (an integer rate from about `8.1211 × 10⁷`), the
+    /// stretch of such `k` widening as the rate grows. A bound found by measurement, not a proved one.
     let cdf (d: Discrete) (k: int) : float =
         if Option.isSome (refusal d) then
             nan
@@ -364,7 +370,7 @@ module Discrete =
     /// binomial, `Special.regularizedGammaP (k + 1) rate` for the Poisson,
     /// `Special.regularizedBetaComplement r (k + 1) p` for the negative binomial, the power
     /// `exp ((k + 1) ln1p (−p))` for the geometric, and the hypergeometric's upper tail summed
-    /// upwards from the mean on.
+    /// upwards from the mean on. NaN where `cdf` is, the Poisson beyond a rate of about `8.12 × 10⁷`.
     let sf (d: Discrete) (k: int) : float =
         if Option.isSome (refusal d) then
             nan
@@ -411,17 +417,29 @@ module Discrete =
     /// The smallest `k` in `[low, high]` with `P(X ≤ k) ≥ p`, by `Root.integerSearch`. Up to one half
     /// the search reads `cdf`; above it, where `1 − p` is exact, it reads the survival function and
     /// finds the smallest `k` with `P(X > k) ≤ 1 − p`, so an upper quantile is decided on the tail
-    /// that is small. NaN where the search refuses its bracket.
+    /// that is small. NaN where the search refuses its bracket, and NaN where the function it reads
+    /// answers NaN at any point the search reads: `Root.integerSearch` takes a NaN for a value below
+    /// the target and moves on, so the point it would then answer is not a quantile.
     let private search (d: Discrete) (p: float) (low: int) (high: int) : float =
+        let unanswered = ref false
+
+        let read (f: int -> float) (k: int) : float =
+            let v = f k
+
+            if Double.IsNaN v then
+                unanswered.Value <- true
+
+            v
+
         let solved: Result<Stopped<int>, SolverError<int, unit>> =
             if p <= 0.5 then
-                Root.integerSearch (cdf d) p low high
+                Root.integerSearch (read (cdf d)) p low high
             else
-                Root.integerSearch (fun k -> -(sf d k)) (-(1.0 - p)) low high
+                Root.integerSearch (read (fun k -> -(sf d k))) (-(1.0 - p)) low high
 
         match solved with
-        | Ok at -> float at.State
-        | Error _ -> nan
+        | Ok at when not unanswered.Value -> float at.State
+        | _ -> nan
 
     /// `−ln` of the tail a quantile's bracket must leave above it: `ln 2` up to one half, and
     /// `−ln (1 − p)` above.
@@ -451,8 +469,12 @@ module Discrete =
     ///   - Negative binomial and geometric: from zero to `negativeBinomialBound`.
     ///
     /// The least point of the support at `p = 0`. `+∞` at `p = 1` for the Poisson, and for a negative
-    /// binomial or geometric distribution whose `p` is below one. NaN for a `p` outside `[0, 1]`, and
-    /// where the bracket's upper end is not below `2³¹ − 1`.
+    /// binomial or geometric distribution whose `p` is below one. NaN for a `p` outside `[0, 1]`,
+    /// where the bracket's upper end is not below `2³¹ − 1`, and where `cdf` or `sf` answers NaN at any
+    /// `k` the search reads: never a number read past a NaN. For the Poisson that is beyond a rate of
+    /// about `8.12 × 10⁷` (measured: the median is answered at `8.12 × 10⁷` and NaN from about
+    /// `8.1211 × 10⁷`; a tail level is answered further, and by `10⁹` every level answers NaN). A
+    /// bound found by measurement, not a proved one.
     let quantile (d: Discrete) (p: float) : float =
         if notProbability p || Option.isSome (refusal d) then
             nan
@@ -591,8 +613,8 @@ module Discrete =
 
     /// One draw: the quantile at the next uniform of `stream`, one uniform a draw, a draw of zero read
     /// as `2⁻⁵⁴` (D629.1 item 8). The stream is advanced by one step. `−1`, which no family here
-    /// takes, where the quantile is NaN: a value `validate` refuses, or a quantile beyond the 32-bit
-    /// integers.
+    /// takes, where the quantile is NaN: a value `validate` refuses, a quantile beyond the 32-bit
+    /// integers, or a distribution function that answers NaN where the search reads it.
     let sample (d: Discrete) (stream: Rng.Stream) : int =
         let k = quantile d (openUniform stream)
         if k = k then int k else -1
