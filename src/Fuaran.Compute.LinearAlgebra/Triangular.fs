@@ -41,7 +41,7 @@ module UpperTriangular =
                 seq {
                     for j in 0 .. n - 1 do
                         for i in 0 .. n - 1 do
-                            if bad i j a[o + j * n + i] then
+                            if bad i j (Kernels.get (o + j * n + i) a) then
                                 yield i, j
                 }
                 |> Seq.tryHead
@@ -65,7 +65,7 @@ module UpperTriangular =
         let mutable i = 0
 
         while found.IsNone && i < n do
-            if a[o + i * n + i] = 0.0 then
+            if Kernels.get (o + i * n + i) a = 0.0 then
                 found <- Some i
 
             i <- i + 1
@@ -89,15 +89,19 @@ module UpperTriangular =
             | Some i -> Error(LinAlgError.Singular i)
             | None ->
                 let ba, bo = Kernels.lend b
-                let x = Array.init n (fun i -> ba[bo + i])
+                let x = Array.init n (fun i -> Kernels.get (bo + i) ba)
+                // A `while`, not a descending `for`: Fable compiles a stepped range to an enumerator.
+                let mutable j = n - 1
 
-                for j in n - 1 .. -1 .. 0 do
-                    let xj = x[j] / a[o + j * n + j]
-                    x[j] <- xj
+                while j >= 0 do
+                    let xj = Kernels.get j x / Kernels.get (o + j * n + j) a
+                    Kernels.set x j xj
 
                     for i in 0 .. j - 1 do
-                        let p = xj * a[o + j * n + i]
-                        x[i] <- x[i] - p
+                        let p = xj * Kernels.get (o + j * n + i) a
+                        Kernels.set x i (Kernels.get i x - p)
+
+                    j <- j - 1
 
                 Ok(Kernels.adopt x)
 
@@ -121,13 +125,13 @@ module UpperTriangular =
                 let x = Array.zeroCreate<float> n
 
                 for i in 0 .. n - 1 do
-                    let mutable s = ba[bo + i]
+                    let mutable s = Kernels.get (bo + i) ba
 
                     for j in 0 .. i - 1 do
-                        let p = a[o + i * n + j] * x[j]
+                        let p = Kernels.get (o + i * n + j) a * Kernels.get j x
                         s <- s - p
 
-                    x[i] <- s / a[o + i * n + i]
+                    Kernels.set x i (s / Kernels.get (o + i * n + i) a)
 
                 Ok(Kernels.adopt x)
 
