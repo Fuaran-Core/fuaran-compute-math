@@ -168,14 +168,19 @@ module Stay =
     /// The geometric stay: a chance `leave` of leaving at the end of each period, so a stay of `k` periods has
     /// probability `leave · (1 − leave)^(k − 1)` and the mean is `1 / leave`. A Markov chain's stay in a state
     /// is this stay at the chance of moving out. Refused as `InvalidLeave` for a NaN, a negative chance or one
-    /// above one, and as `InfiniteMean` at zero, where the stay never ends.
+    /// above one, and as `InfiniteMean` wherever the mean `1 / leave` is not a finite double: at zero, where
+    /// the stay never ends, and at every chance up to `2⁻¹⁰²⁴`, whose reciprocal overflows. The smallest chance
+    /// admitted is the next double above it, with mean `1.7976931348623143 · 10³⁰⁸`.
     let geometric (leave: float) : Result<Stay, ChainError> =
         if System.Double.IsNaN leave || leave < 0.0 || leave > 1.0 then
             Error(ChainError.InvalidLeave leave)
-        elif leave = 0.0 then
-            Error ChainError.InfiniteMean
         else
-            Ok(Stay(StayForm.Geometric(leave, 1.0 - leave), 1.0 / leave))
+            let mean = 1.0 / leave
+
+            if System.Double.IsInfinity mean then
+                Error ChainError.InfiniteMean
+            else
+                Ok(Stay(StayForm.Geometric(leave, 1.0 - leave), mean))
 
     /// The mean length of the stay, in periods: the sum of each length times its probability, lengths
     /// ascending from `+0.0`, or `1 / leave` for a geometric stay.
@@ -201,18 +206,28 @@ module SemiMarkov =
     /// share of visits to the state (`Chain.stationary`) times its mean stay, divided by the total of those
     /// products summed in the stated order. Each stay is read only through its mean, so two processes with the
     /// same moves and the same mean stays have the same shares, bit for bit. A periodic process is answered: its
-    /// shares are the long-run fractions of time. Refused as `MultipleClosedClasses`, naming them.
+    /// shares are the long-run fractions of time. Every mean is finite, but near the largest double the total
+    /// of the products can overflow; then each mean is halved first, which is exact (a mean is at least one),
+    /// so the shares are those the unbounded total would give. Refused as `MultipleClosedClasses`, naming them.
     let stationary (semiMarkov: SemiMarkov) : Result<float list, ChainError> =
         match Chain.stationary semiMarkov.Chain with
         | Error e -> Error e
         | Ok visits ->
-            let w =
-                visits |> List.toArray |> Array.mapi (fun i v -> v * semiMarkov.Stays[i].Mean)
+            let v = List.toArray visits
 
-            let mutable total = 0.0
+            let weigh (scale: float) =
+                let w = v |> Array.mapi (fun i x -> x * (semiMarkov.Stays[i].Mean * scale))
+                let mutable total = 0.0
 
-            for x in w do
-                total <- total + x
+                for x in w do
+                    total <- total + x
+
+                w, total
+
+            let w, total =
+                match weigh 1.0 with
+                | _, total when System.Double.IsInfinity total -> weigh 0.5
+                | weighed -> weighed
 
             Ok(w |> Array.map (fun x -> x / total) |> List.ofArray)
 

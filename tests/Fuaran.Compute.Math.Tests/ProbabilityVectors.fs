@@ -488,6 +488,11 @@ module ProbabilityVectors =
 
     let private fromNotReady = [ 1.0; 0.0; 0.0 ]
 
+    /// A cycle through 42 states: each moves to the next for certain.
+    let private cycle42: Data =
+        let states = [ for i in 0..41 -> "c" + string i ]
+        ofRows states [ for i in 0..41 -> [ for j in 0..41 -> if j = (i + 1) % 42 then 1.0 else 0.0 ] ]
+
     let cases: Case list =
         [ // Estimation, and the table read back.
           estimate "estimate-consumer-counts" consumerStates consumerTallies
@@ -644,7 +649,16 @@ module ProbabilityVectors =
           timeToNext "next-spread-steady" RenewalStart.Steady spread 5
           timeToNext "next-fixed-3-steady" RenewalStart.Steady (fixedAt 3) 4
           timeToNext "next-geometric-steady" RenewalStart.Steady (Leave 0.3) 8
-          timeToNext "next-refuses-a-stay" RenewalStart.Steady (Leave nan) 3 ]
+          timeToNext "next-refuses-a-stay" RenewalStart.Steady (Leave nan) 3
+
+          // compute#3 review: a mean beyond the largest double is refused; the largest finite means are answered,
+          // and their products' total, which overflows on a cycle of 42, is formed from halved means.
+          geometric "stay-geometric-refuses-overflowing-mean" 5.562684646268003e-309
+          geometric "stay-geometric-smallest-finite-mean" 5.56268464626801e-309
+          semiStationary
+              "semi-stationary-largest-means-cycle-42"
+              cycle42
+              (List.replicate 42 (Leave 5.56268464626801e-309)) ]
 
     let private caseCell (c: Case) : CorpusCell =
         CorpusCell.Row
