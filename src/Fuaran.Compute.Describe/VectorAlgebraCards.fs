@@ -162,7 +162,7 @@ module internal VectorAlgebraCards =
 
           op
               "Vec2.dot"
-              "The dot product of two two-component vectors, summed in component order from positive zero, each product rounded before it is added; formed again under an exact power of two where a product overflows on finite components."
+              "The dot product of two two-component vectors, summed in component order from positive zero, each product rounded before it is added; formed with an unbounded exponent and placed in the doubles once where a product could leave the normal range, so no small term is lost and no answer in range overflows."
               "What is the dot product of these two vectors?"
               [ host "a" "the first two-component vector"
                 host "b" "the second two-component vector" ]
@@ -242,7 +242,7 @@ module internal VectorAlgebraCards =
 
           op
               "Vec3.dot"
-              "The dot product of two three-component vectors, summed in component order from positive zero, each product rounded before it is added; formed again under an exact power of two where a product overflows on finite components."
+              "The dot product of two three-component vectors, summed in component order from positive zero, each product rounded before it is added; formed with an unbounded exponent and placed in the doubles once where a product could leave the normal range, so no small term is lost and no answer in range overflows."
               "What is the dot product of these two vectors?"
               [ host "a" "the first three-component vector"
                 host "b" "the second three-component vector" ]
@@ -254,7 +254,7 @@ module internal VectorAlgebraCards =
 
           op
               "Vec3.cross"
-              "The cross product of two three-component vectors, right-handed: each component a difference of two rounded products; formed again under an exact power of two where a product overflows on finite components."
+              "The cross product of two three-component vectors, right-handed: each component a difference of two rounded products; formed with an unbounded exponent and placed in the doubles once where a product could leave the normal range, so no small term is lost and no answer in range overflows."
               "What is the cross product of these two vectors?"
               [ host "a" "the first three-component vector"
                 host "b" "the second three-component vector" ]
@@ -334,7 +334,7 @@ module internal VectorAlgebraCards =
 
           op
               "Vec4.dot"
-              "The dot product of two four-component vectors, summed in component order from positive zero, each product rounded before it is added; formed again under an exact power of two where a product overflows on finite components."
+              "The dot product of two four-component vectors, summed in component order from positive zero, each product rounded before it is added; formed with an unbounded exponent and placed in the doubles once where a product could leave the normal range, so no small term is lost and no answer in range overflows."
               "What is the dot product of these two vectors?"
               [ host "a" "the first four-component vector"
                 host "b" "the second four-component vector" ]
@@ -445,7 +445,7 @@ module internal VectorAlgebraCards =
 
           op
               "Mat2.multiply"
-              "The product of two 2×2 matrices, the second applied first: each entry summed over the shared index in order from positive zero, each product rounded before it is added; formed again under an exact power of two where a product overflows on finite entries."
+              "The product of two 2×2 matrices, the second applied first: each entry summed over the shared index in order from positive zero, each product rounded before it is added; formed with an unbounded exponent and placed in the doubles once where a product could leave the normal range, so no small term is lost and no answer in range overflows."
               "What is the product of these two matrices?"
               [ host "a" "the first 2×2 matrix"; host "b" "the second 2×2 matrix" ]
               []
@@ -456,7 +456,7 @@ module internal VectorAlgebraCards =
 
           op
               "Mat2.apply"
-              "A 2×2 matrix applied to a two-component column vector on its right: each component summed over the columns in order from positive zero, each product rounded before it is added."
+              "A 2×2 matrix applied to a two-component column vector on its right: each component summed over the columns in order from positive zero, each product rounded before it is added; formed with an unbounded exponent and placed in the doubles once where a product could leave the normal range."
               "Where does this matrix take this vector?"
               [ host "m" "the 2×2 matrix"; host "v" "the two-component vector" ]
               []
@@ -467,23 +467,23 @@ module internal VectorAlgebraCards =
 
           op
               "Mat2.determinant"
-              "The determinant of a 2×2 matrix, formed on its columns scaled by exact powers of two to a largest magnitude in [1, 2) and scaled back exactly, so no intermediate leaves the range of the doubles while the determinant lies in it."
+              "The determinant of a 2×2 matrix by its cofactor expansion in a stated order; where an entry lies outside 2^±200 the same expansion is formed with an unbounded exponent and placed in the doubles once, so no entry or product is rounded away and the determinant is zero only where the expansion is."
               "What is this matrix's determinant?"
               [ host "m" "the 2×2 matrix" ]
               []
               (result "The determinant." [ "value", "The determinant." ])
-              [ "A determinant beyond the largest double is an infinity of its sign; a matrix holding an entry not finite is answered by the unscaled form." ]
+              [ "A determinant beyond the largest double is an infinity of its sign; a matrix holding an entry not finite is answered by the same expansion on its entries as given." ]
               [ "The determinant is {result}." ]
               [ "that a determinant near zero proves the matrix singular: scale alone moves a determinant" ]
 
           op
               "Mat2.inverse"
-              "The inverse of a 2×2 matrix: its adjugate over its determinant, both formed on the columns scaled by exact powers of two, each entry one quotient restored exactly."
+              "The inverse of a 2×2 matrix: its adjugate over its determinant, each entry one quotient; where an entry lies outside 2^±200 both are formed with an unbounded exponent, so entries however far apart keep their digits."
               "What is this matrix's inverse?"
               [ host "m" "the 2×2 matrix" ]
               [ notFinite; singular; inverseOverflow ]
               (result "The inverse." [ "matrix", "The entries, column by column." ])
-              [ "The inverse of a matrix whose determinant is not exactly zero is answered, however close to singular, unless an entry leaves the range of the doubles." ]
+              [ "The inverse of a matrix whose determinant is not exactly zero is answered, however close to singular, unless an entry leaves the range of the doubles; an entry among the subnormals is rounded to 53 bits and then to its place." ]
               [ "The inverse is {result}." ]
               [ "that an inverse answered is accurate: an ill-conditioned matrix has an inaccurate one" ]
 
@@ -566,7 +566,7 @@ module internal VectorAlgebraCards =
 
           op
               "Mat3.multiply"
-              "The product of two 3×3 matrices, the second applied first: each entry summed over the shared index in order from positive zero, each product rounded before it is added; formed again under an exact power of two where a product overflows on finite entries."
+              "The product of two 3×3 matrices, the second applied first: each entry summed over the shared index in order from positive zero, each product rounded before it is added; formed with an unbounded exponent and placed in the doubles once where a product could leave the normal range, so no small term is lost and no answer in range overflows."
               "What is the product of these two matrices?"
               [ host "a" "the first 3×3 matrix"; host "b" "the second 3×3 matrix" ]
               []
@@ -577,7 +577,7 @@ module internal VectorAlgebraCards =
 
           op
               "Mat3.apply"
-              "A 3×3 matrix applied to a three-component column vector on its right: each component summed over the columns in order from positive zero, each product rounded before it is added."
+              "A 3×3 matrix applied to a three-component column vector on its right: each component summed over the columns in order from positive zero, each product rounded before it is added; formed with an unbounded exponent and placed in the doubles once where a product could leave the normal range."
               "Where does this matrix take this vector?"
               [ host "m" "the 3×3 matrix"; host "v" "the three-component vector" ]
               []
@@ -588,23 +588,23 @@ module internal VectorAlgebraCards =
 
           op
               "Mat3.determinant"
-              "The determinant of a 3×3 matrix, formed on its columns scaled by exact powers of two to a largest magnitude in [1, 2) and scaled back exactly, so no intermediate leaves the range of the doubles while the determinant lies in it."
+              "The determinant of a 3×3 matrix by its cofactor expansion in a stated order; where an entry lies outside 2^±200 the same expansion is formed with an unbounded exponent and placed in the doubles once, so no entry or product is rounded away and the determinant is zero only where the expansion is."
               "What is this matrix's determinant?"
               [ host "m" "the 3×3 matrix" ]
               []
               (result "The determinant." [ "value", "The determinant." ])
-              [ "A determinant beyond the largest double is an infinity of its sign; a matrix holding an entry not finite is answered by the unscaled form." ]
+              [ "A determinant beyond the largest double is an infinity of its sign; a matrix holding an entry not finite is answered by the same expansion on its entries as given." ]
               [ "The determinant is {result}." ]
               [ "that a determinant near zero proves the matrix singular: scale alone moves a determinant" ]
 
           op
               "Mat3.inverse"
-              "The inverse of a 3×3 matrix: its adjugate over its determinant, both formed on the columns scaled by exact powers of two, each entry one quotient restored exactly."
+              "The inverse of a 3×3 matrix: its adjugate over its determinant, each entry one quotient; where an entry lies outside 2^±200 both are formed with an unbounded exponent, so entries however far apart keep their digits."
               "What is this matrix's inverse?"
               [ host "m" "the 3×3 matrix" ]
               [ notFinite; singular; inverseOverflow ]
               (result "The inverse." [ "matrix", "The entries, column by column." ])
-              [ "The inverse of a matrix whose determinant is not exactly zero is answered, however close to singular, unless an entry leaves the range of the doubles." ]
+              [ "The inverse of a matrix whose determinant is not exactly zero is answered, however close to singular, unless an entry leaves the range of the doubles; an entry among the subnormals is rounded to 53 bits and then to its place." ]
               [ "The inverse is {result}." ]
               [ "that an inverse answered is accurate: an ill-conditioned matrix has an inaccurate one" ]
 
@@ -687,7 +687,7 @@ module internal VectorAlgebraCards =
 
           op
               "Mat4.multiply"
-              "The product of two 4×4 matrices, the second applied first: each entry summed over the shared index in order from positive zero, each product rounded before it is added; formed again under an exact power of two where a product overflows on finite entries."
+              "The product of two 4×4 matrices, the second applied first: each entry summed over the shared index in order from positive zero, each product rounded before it is added; formed with an unbounded exponent and placed in the doubles once where a product could leave the normal range, so no small term is lost and no answer in range overflows."
               "What is the product of these two matrices?"
               [ host "a" "the first 4×4 matrix"; host "b" "the second 4×4 matrix" ]
               []
@@ -698,7 +698,7 @@ module internal VectorAlgebraCards =
 
           op
               "Mat4.apply"
-              "A 4×4 matrix applied to a four-component column vector on its right: each component summed over the columns in order from positive zero, each product rounded before it is added."
+              "A 4×4 matrix applied to a four-component column vector on its right: each component summed over the columns in order from positive zero, each product rounded before it is added; formed with an unbounded exponent and placed in the doubles once where a product could leave the normal range."
               "Where does this matrix take this vector?"
               [ host "m" "the 4×4 matrix"; host "v" "the four-component vector" ]
               []
@@ -709,23 +709,23 @@ module internal VectorAlgebraCards =
 
           op
               "Mat4.determinant"
-              "The determinant of a 4×4 matrix, formed on its columns scaled by exact powers of two to a largest magnitude in [1, 2) and scaled back exactly, so no intermediate leaves the range of the doubles while the determinant lies in it."
+              "The determinant of a 4×4 matrix by its cofactor expansion in a stated order; where an entry lies outside 2^±200 the same expansion is formed with an unbounded exponent and placed in the doubles once, so no entry or product is rounded away and the determinant is zero only where the expansion is."
               "What is this matrix's determinant?"
               [ host "m" "the 4×4 matrix" ]
               []
               (result "The determinant." [ "value", "The determinant." ])
-              [ "A determinant beyond the largest double is an infinity of its sign; a matrix holding an entry not finite is answered by the unscaled form." ]
+              [ "A determinant beyond the largest double is an infinity of its sign; a matrix holding an entry not finite is answered by the same expansion on its entries as given." ]
               [ "The determinant is {result}." ]
               [ "that a determinant near zero proves the matrix singular: scale alone moves a determinant" ]
 
           op
               "Mat4.inverse"
-              "The inverse of a 4×4 matrix: its adjugate over its determinant, both formed on the columns scaled by exact powers of two, each entry one quotient restored exactly."
+              "The inverse of a 4×4 matrix: its adjugate over its determinant, each entry one quotient; where an entry lies outside 2^±200 both are formed with an unbounded exponent, so entries however far apart keep their digits."
               "What is this matrix's inverse?"
               [ host "m" "the 4×4 matrix" ]
               [ notFinite; singular; inverseOverflow ]
               (result "The inverse." [ "matrix", "The entries, column by column." ])
-              [ "The inverse of a matrix whose determinant is not exactly zero is answered, however close to singular, unless an entry leaves the range of the doubles." ]
+              [ "The inverse of a matrix whose determinant is not exactly zero is answered, however close to singular, unless an entry leaves the range of the doubles; an entry among the subnormals is rounded to 53 bits and then to its place." ]
               [ "The inverse is {result}." ]
               [ "that an inverse answered is accurate: an ill-conditioned matrix has an inaccurate one" ]
 
@@ -742,7 +742,7 @@ module internal VectorAlgebraCards =
 
           op
               "Quaternion.multiply"
-              "Hamilton's product of two quaternions, the second applied first as a rotation: the geometric algebra's rotor product term for term, so the two agree in every bit wherever the rotor's answer is finite; formed again under an exact power of two where a product overflows on finite components."
+              "Hamilton's product of two quaternions, the second applied first as a rotation: the geometric algebra's rotor product term for term, so the two agree in every bit wherever the rotor's answer is finite; formed with an unbounded exponent and placed in the doubles once where a product could leave the normal range, so no small term is lost and no answer in range overflows."
               "Which rotation is this one after that one?"
               [ host "a" "the rotation applied second"
                 host "b" "the rotation applied first" ]
@@ -787,7 +787,7 @@ module internal VectorAlgebraCards =
 
           op
               "Quaternion.rotate"
-              "A vector rotated by a quaternion, as q v q-bar: for a unit quaternion the rotation it names; another also scales by its squared length."
+              "A vector rotated by a quaternion, as q v q-bar: for a unit quaternion the rotation it names; another also scales by its squared length. Both products are formed with an unbounded exponent and placed in the doubles once where one could leave the normal range."
               "Where does this rotation take this vector?"
               [ host "q" "the quaternion"; host "v" "the vector" ]
               []
@@ -798,7 +798,7 @@ module internal VectorAlgebraCards =
 
           op
               "Quaternion.toMatrix"
-              "The 3×3 matrix of the rotation a quaternion names, times its squared length: the rotation matrix of a unit quaternion."
+              "The 3×3 matrix of the rotation a quaternion names, times its squared length: the rotation matrix of a unit quaternion; formed with an unbounded exponent and placed in the doubles once where a product could leave the normal range."
               "Which matrix rotates as this quaternion does?"
               [ host "q" "the quaternion" ]
               []
@@ -915,7 +915,7 @@ module internal VectorAlgebraCards =
 
           op
               "Transform2.orthographic"
-              "The 3×3 homogeneous matrix taking a rectangle onto the square from minus one to one: its extents formed from halves, so no finite bounds overflow."
+              "The 3×3 homogeneous matrix taking a rectangle onto the square from minus one to one: its extents formed from the bounds' difference, or from their halves where that overflows, so no finite bounds overflow and bounds near the least double keep their digits."
               "Which matrix maps this rectangle onto the square about the origin?"
               [ call "left" "The left bound."
                 call "right" "The right bound."
@@ -931,7 +931,7 @@ module internal VectorAlgebraCards =
 
           op
               "Transform2.point"
-              "A point of the plane transformed: given a weight of one, transformed, and divided by the weight it lands with."
+              "A point of the plane transformed: given a weight of one, transformed, and divided by the weight it lands with. The weight and the coordinates are formed with an unbounded exponent, so a point is answered wherever its quotient lies in range, though they over- or underflow."
               "Where does this transform take this point?"
               [ host "m" "the homogeneous transform of the plane"; host "p" "the point" ]
               [ notFinite; pointAtInfinity; pointOutOfRange ]
@@ -1014,7 +1014,7 @@ module internal VectorAlgebraCards =
 
           op
               "Transform3.lookAt"
-              "The 4×4 view matrix of a camera at an eye looking at a target with up above: right-handed, the camera looking down minus z with y up, the eye taken to the origin."
+              "The 4×4 view matrix of a camera at an eye looking at a target with up above: right-handed, the camera looking down minus z with y up, the eye taken to the origin. Up is read for its direction alone, at any size, subnormal included; where it lies nearly along the view the side axis is made perpendicular to the view again."
               "Which matrix puts space in the view from this eye towards this target?"
               [ host "eye" "the eye"
                 host "target" "the point looked at"
@@ -1023,7 +1023,7 @@ module internal VectorAlgebraCards =
               (result "The view." [ "matrix", "The entries of the homogeneous matrix of space, column by column." ])
               []
               [ "The view is {result}." ]
-              []
+              [ "that an up nearly along the view fixes the side axis well: the axis is perpendicular to the view, but its direction rests on the last digits of up" ]
 
           op
               "Transform3.perspective"
@@ -1043,7 +1043,7 @@ module internal VectorAlgebraCards =
 
           op
               "Transform3.orthographic"
-              "The 4×4 orthographic projection of a box onto the square from minus one to one, the near plane mapped to depth zero and the far plane to depth one: its extents formed from halves, so no finite bounds overflow."
+              "The 4×4 orthographic projection of a box onto the square from minus one to one, the near plane mapped to depth zero and the far plane to depth one: its extents formed from the bounds' difference, or from their halves where that overflows, so no finite bounds overflow and bounds near the least double keep their digits."
               "Which matrix projects this box?"
               [ call "left" "The left bound."
                 call "right" "The right bound."
@@ -1061,7 +1061,7 @@ module internal VectorAlgebraCards =
 
           op
               "Transform3.point"
-              "A point of space transformed: given a weight of one, transformed, and divided by the weight it lands with, so a projection reaches it."
+              "A point of space transformed: given a weight of one, transformed, and divided by the weight it lands with, so a projection reaches it. The weight and the coordinates are formed with an unbounded exponent, so a point is answered wherever its quotient lies in range, though they over- or underflow."
               "Where does this transform take this point?"
               [ host "m" "the homogeneous transform of space"; host "p" "the point" ]
               [ notFinite; pointAtInfinity; pointOutOfRange ]

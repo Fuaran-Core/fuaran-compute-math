@@ -791,8 +791,164 @@ module VectorAlgebraVectors =
               [ "m", m4c view; "d", v3c (v3 -1.0 -2.0 -5.0) ]
               (fun () -> ok [ "answer", v3c (Transform3.direction view (v3 -1.0 -2.0 -5.0)) ]) ]
 
+    // ---- the edges of the range (compute#9 review) ----------------------------------------------------
+    // Entries, products and homogeneous coordinates that leave the range of the doubles while the answer lies
+    // in it. Matrices are written row by row in the comments and column by column in the arrays.
+
+    // [[1e200, 1e200], [0, 1e-200]]: determinant 1, inverse [[1e-200, -1], [0, 1e200]].
+    let private block2 = m2 [| 1e200; 0.0; 1e200; 1e-200 |]
+    let private block3 = m3 [| 1e200; 0.0; 0.0; 1e200; 1e-200; 0.0; 0.0; 0.0; 1.0 |]
+
+    let private block4 =
+        m4
+            [| 1e200
+               0.0
+               0.0
+               0.0
+               1e200
+               1e-200
+               0.0
+               0.0
+               0.0
+               0.0
+               1.0
+               0.0
+               0.0
+               0.0
+               0.0
+               1.0 |]
+
+    // [[1e160, 1e160], [0, 1e-160]]: the inverse's first entry is 1e-160.
+    let private block160 = m2 [| 1e160; 0.0; 1e160; 1e-160 |]
+
+    // [[3.543935176904797e156, -1.4608514218585984e271], [1.3003404031798354e-271, 0]]: determinant 1.8996.
+    let private wideApart =
+        m2
+            [| 3.543935176904797e156
+               1.3003404031798354e-271
+               -1.4608514218585984e271
+               0.0 |]
+
+    // x' = s x with the weight w x, no constant weight: the point (x, 0, 0) lands at s / w.
+    let private ray3 (s: float) (w: float) : Mat4 =
+        { Mat4.identity with
+            M00 = s
+            M11 = 0.0
+            M22 = 0.0
+            M30 = w
+            M33 = 0.0 }
+
+    let private ray2 (s: float) (w: float) : Mat3 =
+        { Mat3.identity with
+            M00 = s
+            M11 = 0.0
+            M20 = w
+            M22 = 0.0 }
+
+    // A rotation whose products `q v` and `(q v) q̄` have terms below the least normal while its answer is
+    // normal: the answer is the same formula's at any scale (law 3), not one whose last digit depends on which
+    // terms fell below the range.
+    let private rotateQ =
+        q -1.0475129085787261e-125 -4.7955320513172139e-128 -1.2333902025153455e-128 9.2525269317881108e-124
+
+    let private rotateV =
+        v3 -1.5987479592676218e-57 -4.9511301608726396e-63 5.6829905524025269e-63
+
+    let private rangeCases: Case list =
+        [ case "mat2-determinant-row-apart" "Mat2.determinant" [ "m", m2c block2 ] (fun () ->
+              value (Mat2.determinant block2))
+          case "mat2-inverse-row-apart" "Mat2.inverse" [ "m", m2c block2 ] (fun () -> answer m2c (Mat2.inverse block2))
+          case "mat3-determinant-row-apart" "Mat3.determinant" [ "m", m3c block3 ] (fun () ->
+              value (Mat3.determinant block3))
+          case "mat3-inverse-row-apart" "Mat3.inverse" [ "m", m3c block3 ] (fun () -> answer m3c (Mat3.inverse block3))
+          case "mat4-determinant-row-apart" "Mat4.determinant" [ "m", m4c block4 ] (fun () ->
+              value (Mat4.determinant block4))
+          case "mat4-inverse-row-apart" "Mat4.inverse" [ "m", m4c block4 ] (fun () -> answer m4c (Mat4.inverse block4))
+          case "mat2-inverse-row-apart-1e160" "Mat2.inverse" [ "m", m2c block160 ] (fun () ->
+              answer m2c (Mat2.inverse block160))
+          case "mat2-determinant-entries-far-apart" "Mat2.determinant" [ "m", m2c wideApart ] (fun () ->
+              value (Mat2.determinant wideApart))
+          case
+              "transform3-point-coordinates-beyond-the-largest"
+              "Transform3.point"
+              [ "m", m4c (Mat4.scale 1e308 Mat4.identity); "p", v3c (v3 10.0 0.0 0.0) ]
+              (fun () -> answer v3c (Transform3.point (Mat4.scale 1e308 Mat4.identity) (v3 10.0 0.0 0.0)))
+          case
+              "transform3-point-weight-beyond-the-largest"
+              "Transform3.point"
+              [ "m", m4c (ray3 1e100 1e308); "p", v3c (v3 10.0 0.0 0.0) ]
+              (fun () -> answer v3c (Transform3.point (ray3 1e100 1e308) (v3 10.0 0.0 0.0)))
+          case
+              "transform3-point-coordinates-below-the-least"
+              "Transform3.point"
+              [ "m", m4c (ray3 1e-200 1e-200); "p", v3c (v3 1e-200 0.0 0.0) ]
+              (fun () -> answer v3c (Transform3.point (ray3 1e-200 1e-200) (v3 1e-200 0.0 0.0)))
+          case
+              "transform2-point-coordinates-beyond-the-largest"
+              "Transform2.point"
+              [ "m", m3c (Mat3.scale 1e308 Mat3.identity); "p", v2c (v2 10.0 0.0) ]
+              (fun () -> answer v2c (Transform2.point (Mat3.scale 1e308 Mat3.identity) (v2 10.0 0.0)))
+          case
+              "transform2-point-weight-beyond-the-largest"
+              "Transform2.point"
+              [ "m", m3c (ray2 1e100 1e308); "p", v2c (v2 10.0 0.0) ]
+              (fun () -> answer v2c (Transform2.point (ray2 1e100 1e308) (v2 10.0 0.0)))
+          case
+              "transform2-point-coordinates-below-the-least"
+              "Transform2.point"
+              [ "m", m3c (ray2 1e-200 1e-200); "p", v2c (v2 1e-200 0.0) ]
+              (fun () -> answer v2c (Transform2.point (ray2 1e-200 1e-200) (v2 1e-200 0.0)))
+          case
+              "transform3-look-at-subnormal-up"
+              "Transform3.lookAt"
+              [ "eye", v3c (v3 1.0 2.0 3.0)
+                "target", v3c (v3 4.0 -1.0 0.5)
+                "up", v3c (v3 0.0 5e-324 5e-324) ]
+              (fun () -> answer m4c (Transform3.lookAt (v3 1.0 2.0 3.0) (v3 4.0 -1.0 0.5) (v3 0.0 5e-324 5e-324)))
+          case
+              "transform3-look-at-up-nearly-along-the-view"
+              "Transform3.lookAt"
+              [ "eye", v3c (v3 0.0 0.0 0.0)
+                "target", v3c (v3 0.3 0.5 0.7)
+                "up", v3c (v3 0.3 (0.5 + 1e-15) 0.7) ]
+              (fun () -> answer m4c (Transform3.lookAt (v3 0.0 0.0 0.0) (v3 0.3 0.5 0.7) (v3 0.3 (0.5 + 1e-15) 0.7)))
+          // The sweep's cases: a small term after a cancellation beyond the largest double, an intermediate
+          // below the least normal, an arc among the subnormals, a bound just above the least normal, and a
+          // projection entry refused at the entry that is out of range.
+          case
+              "vec3-dot-small-term-after-cancelling-overflow"
+              "Vec3.dot"
+              [ "a", v3c (v3 (pow2 600) (-(pow2 600)) (pow2 -600))
+                "b", v3c (v3 (pow2 500) (pow2 500) (pow2 -400)) ]
+              (fun () ->
+                  value (Vec3.dot (v3 (pow2 600) (-(pow2 600)) (pow2 -600)) (v3 (pow2 500) (pow2 500) (pow2 -400))))
+          case
+              "quaternion-rotate-intermediate-below-the-least-normal"
+              "Quaternion.rotate"
+              [ "q", qc rotateQ; "v", v3c rotateV ]
+              (fun () -> ok [ "answer", v3c (Quaternion.rotate rotateQ rotateV) ])
+          case
+              "quaternion-slerp-arc-among-the-subnormals"
+              "Quaternion.slerp"
+              [ "t", hex 0.5; "a", qc (q 1.0 1e-320 0.0 0.0); "b", qc (q 1.0 0.0 0.0 0.0) ]
+              (fun () -> answer qc (Quaternion.slerp 0.5 (q 1.0 1e-320 0.0 0.0) (q 1.0 0.0 0.0 0.0)))
+          case
+              "transform2-orthographic-bound-just-above-the-least-normal"
+              "Transform2.orthographic"
+              [ "left", hex 0.0
+                "right", hex (pow2 -1022 + pow2 -1074)
+                "bottom", hex -1.0
+                "top", hex 1.0 ]
+              (fun () -> answer m3c (Transform2.orthographic 0.0 (pow2 -1022 + pow2 -1074) -1.0 1.0))
+          case
+              "transform3-perspective-refuses-the-entry-out-of-range"
+              "Transform3.perspective"
+              [ "fovY", hex 1e-310; "aspect", hex 1e20; "near", hex 1.0; "far", hex 2.0 ]
+              (fun () -> answer m4c (Transform3.perspective 1e-310 1e20 1.0 2.0)) ]
+
     /// Every authored case, in surface order.
-    let cases: Case list = vectorCases @ matrixCases @ quaternionCases @ transformCases
+    let cases: Case list =
+        vectorCases @ matrixCases @ quaternionCases @ transformCases @ rangeCases
 
     let private caseCell (c: Case) : CorpusCell =
         CorpusCell.Row
