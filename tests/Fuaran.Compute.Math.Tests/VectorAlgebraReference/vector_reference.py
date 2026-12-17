@@ -24,6 +24,11 @@ mathematics', not the package's intermediate doubles, and rounds each number onc
   A transform: its entries from their definitions at fifty digits; a point: the homogeneous product divided
   by its weight.
 
+  One vector is measured by a law instead: a view whose up lies within 1e-15 of its direction
+  (`ILL_POSED` below). Its side axis is the cross product of two nearly parallel vectors, so the true axis of
+  the input's doubles and the axis of the view direction's rounded double differ in the first digits; the law
+  `viewsKeepTheirAxes` holds the answer's axes perpendicular and unit instead.
+
   python vector_reference.py <vector-algebra-laws.json>
       Prints, for each answer, the id and its largest distance from the reference in units of u = 2^-53 of
       the answer's largest magnitude (or of the least subnormal double, where that is larger); the worst
@@ -45,6 +50,7 @@ from mpmath import mp, mpf, sqrt, sin, cos, atan2, matrix, workdps
 mp.dps = 50
 U = mpf(2) ** -53
 LEAST = mpf(2) ** -1074
+ILL_POSED = {"transform3-look-at-up-nearly-along-the-view"}
 
 
 def of_hex(h):
@@ -353,7 +359,7 @@ def main(path, summary=False):
     rows, worst = [], {}
     for vec in doc["vectors"]:
         e = vec["expected"]
-        if e["verdict"] != "ok":
+        if e["verdict"] != "ok" or vec["id"] in ILL_POSED:
             continue
         answer = numbers(e["answer"])
         if not all(math.isfinite(a) for a in answer):

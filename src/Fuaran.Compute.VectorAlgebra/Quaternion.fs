@@ -23,6 +23,13 @@ module Quaternion =
     let internal isFinite (q: Quaternion) : bool =
         Exact.finite ((q.W - q.W) + (q.X - q.X) + (q.Y - q.Y) + (q.Z - q.Z))
 
+    /// Whether every component is zero or at least `2⁻⁵¹¹` in magnitude (`Exact.moderate`).
+    let inline internal isModerate (q: Quaternion) : bool =
+        Exact.moderate q.W
+        && Exact.moderate q.X
+        && Exact.moderate q.Y
+        && Exact.moderate q.Z
+
     /// The identity rotation, `1`.
     let identity: Quaternion = { W = 1.0; X = 0.0; Y = 0.0; Z = 0.0 }
 
@@ -53,17 +60,41 @@ module Quaternion =
 
         { W = s; X = -e23; Y = e13; Z = -e12 }
 
+    /// `productOf` in `Exact.Wide`, on the components `W X Y Z`, not yet placed: the same terms in the same
+    /// order.
+    let private wideProduct (a: Exact.Wide[]) (b: Exact.Wide[]) : Exact.Wide[] =
+        let add, sub, mul, neg = Exact.wAdd, Exact.wSub, Exact.wMul, Exact.wNeg
+        let zero = Exact.wideZero
+        let a0, a12, a13, a23 = a[0], neg a[3], a[2], neg a[1]
+        let b0, b12, b13, b23 = b[0], neg b[3], b[2], neg b[1]
+
+        let s =
+            sub (sub (sub (add zero (mul a0 b0)) (mul a12 b12)) (mul a13 b13)) (mul a23 b23)
+
+        let e12 =
+            add (sub (add (add zero (mul a0 b12)) (mul a12 b0)) (mul a13 b23)) (mul a23 b13)
+
+        let e13 =
+            sub (add (add (add zero (mul a0 b13)) (mul a12 b23)) (mul a13 b0)) (mul a23 b12)
+
+        let e23 =
+            add (add (sub (add zero (mul a0 b23)) (mul a12 b13)) (mul a13 b12)) (mul a23 b0)
+
+        [| s; neg e23; e13; neg e12 |]
+
+    let private wideOf (q: Quaternion) : Exact.Wide[] = Array.map Exact.wide (toArray q)
+
     /// `a b`, Hamilton's product, which applies `b` first as a rotation: the geometric algebra's rotor product
     /// term for term (module note), so `multiply` and `Rotor.compose` agree in every bit, zero signs included,
-    /// wherever the rotor product's coefficients are finite. A component whose product overflows on finite
-    /// operands is answered by the shrunk form (D1000009.1 item 5).
+    /// wherever the rotor product's coefficients are finite. Where a product or a sum leaves the normal range on
+    /// finite operands, the same terms are formed in `Exact.Wide` and placed once (D1000009.1 item 5).
     let multiply (a: Quaternion) (b: Quaternion) : Quaternion =
         let r = productOf a b
 
-        if isFinite r || not (isFinite a && isFinite b) then
+        if (isFinite r && isModerate a && isModerate b) || not (isFinite a && isFinite b) then
             r
         else
-            ofArray (Exact.pick (toArray r) (toArray (productOf (times Exact.shrink a) (times Exact.shrink b))))
+            ofArray (Array.map Exact.toFloat (wideProduct (wideOf a) (wideOf b)))
 
     /// `q̄ = W − X i − Y j − Z k`, exact: the rotor's reverse.
     let conjugate (q: Quaternion) : Quaternion =
@@ -85,10 +116,25 @@ module Quaternion =
 
     /// `q v q̄`, formed as `(q v) q̄` with `v` the pure quaternion `(0, v)`: the vector part of the answer. For
     /// a unit `q` this is the rotation `q` names; nothing is normalised, so another `q` also scales by `|q|²`.
+    /// Both products are formed in the doubles where `q`, `v` and the intermediate `q v` are moderate and the
+    /// answer finite; otherwise both are formed in `Exact.Wide`, the intermediate kept there, and the answer
+    /// placed once, so an intermediate beyond the doubles' range loses nothing.
     let rotate (q: Quaternion) (v: Vec3) : Vec3 =
-        let r = multiply (multiply q { W = 0.0; X = v.X; Y = v.Y; Z = v.Z }) (conjugate q)
+        let lifted: Quaternion = { W = 0.0; X = v.X; Y = v.Y; Z = v.Z }
+        let p = productOf q lifted
+        let r = productOf p (conjugate q)
 
-        { X = r.X; Y = r.Y; Z = r.Z }
+        if
+            (isFinite r && isFinite p && isModerate q && isModerate lifted && isModerate p)
+            || not (isFinite q && isFinite lifted)
+        then
+            { X = r.X; Y = r.Y; Z = r.Z }
+        else
+            let w = wideProduct (wideProduct (wideOf q) (wideOf lifted)) (wideOf (conjugate q))
+
+            { X = Exact.toFloat w[1]
+              Y = Exact.toFloat w[2]
+              Z = Exact.toFloat w[3] }
 
     let private matrixOf (q: Quaternion) : Mat3 =
         let w, x, y, z = q.W, q.X, q.Y, q.Z
@@ -103,17 +149,35 @@ module Quaternion =
           M12 = 2.0 * (y * z - w * x)
           M22 = ((w * w - x * x) - y * y) + z * z }
 
+    /// `matrixOf` in `Exact.Wide`, each entry placed once: the same terms in the same order.
+    let private wideMatrix (q: Quaternion) : Mat3 =
+        let add, sub, mul = Exact.wAdd, Exact.wSub, Exact.wMul
+        let w, x, y, z = Exact.wide q.W, Exact.wide q.X, Exact.wide q.Y, Exact.wide q.Z
+        let two = Exact.wide 2.0
+        let f = Exact.toFloat
+
+        { M00 = f (sub (sub (add (mul w w) (mul x x)) (mul y y)) (mul z z))
+          M10 = f (mul two (add (mul x y) (mul w z)))
+          M20 = f (mul two (sub (mul x z) (mul w y)))
+          M01 = f (mul two (sub (mul x y) (mul w z)))
+          M11 = f (sub (add (sub (mul w w) (mul x x)) (mul y y)) (mul z z))
+          M21 = f (mul two (add (mul y z) (mul w x)))
+          M02 = f (mul two (add (mul x z) (mul w y)))
+          M12 = f (mul two (sub (mul y z) (mul w x)))
+          M22 = f (add (sub (sub (mul w w) (mul x x)) (mul y y)) (mul z z)) }
+
     /// The 3×3 matrix of `v ↦ q v q̄`: `|q|²` times the rotation `q` names, so a unit `q` gives the rotation
     /// matrix. Each diagonal entry is the four squares summed in the stated signs (`w² + x² − y² − z²` and its
-    /// two permutations, left to right), each other entry twice a sum or difference of two products. An
-    /// entry whose product overflows on finite operands is answered by the shrunk form.
+    /// two permutations, left to right), each other entry twice a sum or difference of two products. Where a
+    /// product or a sum leaves the normal range on a finite `q`, the same terms are formed in `Exact.Wide` and
+    /// each entry placed once.
     let toMatrix (q: Quaternion) : Mat3 =
         let r = matrixOf q
 
-        if Mat3.isFinite r || not (isFinite q) then
+        if (Mat3.isFinite r && isModerate q) || not (isFinite q) then
             r
         else
-            Mat3.ofEntries (Exact.pick (Mat3.toArray r) (Mat3.toArray (matrixOf (times Exact.shrink q))))
+            wideMatrix q
 
     /// The quaternion of the rotation `m`, by Shepperd's choice of the largest of the trace and the three
     /// diagonal entries (the first in a tie, in that order), its root and three quotients. The sign is the

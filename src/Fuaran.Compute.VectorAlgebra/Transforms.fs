@@ -28,6 +28,19 @@ module internal Entries =
             || (strict && x <> 0.0 && Exact.magnitude x < Exact.leastNormal))
         |> Option.map (fun index -> index % n, index / n)
 
+    /// The two entries an extent `[lo, hi]` gives an orthographic projection, `2 / (hi − lo)` and
+    /// `−(hi + lo) / (hi − lo)`, each one quotient of the sum and the difference, each one rounding; where
+    /// either overflows, the same quotients of their halves, which are exact for bounds that large.
+    let extent (lo: float) (hi: float) : float * float =
+        let d = hi - lo
+        let s = hi + lo
+
+        if Exact.finite d && Exact.finite s then
+            2.0 / d, -s / d
+        else
+            let hd = 0.5 * hi - 0.5 * lo
+            1.0 / hd, -(0.5 * hi + 0.5 * lo) / hd
+
     /// The first of named parameters that is not finite.
     let firstNotFinite (parameters: (string * float) list) : string option =
         parameters
@@ -78,10 +91,10 @@ module Transform2 =
             M01 = kx
             M10 = ky }
 
-    /// The orthographic projection of the rectangle `[left, right] × [bottom, top]` onto `[−1, 1]²`. Each
-    /// extent is formed from halves (`right/2 − left/2`), which no finite bounds overflow, and each entry is
-    /// one quotient. Refused for a bound not finite, equal bounds, and an entry not finite or below the
-    /// least normal double.
+    /// The orthographic projection of the rectangle `[left, right] × [bottom, top]` onto `[−1, 1]²`: each
+    /// entry one quotient of the bounds' sum or difference, formed from their halves where the sum or the
+    /// difference overflows (`Entries.extent`). Refused for a bound not finite, equal bounds, and an entry not
+    /// finite or below the least normal double.
     let orthographic (left: float) (right: float) (bottom: float) (top: float) : Result<Mat3, VectorError> =
         match Entries.firstNotFinite [ "left", left; "right", right; "bottom", bottom; "top", top ] with
         | Some name -> Error(VectorError.NotFiniteParameter name)
@@ -89,20 +102,22 @@ module Transform2 =
             if left = right || bottom = top then
                 Error VectorError.DegenerateVolume
             else
-                let hw = 0.5 * right - 0.5 * left
-                let hh = 0.5 * top - 0.5 * bottom
+                let sx, tx = Entries.extent left right
+                let sy, ty = Entries.extent bottom top
 
                 ranged
                     true
                     { Mat3.identity with
-                        M00 = 1.0 / hw
-                        M11 = 1.0 / hh
-                        M02 = -(0.5 * right + 0.5 * left) / hw
-                        M12 = -(0.5 * top + 0.5 * bottom) / hh }
+                        M00 = sx
+                        M11 = sy
+                        M02 = tx
+                        M12 = ty }
 
-    /// The point `p` transformed: `m (p, 1)` as `Mat3.apply` forms it, divided by the weight it lands with.
-    /// Refused for an entry or a coordinate not finite (indexed over `m`'s entries, then `p`'s), a weight of
-    /// zero (the point lies at infinity), and a coordinate beyond the largest double.
+    /// The point `p` transformed: `m (p, 1)` folded as `Mat3.apply` folds it, but in `Exact.Wide`, so no
+    /// homogeneous coordinate over- or underflows, then each divided by the weight with one rounding
+    /// (`Exact.quotientOf`). Refused for an entry or a coordinate not finite (indexed over `m`'s entries, then
+    /// `p`'s), a weight that is exactly zero (the point lies at infinity), and a coordinate beyond the largest
+    /// double.
     let point (m: Mat3) (p: Vec2) : Result<Vec2, VectorError> =
         match
             Array.append (Mat3.toArray m) [| p.X; p.Y |]
@@ -110,12 +125,12 @@ module Transform2 =
         with
         | Some i -> Error(VectorError.NotFinite i)
         | None ->
-            let h = Mat3.apply m { X = p.X; Y = p.Y; Z = 1.0 }
+            let h = Exact.wideApply 3 (Mat3.toArray m) [| p.X; p.Y; 1.0 |]
 
-            if h.Z = 0.0 then
+            if Exact.isZero h[2] then
                 Error VectorError.PointAtInfinity
             else
-                let x, y = h.X / h.Z, h.Y / h.Z
+                let x, y = Exact.quotientOf h[0] h[2], Exact.quotientOf h[1] h[2]
 
                 if not (Exact.finite x) then
                     Error(VectorError.PointOutOfRange 0)
@@ -192,9 +207,33 @@ module Transform3 =
             M20 = zx
             M21 = zy }
 
+    /// `s` made perpendicular to the unit `f`: unchanged where `|s · f| ≤ 2⁻⁵⁰`, otherwise `s − (s · f) f`
+    /// normalised, at most three times. `None` where `s` lies along `f` or does not settle.
+    let private perpendicular (f: Vec3) (s: Vec3) : Vec3 option =
+        let mutable current = Some s
+        let mutable settled = None
+        let mutable tries = 0
+
+        while settled.IsNone && current.IsSome && tries <= 3 do
+            let v = current.Value
+            let d = Vec3.dot v f
+
+            if Exact.magnitude d <= Exact.pow2 -50 then
+                settled <- Some v
+            elif tries = 3 then
+                current <- None
+            else
+                current <- Vec3.normalise (Vec3.sub v (Vec3.scale d f)) |> Result.toOption
+
+            tries <- tries + 1
+
+        settled
+
     /// The view from `eye` towards `target` with `up` above: right-handed, the camera looking down `−Z` with
     /// `Y` up. Its rows are `s`, `u` and `−f`, with `f` the unit vector from the eye to the target (formed from
-    /// halves where the difference overflows), `s = f × up` normalised and `u = s × f`; its last column takes
+    /// halves where the difference overflows), `s = f × up` normalised (with `up` first scaled exactly by a power
+    /// of two to a largest magnitude in `[1, 2)`, so a small `up` keeps its digits) and made perpendicular to
+    /// `f` again where `|s · f|` exceeds `2⁻⁵⁰` (an `up` nearly along the view), and `u = s × f`; its last column takes
     /// the eye to the origin, `(−s·eye, −u·eye, f·eye)`. Refused for a coordinate not finite (indexed over
     /// `eye`, `target`, `up`), an eye at its target or an `up` parallel to the view or zero, and an entry beyond
     /// the largest double.
@@ -215,9 +254,26 @@ module Transform3 =
             match Vec3.normalise d with
             | Error _ -> Error VectorError.DegenerateView
             | Ok f ->
-                match Vec3.normalise (Vec3.cross f up) with
-                | Error _ -> Error VectorError.DegenerateView
-                | Ok s ->
+                // `up` scaled exactly to a largest magnitude in `[1, 2)`, so its components keep their digits
+                // in `f × up`; the side axis then made perpendicular to `f` again where the cross product of
+                // a nearly parallel `up` lost that.
+                let largest =
+                    max (Exact.magnitude up.X) (max (Exact.magnitude up.Y) (Exact.magnitude up.Z))
+
+                let k = Exact.unitScale largest
+
+                let lifted: Vec3 =
+                    { X = Exact.scaleBy k up.X
+                      Y = Exact.scaleBy k up.Y
+                      Z = Exact.scaleBy k up.Z }
+
+                match
+                    Vec3.normalise (Vec3.cross f lifted)
+                    |> Result.toOption
+                    |> Option.bind (perpendicular f)
+                with
+                | None -> Error VectorError.DegenerateView
+                | Some s ->
                     let u = Vec3.cross s f
 
                     ranged
@@ -264,7 +320,11 @@ module Transform3 =
 
                 ranged
                     true
-                    { M00 = f / aspect
+                    { M00 =
+                        if Exact.finite f then
+                            f / aspect
+                        else
+                            Exact.toFloat (Exact.wDiv (Exact.wDiv (Exact.wide c) (Exact.wide s)) (Exact.wide aspect))
                       M10 = 0.0
                       M20 = 0.0
                       M30 = 0.0
@@ -282,9 +342,10 @@ module Transform3 =
                       M33 = 0.0 }
 
     /// The orthographic projection of the box `[left, right] × [bottom, top]` onto `[−1, 1]²`, the planes
-    /// `z = −near` and `z = −far` mapped to depths 0 and 1. Each extent is formed from halves
-    /// (`right/2 − left/2`), which no finite bounds overflow, and each entry is one quotient. Refused for a
-    /// bound not finite, equal bounds, and an entry not finite or below the least normal double.
+    /// `z = −near` and `z = −far` mapped to depths 0 and 1: each entry one quotient of the bounds' sum or
+    /// difference (`1 / (near − far)` and `near / (near − far)` for depth), formed from their halves where the
+    /// sum or the difference overflows. Refused for a bound not finite, equal bounds, and an entry not finite
+    /// or below the least normal double.
     let orthographic
         (left: float)
         (right: float)
@@ -307,23 +368,32 @@ module Transform3 =
             if left = right || bottom = top || near = far then
                 Error VectorError.DegenerateVolume
             else
-                let hw = 0.5 * right - 0.5 * left
-                let hh = 0.5 * top - 0.5 * bottom
-                let hd = 0.5 * near - 0.5 * far
+                let sx, tx = Entries.extent left right
+                let sy, ty = Entries.extent bottom top
+                let d = near - far
+
+                let sz, tz =
+                    if Exact.finite d then
+                        1.0 / d, near / d
+                    else
+                        let hd = 0.5 * near - 0.5 * far
+                        0.5 / hd, (0.5 * near) / hd
 
                 ranged
                     true
                     { Mat4.identity with
-                        M00 = 1.0 / hw
-                        M11 = 1.0 / hh
-                        M22 = 0.5 / hd
-                        M03 = -(0.5 * right + 0.5 * left) / hw
-                        M13 = -(0.5 * top + 0.5 * bottom) / hh
-                        M23 = (0.5 * near) / hd }
+                        M00 = sx
+                        M11 = sy
+                        M22 = sz
+                        M03 = tx
+                        M13 = ty
+                        M23 = tz }
 
-    /// The point `p` transformed: `m (p, 1)` as `Mat4.apply` forms it, divided by the weight it lands with.
-    /// Refused for an entry or a coordinate not finite (indexed over `m`'s entries, then `p`'s), a weight of
-    /// zero (the point lies at infinity), and a coordinate beyond the largest double.
+    /// The point `p` transformed: `m (p, 1)` folded as `Mat4.apply` folds it, but in `Exact.Wide`, so no
+    /// homogeneous coordinate over- or underflows, then each divided by the weight with one rounding
+    /// (`Exact.quotientOf`). Refused for an entry or a coordinate not finite (indexed over `m`'s entries, then
+    /// `p`'s), a weight that is exactly zero (the point lies at infinity), and a coordinate beyond the largest
+    /// double.
     let point (m: Mat4) (p: Vec3) : Result<Vec3, VectorError> =
         match
             Array.append (Mat4.toArray m) [| p.X; p.Y; p.Z |]
@@ -331,12 +401,12 @@ module Transform3 =
         with
         | Some i -> Error(VectorError.NotFinite i)
         | None ->
-            let h = Mat4.apply m { X = p.X; Y = p.Y; Z = p.Z; W = 1.0 }
+            let h = Exact.wideApply 4 (Mat4.toArray m) [| p.X; p.Y; p.Z; 1.0 |]
 
-            if h.W = 0.0 then
+            if Exact.isZero h[3] then
                 Error VectorError.PointAtInfinity
             else
-                let c = [| h.X / h.W; h.Y / h.W; h.Z / h.W |]
+                let c = Array.init 3 (fun i -> Exact.quotientOf h[i] h[3])
 
                 match c |> Array.tryFindIndex (fun x -> not (Exact.finite x)) with
                 | Some i -> Error(VectorError.PointOutOfRange i)

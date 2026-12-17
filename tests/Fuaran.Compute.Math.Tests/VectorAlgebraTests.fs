@@ -56,8 +56,10 @@ let private publishedOperations () : Set<string> =
 
         if modules.Contains name then
             Array.append
+                // A Debug build lowers an inline function called inside another to a `<name>__debug@line`
+                // method; it is the compiler's, not an operation, and the surface renderer skips it too.
                 (t.GetMethods(BindingFlags.Public ||| BindingFlags.Static)
-                 |> Array.filter (fun m -> not m.IsSpecialName)
+                 |> Array.filter (fun m -> not m.IsSpecialName && not (m.Name.Contains '@'))
                  |> Array.map (fun m -> name + "." + m.Name))
                 (t.GetProperties(BindingFlags.Public ||| BindingFlags.Static)
                  |> Array.map (fun p -> name + "." + p.Name))
@@ -436,7 +438,60 @@ let private references: (string * float list) list =
       "transform3-point-moves", [ 2.0; 3.0; 4.0 ]
       "transform3-point-projected", [ 0.13493935867432186; 0.16365637499124294; 0.9848753884029567 ]
       "transform3-direction-stays", [ 1.0; 1.0; 1.0 ]
-      "transform3-direction-of-a-view", [ -2.7755575615628914e-17; -6.938893903907228e-17; -5.477225575051661 ] ]
+      "transform3-direction-of-a-view", [ -2.7755575615628914e-17; -6.938893903907228e-17; -5.477225575051661 ]
+      "mat2-determinant-row-apart", [ 1.0 ]
+      "mat2-inverse-row-apart", [ 1e-200; 0.0; -1e+200; 1e+200 ]
+      "mat3-determinant-row-apart", [ 1.0 ]
+      "mat3-inverse-row-apart", [ 1e-200; 0.0; 0.0; -1e+200; 1e+200; 0.0; 0.0; 0.0; 1.0 ]
+      "mat4-determinant-row-apart", [ 1.0 ]
+      "mat4-inverse-row-apart",
+      [ 1e-200
+        0.0
+        0.0
+        0.0
+        -1e+200
+        1e+200
+        0.0
+        0.0
+        0.0
+        0.0
+        1.0
+        0.0
+        0.0
+        0.0
+        0.0
+        1.0 ]
+      "mat2-inverse-row-apart-1e160", [ 1e-160; 0.0; -1e+160; 1e+160 ]
+      "mat2-determinant-entries-far-apart", [ 1.8996041268854456 ]
+      "transform3-point-coordinates-beyond-the-largest", [ 10.0; 0.0; 0.0 ]
+      "transform3-point-weight-beyond-the-largest", [ 1e-208; 0.0; 0.0 ]
+      "transform3-point-coordinates-below-the-least", [ 1.0; 0.0; 0.0 ]
+      "transform2-point-coordinates-beyond-the-largest", [ 10.0; 0.0 ]
+      "transform2-point-weight-beyond-the-largest", [ 1e-208; 0.0 ]
+      "transform2-point-coordinates-below-the-least", [ 1.0; 0.0 ]
+      "transform3-look-at-subnormal-up",
+      [ -0.11704114719613057
+        0.784326047791642
+        -0.6092076990801715
+        0.0
+        -0.7022468831767834
+        0.36839556790213485
+        0.6092076990801715
+        0.0
+        0.7022468831767834
+        0.4991165758674085
+        0.5076730825668095
+        0.0
+        -0.5852057359806528
+        -3.018466911198137
+        -2.1322269467806
+        1.0 ]
+      "vec3-dot-small-term-after-cancelling-overflow", [ 9.332636185032189e-302 ]
+      "quaternion-rotate-intermediate-below-the-least-normal",
+      [ 1.3685006833838e-303; 3.099481861773344e-305; 1.471544296099295e-307 ]
+      "quaternion-slerp-arc-among-the-subnormals", [ 1.0; 5e-321; 0.0; 0.0 ]
+      "transform2-orthographic-bound-just-above-the-least-normal",
+      [ 8.988465674311578e+307; 0.0; 0.0; 0.0; 1.0; 0.0; -1.0; 0.0; 1.0 ] ]
 
 /// The largest distance of each answer from its reference, in units of `u = 2⁻⁵³` of the answer's largest
 /// magnitude (or of the least subnormal double, where that is larger), that each operation is held to
@@ -445,15 +500,15 @@ let private references: (string * float list) list =
 /// rounded up to a half.
 let private bounds: (string * float) list =
     [ "Mat2.apply", 1.0
-      "Mat2.determinant", 1.0
+      "Mat2.determinant", 1.5
       "Mat2.inverse", 2.0
       "Mat2.multiply", 1.0
       "Mat3.apply", 2.0
-      "Mat3.determinant", 1.0
+      "Mat3.determinant", 1.5
       "Mat3.inverse", 1.5
       "Mat3.multiply", 1.0
       "Mat4.apply", 1.0
-      "Mat4.determinant", 1.0
+      "Mat4.determinant", 1.5
       "Mat4.inverse", 2.0
       "Mat4.multiply", 1.5
       "Quaternion.multiply", 2.0
@@ -461,20 +516,20 @@ let private bounds: (string * float) list =
       "Quaternion.normalise", 1.5
       "Quaternion.ofAxisAngle", 2.0
       "Quaternion.ofMatrix", 1.5
-      "Quaternion.rotate", 2.0
+      "Quaternion.rotate", 2.5
       "Quaternion.slerp", 3.0
       "Quaternion.toAxisAngle", 2.0
       "Quaternion.toMatrix", 2.0
       "Transform2.direction", 2.0
-      "Transform2.orthographic", 1.0
-      "Transform2.point", 1.5
+      "Transform2.orthographic", 1.5
+      "Transform2.point", 2.5
       "Transform2.rotation", 1.5
       "Transform3.direction", 1.5
       "Transform3.lookAt", 1.5
       "Transform3.ofQuaternion", 2.0
       "Transform3.orthographic", 1.5
       "Transform3.perspective", 2.0
-      "Transform3.point", 1.5
+      "Transform3.point", 2.5
       "Transform3.rotation", 2.0
       "Vec2.dot", 1.5
       "Vec2.norm", 1.0

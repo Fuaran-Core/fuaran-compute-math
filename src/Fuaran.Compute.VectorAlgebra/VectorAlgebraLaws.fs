@@ -213,33 +213,67 @@ module VectorAlgebraLaws =
               "transpose twice", sameBits (Mat4.toArray (Mat4.transpose (Mat4.transpose m))) (Mat4.toArray m)
               "the identity", sameBits (Mat4.toArray (Mat4.multiply m Mat4.identity)) (Mat4.toArray m)
               "the identity on the left", sameBits (Mat4.toArray (Mat4.multiply Mat4.identity m)) (Mat4.toArray m)
+              "the guards' bounds are their powers of two, on both sides",
+              bits Exact.ModerateSquare = bits (Exact.pow2 -1022)
+              && bits Exact.TameLeastSquare = bits (Exact.pow2 -400)
+              && bits Exact.TameMostSquare = bits (Exact.pow2 400)
+              && Exact.moderate (Exact.pow2 -511)
+              && not (Exact.moderate (Exact.pow2 -511 - Exact.pow2 -564))
+              && Exact.tame (Exact.pow2 -200)
+              && not (Exact.tame (Exact.pow2 -200 - Exact.pow2 -253))
+              && Exact.tame (Exact.pow2 200)
+              && not (Exact.tame (Exact.pow2 200 + Exact.pow2 148))
               "the array and back",
               (match Mat4.ofArray (Mat4.toArray m) with
                | Ok back -> sameBits (Mat4.toArray back) (Mat4.toArray m)
                | Error _ -> false) ]
 
-    // ---- 3. an overflowing product answers the true sum's image -----------------------------------------
+    // ---- 3. a sum of products answers its value with an unbounded exponent, rounded once --------------
 
-    /// Operands in `[−8, 8]` lifted by `2⁵²⁰` and `2⁵⁰⁰`: their products overflow, and each answer must be the
-    /// unlifted answer times `2¹⁰²⁰` (an infinity exactly where that is), never a NaN.
-    let private overflowAnswersTheImage (g: Rng.Stream) : string option =
-        let small () = 8.0 * signed g
-        let lift k (x: float) = x * Exact.pow2 k
-        let image (x: float) = Exact.ldexp x 1020
-        let a, b = vec3 g |> Vec3.scale 8.0, vec3 g |> Vec3.scale 8.0
-        let la, lb = Vec3.scale (Exact.pow2 520) a, Vec3.scale (Exact.pow2 500) b
+    /// The image of each entry of `xs` under `2^(shift i)`, placed once (`Exact.ldexp`).
+    let private images (shift: int -> int) (xs: float[]) : float[] =
+        xs |> Array.mapi (fun i x -> Exact.ldexp x (shift i))
 
-        let p: Quaternion =
-            { W = small ()
-              X = small ()
-              Y = small ()
-              Z = small () }
+    let private lift (k: int) (x: float) : float = Exact.ldexp x k
 
-        let q: Quaternion =
-            { W = small ()
-              X = small ()
-              Y = small ()
-              Z = small () }
+    /// Operands with moderate components (`[2⁻²⁰, 1]` times up to eight), whose products and sums stay in the
+    /// normal range, scaled by powers of two from `2⁻¹⁰⁰⁰` to `2¹⁰⁰⁰` so that their products, partial sums and
+    /// answers leave the range at either end: each answer must be the moderate answer's image, placed once,
+    /// bit for bit (an infinity exactly where the image is one, a subnormal rounded once, a zero only below
+    /// half the least subnormal), never a NaN and never a small term lost. The dot product's components are
+    /// scaled apart (`aᵢ 2^kᵢ` with `bᵢ 2^(s − kᵢ)`), the matrix product's rows, inner index and columns apart
+    /// (`(D₁ A D)(D⁻¹ B D₂) = D₁ (A B) D₂`), so a component's products leave the range while others do not.
+    let private sumsOfProductsAreImages (g: Rng.Stream) : string option =
+        let drawn () = 8.0 * moderate g
+
+        let vec () : Vec3 =
+            { X = drawn ()
+              Y = drawn ()
+              Z = drawn () }
+
+        let quat () : Quaternion =
+            { W = drawn ()
+              X = drawn ()
+              Y = drawn ()
+              Z = drawn () }
+
+        let a, b = vec (), vec ()
+        let s = between g -1100 1100
+        let ks = Array.init 3 (fun _ -> between g (max -900 (s - 900)) (min 900 (s + 900)))
+
+        let sa: Vec3 =
+            { X = lift ks[0] a.X
+              Y = lift ks[1] a.Y
+              Z = lift ks[2] a.Z }
+
+        let sb: Vec3 =
+            { X = lift (s - ks[0]) b.X
+              Y = lift (s - ks[1]) b.Y
+              Z = lift (s - ks[2]) b.Z }
+
+        let ka, kb = between g -1000 1000, between g -1000 1000
+        let la, lb = Vec3.scale (Exact.pow2 ka) a, Vec3.scale (Exact.pow2 kb) b
+        let p, q = quat (), quat ()
 
         let lq (k: int) (x: Quaternion) : Quaternion =
             { W = lift k x.W
@@ -247,30 +281,70 @@ module VectorAlgebraLaws =
               Y = lift k x.Y
               Z = lift k x.Z }
 
-        let ma =
-            Mat4.ofArray (Array.init 16 (fun _ -> small ()))
-            |> Result.defaultValue Mat4.identity
+        let ma = Mat4.ofEntries (Array.init 16 (fun _ -> drawn ()))
+        let mb = Mat4.ofEntries (Array.init 16 (fun _ -> drawn ()))
+        let rows = Array.init 4 (fun _ -> between g -560 560)
+        // The vector's power from 2⁻¹¹⁰⁰ to 2¹¹⁰⁰, so a matrix applied to it has products and answers beyond
+        // either end; the inner index's powers keep each scaled component a normal double.
+        let j = between g -1100 1100
 
-        let mb =
-            Mat4.ofArray (Array.init 16 (fun _ -> small ()))
-            |> Result.defaultValue Mat4.identity
+        let inner =
+            Array.init 4 (fun _ -> between g (max -300 (j - 1000)) (min 300 (j + 1000)))
+
+        let cols = Array.init 4 (fun _ -> between g -560 560)
+
+        let sma =
+            Mat4.ofEntries (Mat4.toArray ma |> Array.mapi (fun i x -> lift (rows[i % 4] + inner[i / 4]) x))
+
+        let smb =
+            Mat4.ofEntries (Mat4.toArray mb |> Array.mapi (fun i x -> lift (cols[i / 4] - inner[i % 4]) x))
+
+        let v4: Vec4 =
+            { X = drawn ()
+              Y = drawn ()
+              Z = drawn ()
+              W = drawn () }
+
+
+        let sv: Vec4 =
+            { X = lift (j - inner[0]) v4.X
+              Y = lift (j - inner[1]) v4.Y
+              Z = lift (j - inner[2]) v4.Z
+              W = lift (j - inner[3]) v4.W }
+
+        let kq, kv = between g -545 545, between g -300 300
+        let v = vec ()
+        let rv = Quaternion.rotate p v
+        let w4 (x: Vec4) = [| x.X; x.Y; x.Z; x.W |]
 
         firstFailure
-            [ "dot", bits (Vec3.dot la lb) = bits (image (Vec3.dot a b))
-              "cross", sameBits (v3 (Vec3.cross la lb)) (v3 (Vec3.cross a b) |> Array.map image)
-              "quaternion product",
+            [ "the dot product, components apart", bits (Vec3.dot sa sb) = bits (lift s (Vec3.dot a b))
+              "the dot product, scaled", bits (Vec3.dot la lb) = bits (lift (ka + kb) (Vec3.dot a b))
+              "the cross product", sameBits (v3 (Vec3.cross la lb)) (images (fun _ -> ka + kb) (v3 (Vec3.cross a b)))
+              "the quaternion product",
               sameBits
-                  (q4 (Quaternion.multiply (lq 520 p) (lq 500 q)))
-                  (q4 (Quaternion.multiply p q) |> Array.map image)
-              "matrix product",
+                  (q4 (Quaternion.multiply (lq ka p) (lq kb q)))
+                  (images (fun _ -> ka + kb) (q4 (Quaternion.multiply p q)))
+              "the matrix product, rows, inner index and columns apart",
               sameBits
-                  (Mat4.toArray (Mat4.multiply (Mat4.scale (Exact.pow2 520) ma) (Mat4.scale (Exact.pow2 500) mb)))
-                  (Mat4.toArray (Mat4.multiply ma mb) |> Array.map image) ]
+                  (Mat4.toArray (Mat4.multiply sma smb))
+                  (images (fun i -> rows[i % 4] + cols[i / 4]) (Mat4.toArray (Mat4.multiply ma mb)))
+              "a matrix applied, rows and inner index apart",
+              sameBits (w4 (Mat4.apply sma sv)) (images (fun r -> rows[r] + j) (w4 (Mat4.apply ma v4)))
+              "the quaternion's matrix",
+              sameBits
+                  (Mat3.toArray (Quaternion.toMatrix (lq kq p)))
+                  (images (fun _ -> 2 * kq) (Mat3.toArray (Quaternion.toMatrix p)))
+              "a rotation",
+              sameBits
+                  (v3 (Quaternion.rotate (lq kq p) (Vec3.scale (Exact.pow2 kv) v)))
+                  (images (fun _ -> 2 * kq + kv) (v3 rv)) ]
 
     // ---- 4. the norm and the unit vector across the whole range ----------------------------------------
 
     /// `|2ᵏ v| = 2ᵏ |v|` and `unit (2ᵏ v) = unit v`, bit for bit, for `k` from −1000 to 1000 and components
-    /// within `2²⁰` of the largest; and the unit vector's norm within `8u` of one.
+    /// within `2²⁰` of the largest; the unit vector's norm within `8u` of one; and a unit vector's component
+    /// among the subnormals rounded once to its nearest step.
     let private normsScaleExactly (g: Rng.Stream) : string option =
         let v: Vec4 =
             { X = moderate g
@@ -281,46 +355,86 @@ module VectorAlgebraLaws =
         let k = between g -1000 1000
         let lifted = Vec4.scale (Exact.pow2 k) v
 
-        match Vec4.normalise v, Vec4.normalise lifted with
-        | Ok a, Ok b ->
+        // `(3·2ᵉ, 4·2ᵉ, T·2^(e−1074))`: its norm is `5·2ᵉ` exactly, so the third component of its unit vector is
+        // `T/5` steps of the least subnormal, which must be rounded ONCE, to the nearest step.
+        let e = between g 1 1000
+        let steps = 1L + int64 (uniform g * 1099511627775.0)
+
+        let small: Vec3 =
+            { X = 3.0 * Exact.pow2 e
+              Y = 4.0 * Exact.pow2 e
+              Z = Exact.ldexp (float steps) (e - 1074) }
+
+        let nearest = float ((2L * steps + 5L) / 10L) * Exact.pow2 -1074
+
+        match Vec4.normalise v, Vec4.normalise lifted, Vec3.normalise small with
+        | Ok a, Ok b, Ok c ->
             firstFailure
                 [ "the norm's image", bits (Vec4.norm lifted) = bits (Exact.ldexp (Vec4.norm v) k)
                   "the same unit vector", sameBits [| a.X; a.Y; a.Z; a.W |] [| b.X; b.Y; b.Z; b.W |]
-                  "a unit norm", Exact.magnitude (Vec4.norm a - 1.0) <= 8.0 * u ]
+                  "a unit norm", Exact.magnitude (Vec4.norm a - 1.0) <= 8.0 * u
+                  "a component among the subnormals rounded once", bits c.Z = bits nearest ]
         | _ -> Some "a moderate vector was refused"
 
-    // ---- 5. the determinant and the inverse on exact column scales ------------------------------------
+    // ---- 5. the determinant and the inverse on exact row and column scales ------------------------------
 
-    /// For `A` drawn and `D` a diagonal of powers `2^eⱼ`, `eⱼ` from −250 to 250: `det(A D) = det(A) · 2^Σeⱼ`
-    /// and `(A D)⁻¹ = D⁻¹ A⁻¹`, bit for bit, though the plain products of `A D` may leave the range; and a
-    /// permuted diagonal of `±m · 2^e`, `m` odd below eight, has its determinant exactly.
-    let private scalesAreExact (g: Rng.Stream) : string option =
-        let a =
-            Mat4.ofArray (Array.init 16 (fun _ -> signed g))
-            |> Result.defaultValue Mat4.identity
-
-        let e = Array.init 4 (fun _ -> between g -250 250)
-
-        let ad =
-            Mat4.ofArray (Mat4.toArray a |> Array.mapi (fun i x -> x * Exact.pow2 e[i / 4]))
-            |> Result.defaultValue a
-
-        let det = Mat4.determinant a
-
-        let normal (x: float) =
-            x = 0.0 || Exact.magnitude x >= Exact.leastNormal
+    /// For `A` of order `n` drawn with moderate entries and `D₁`, `D₂` diagonals of powers of two, the rows'
+    /// from `2⁻¹⁰⁰⁰` to `2¹⁰⁰⁰` and the columns' chosen so every entry of `D₁ A D₂` is a normal double:
+    /// `det(D₁ A D₂)` is `det A`'s image under `2^(Σ rows + Σ columns)` and `(D₁ A D₂)⁻¹ = D₂⁻¹ A⁻¹ D₁⁻¹`, entry
+    /// by entry, bit for bit, each placed as the image is: an infinity, a zero or `InverseOverflow` exactly where
+    /// the image is one, `Singular` only where `A` is. Entries of one column up to `2²⁰⁰⁰` apart lose nothing.
+    let private rowsAndColumnsApart
+        (g: Rng.Stream)
+        (n: int)
+        (det: float[] -> float)
+        (inverse: float[] -> Result<float[], VectorError>)
+        : string option =
+        let a = Array.init (n * n) (fun _ -> moderate g)
+        let rows = Array.init n (fun _ -> between g -1000 1000)
+        let lo, hi = -1000 - Array.min rows, 1000 - Array.max rows
+        let cols = Array.init n (fun _ -> between g (max -1000 lo) (min 1000 hi))
+        let scaled = a |> Array.mapi (fun i x -> lift (rows[i % n] + cols[i / n]) x)
+        let power = Array.fold (+) 0 rows + Array.fold (+) 0 cols
 
         let inverseHolds =
-            match Mat4.inverse a, Mat4.inverse ad with
-            | Ok ia, Ok iad ->
-                Array.forall2
-                    (fun (x: float) (index: int, y: float) ->
-                        let expected = Exact.ldexp x (-e[index % 4])
-                        not (normal expected && normal x) || bits expected = bits y)
-                    (Mat4.toArray ia)
-                    (Mat4.toArray iad |> Array.indexed)
+            match inverse a, inverse scaled with
+            | Ok ia, answer ->
+                let expected = ia |> Array.mapi (fun i x -> lift (-(cols[i % n] + rows[i / n])) x)
+
+                match expected |> Array.tryFindIndex (fun x -> not (Exact.finite x)), answer with
+                | Some i, Error(VectorError.InverseOverflow(r, c)) -> r = i % n && c = i / n
+                | None, Ok isa -> sameBits isa expected
+                | _ -> false
             | Error VectorError.Singular, Error VectorError.Singular -> true
             | _ -> false
+
+        firstFailure
+            [ sprintf "the order-%d determinant's image" n, bits (det scaled) = bits (lift power (det a))
+              sprintf "the order-%d inverse's image" n, inverseHolds ]
+
+    /// Law 5 at orders 2, 3 and 4, and a permuted diagonal of `±m · 2^e`, `m` odd below eight, whose
+    /// determinant is exact.
+    let private scalesAreExact (g: Rng.Stream) : string option =
+        let order2 =
+            rowsAndColumnsApart
+                g
+                2
+                (Mat2.ofEntries >> Mat2.determinant)
+                (Mat2.ofEntries >> Mat2.inverse >> Result.map Mat2.toArray)
+
+        let order3 =
+            rowsAndColumnsApart
+                g
+                3
+                (Mat3.ofEntries >> Mat3.determinant)
+                (Mat3.ofEntries >> Mat3.inverse >> Result.map Mat3.toArray)
+
+        let order4 =
+            rowsAndColumnsApart
+                g
+                4
+                (Mat4.ofEntries >> Mat4.determinant)
+                (Mat4.ofEntries >> Mat4.inverse >> Result.map Mat4.toArray)
 
         let perm = [| 0; 1; 2; 3 |]
 
@@ -354,13 +468,14 @@ module VectorAlgebraLaws =
         let exact =
             Exact.ldexp (parity * entries[0] * entries[1] * entries[2] * entries[3]) (Array.fold (+) 0 powers)
 
-        firstFailure
-            [ "the determinant's image",
-              not (normal det && normal (Exact.ldexp det (Array.fold (+) 0 e)))
-              || bits (Mat4.determinant ad) = bits (Exact.ldexp det (Array.fold (+) 0 e))
-              "the inverse's image", inverseHolds
-              "a permuted diagonal",
-              bits (Mat4.determinant (Mat4.ofArray diag |> Result.defaultValue Mat4.identity)) = bits exact ]
+        match order2, order3, order4 with
+        | Some why, _, _
+        | _, Some why, _
+        | _, _, Some why -> Some why
+        | None, None, None ->
+            firstFailure
+                [ "a permuted diagonal",
+                  bits (Mat4.determinant (Mat4.ofArray diag |> Result.defaultValue Mat4.identity)) = bits exact ]
 
     // ---- 6. a matrix times its inverse ----------------------------------------------------------------
 
@@ -458,7 +573,8 @@ module VectorAlgebraLaws =
 
     /// `slerp 0 a b` is `a` and `slerp 1 a b` is `±b` (the sign making `a · b` not negative), each within `8u`
     /// of the normalised quaternion; every answer is a unit within `8u`, on the shorter arc, at the fraction
-    /// `t` of the arc within `64u`.
+    /// `t` of the arc within `64u`; and across an arc among the subnormals the answer is at the fraction `t`
+    /// within two steps of the least subnormal.
     let private slerpLaws (g: Rng.Stream) : string option =
         let a, b, t = unitQuaternion g, unitQuaternion g, uniform g
 
@@ -479,10 +595,26 @@ module VectorAlgebraLaws =
             let s = Array.map2 (fun p q -> p + q) (q4 x) (q4 y) |> Exact.norm
             2.0 * Elementary.atan2 d s
 
-        match Quaternion.slerp 0.0 a b, Quaternion.slerp 1.0 a b, Quaternion.slerp t a b with
-        | Ok s0, Ok s1, Ok st ->
+        // `(1, d, 0, 0)` and the identity, `d` from `2⁻⁶⁰` down among the subnormals: the arc is `2d`, and the
+        // answer is `(1, (1 − t) d, 0, 0)` to within the sines' `φ²`, so within two steps of the least subnormal
+        // and `8u` of `(1 − t) d`, however small the arc.
+        let d = Exact.ldexp (1.0 + uniform g) (-(between g 60 1074))
+        let tiny: Quaternion = { W = 1.0; X = d; Y = 0.0; Z = 0.0 }
+        let along = (1.0 - t) * d
+
+        match
+            Quaternion.slerp 0.0 a b,
+            Quaternion.slerp 1.0 a b,
+            Quaternion.slerp t a b,
+            Quaternion.slerp t tiny Quaternion.identity
+        with
+        | Ok s0, Ok s1, Ok st, Ok sn ->
             firstFailure
-                [ "at zero", largest (Array.map2 (fun x y -> x - y) (q4 s0) (q4 a)) <= 8.0 * u
+                [ "the fraction of a tiny arc",
+                  Exact.magnitude (sn.W - 1.0) <= 8.0 * u
+                  && Exact.magnitude (sn.X - along)
+                     <= 2.0 * Exact.pow2 -1074 + 8.0 * u * Exact.magnitude along
+                  "at zero", largest (Array.map2 (fun x y -> x - y) (q4 s0) (q4 a)) <= 8.0 * u
                   "at one", largest (Array.map2 (fun x y -> x - y) (q4 s1) (q4 bb)) <= 8.0 * u
                   "a unit", Exact.magnitude (Quaternion.norm st - 1.0) <= 8.0 * u
                   "the shorter arc", dot st a >= 0.0 || dot st bb >= 0.0
@@ -578,17 +710,149 @@ module VectorAlgebraLaws =
               "the perspective depths", depths
               "the orthographic box", box ]
 
+    // ---- 11. a point's homogeneous coordinates across the whole range ---------------------------------
+
+    /// For `M` and `p` moderate: `point (K M L) (L⁻¹ p)`, with `K` a diagonal of powers of two on the rows, the
+    /// weight's from `2⁻¹⁰⁰⁰` to `2¹⁰²⁰` and each other within `2²⁰⁰` of it, and `L` one on the coordinates, is
+    /// `point M p`'s image under `2^(k_r − k_w)` coordinate by coordinate, though the homogeneous coordinates
+    /// over- or underflow: bit for bit where the image is normal, within one subnormal step among the
+    /// subnormals (the quotient rounded once there, its image twice), `PointOutOfRange` naming the first
+    /// coordinate whose image is beyond the largest double. In the plane and in space.
+    let private pointsAreImages (g: Rng.Stream) : string option =
+        let drawn () = 8.0 * moderate g
+
+        let agrees (expected: float[]) (answer: Result<float[], VectorError>) =
+            match expected |> Array.tryFindIndex (fun x -> not (Exact.finite x)), answer with
+            | Some i, Error(VectorError.PointOutOfRange r) -> r = i
+            | None, Ok xs ->
+                Array.forall2
+                    (fun (e: float) (x: float) ->
+                        if Exact.magnitude e >= Exact.leastNormal || e = 0.0 then
+                            bits e = bits x
+                        else
+                            Exact.magnitude (e - x) <= Exact.pow2 -1074)
+                    expected
+                    xs
+            | _ -> false
+
+        let check (n: int) (point: float[] -> float[] -> Result<float[], VectorError>) =
+            // n is the matrix's order: n − 1 coordinates and the weight.
+            let m = Array.init (n * n) (fun _ -> drawn ())
+            let p = Array.init (n - 1) (fun _ -> drawn ())
+            // The weight's power anywhere from 2⁻¹⁰⁰⁰ to 2¹⁰²⁰, each coordinate's within 2²⁰⁰ of it, so the
+            // homogeneous coordinates over- and underflow together while their quotients stay in range; each
+            // column's power keeps every scaled entry a normal double.
+            let kw = between g -1000 1020
+
+            let k =
+                Array.init n (fun r ->
+                    if r = n - 1 then
+                        kw
+                    else
+                        max -1000 (min 1020 (kw + between g -200 200)))
+
+            let lo = -1000 - Array.min k
+            let hi = 1000 - Array.max k
+            let l = Array.init (n - 1) (fun _ -> between g (max -400 lo) (min 400 hi))
+
+            let km =
+                m
+                |> Array.mapi (fun i x ->
+                    let r, c = i % n, i / n
+                    lift (k[r] + (if c < n - 1 then l[c] else 0)) x)
+
+            let lp = p |> Array.mapi (fun i x -> lift (-l[i]) x)
+
+            match point m p with
+            | Ok x -> agrees (x |> Array.mapi (fun r v -> lift (k[r] - k[n - 1]) v)) (point km lp)
+            | Error VectorError.PointAtInfinity -> point km lp = Error VectorError.PointAtInfinity
+            | Error _ -> false
+
+        let plane (m: float[]) (p: float[]) =
+            Transform2.point (Mat3.ofEntries m) { X = p[0]; Y = p[1] }
+            |> Result.map (fun v -> [| v.X; v.Y |])
+
+        let space (m: float[]) (p: float[]) =
+            Transform3.point (Mat4.ofEntries m) { X = p[0]; Y = p[1]; Z = p[2] }
+            |> Result.map (fun v -> [| v.X; v.Y; v.Z |])
+
+        firstFailure [ "in the plane", check 3 plane; "in space", check 4 space ]
+
+    // ---- 12. a view's axes, whatever the size and direction of up -------------------------------------
+
+    /// `lookAt eye target (2ᵏ up)` is `lookAt eye target up`, bit for bit, for `k` from −1000 to 1000 and for
+    /// an `up` of small integers times the least subnormal; and with `up` within `2⁻⁶⁰` to `2⁻⁴⁰` of the view
+    /// direction, the side axis is perpendicular to the view within `2⁻⁵⁰`, and the three axes are unit and
+    /// perpendicular within `16u`.
+    let private viewsKeepTheirAxes (g: Rng.Stream) : string option =
+        let eye = vec3 g |> Vec3.scale 10.0
+        let target = Vec3.add eye (vec3 g)
+        let up = vec3 g
+        let k = between g -1000 1000
+
+        let small () = float (between g -7 7)
+
+        let ints: Vec3 =
+            { X = small ()
+              Y = small ()
+              Z = small () }
+
+        let same (a: Result<Mat4, VectorError>) (b: Result<Mat4, VectorError>) =
+            match a, b with
+            | Ok x, Ok y -> sameBits (Mat4.toArray x) (Mat4.toArray y)
+            | Error x, Error y -> x = y
+            | _ -> false
+
+        let along =
+            match Vec3.normalise (Vec3.sub target eye) with
+            | Ok f ->
+                let tilt = Exact.pow2 (-(between g 40 60))
+
+                let nudged =
+                    Vec3.add
+                        f
+                        { X = 0.0
+                          Y = tilt * signed g
+                          Z = tilt * signed g }
+
+                match Transform3.lookAt eye target nudged with
+                | Ok m ->
+                    let s: Vec3 = { X = m.M00; Y = m.M01; Z = m.M02 }
+                    let w: Vec3 = { X = m.M10; Y = m.M11; Z = m.M12 }
+                    let back: Vec3 = { X = m.M20; Y = m.M21; Z = m.M22 }
+
+                    Exact.magnitude (Vec3.dot s back) <= Exact.pow2 -50 + 4.0 * u
+                    && Exact.magnitude (Vec3.dot s w) <= 16.0 * u
+                    && Exact.magnitude (Vec3.dot w back) <= 16.0 * u
+                    && Exact.magnitude (Vec3.norm s - 1.0) <= 16.0 * u
+                    && Exact.magnitude (Vec3.norm w - 1.0) <= 16.0 * u
+                | Error VectorError.DegenerateView -> true
+                | Error _ -> false
+            | Error _ -> true
+
+        firstFailure
+            [ "up scaled by a power of two",
+              same (Transform3.lookAt eye target (Vec3.scale (Exact.pow2 k) up)) (Transform3.lookAt eye target up)
+              "up among the subnormals",
+              same
+                  (Transform3.lookAt eye target (Vec3.scale (Exact.pow2 -1074) ints))
+                  (Transform3.lookAt eye target ints)
+              "up nearly along the view", along ]
+
     /// The family, run at `count` iterations from `seed`.
     let laws (seed: int) (count: int) : (string * Result<unit, string>) list =
         [ "every refusal is reached by name, on both sides of each boundary", refusalsByName
           "the componentwise operations are one IEEE operation each, the transpose and the identity exact",
           componentwiseExact
-          "a product overflowing on finite operands answers the true sum's power-of-two image", overflowAnswersTheImage
+          "a sum of products answers its value with an unbounded exponent, rounded once, across the whole range",
+          sumsOfProductsAreImages
           "the norm and the unit vector scale exactly across the whole range", normsScaleExactly
-          "the determinant and the inverse are formed on exact column scales", scalesAreExact
+          "the determinant and the inverse are exact images under row and column scales", scalesAreExact
           "a matrix times its inverse is the identity within its bound", inverseIsInverse
           "a rotation by a quaternion, by its matrix and by its axis and angle agree", rotationsAgree
           "the quaternion product is associative and multiplies norms", productLaws
           "interpolation stays on the shorter arc at the fraction asked", slerpLaws
-          "points and directions transform apart, and the projections map their volumes", transformLaws ]
+          "points and directions transform apart, and the projections map their volumes", transformLaws
+          "a point is its quotient's image though its homogeneous coordinates leave the range", pointsAreImages
+          "a view keeps its axes whatever the size and direction of up", viewsKeepTheirAxes ]
         |> List.map (fun (name, body) -> name, law seed count body)
