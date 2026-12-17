@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Fuaran.Compute.Queueing</PackageId>
+    <Description>Fuaran.Compute.Queueing — pinned results for systems in which nobody waits: every state has room for everyone, so the answer is the distribution of the number in each state, not only its mean. One state with arrivals at a constant rate and stays of any distribution (M/G/∞): the number present is Poisson with mean the rate times the mean stay. An open network, consumers entering at constant rates, moving between states as a Markov chain says at the end of each stay and leaving through its ways out: each state's arrival rate from the external rates and the moves, by state elimination with no subtraction, and the number in each state an independent Poisson; a set of states nobody can leave is refused, naming it. A closed network of a fixed population: each state's long-run share its share of visits times its mean stay, the number in each state binomial and the numbers together multinomial, its probability formed as a product of binomial masses so a population of millions neither overflows nor underflows. Each stay is read only through its mean. Every refusal is named; each answer is byte-identical on .NET, under Fable and in every host that transcribes it, with no fused multiply-add and no host mathematics call. FSharp.Core, Fuaran.Compute.Probability and Fuaran.Compute.Distributions only; Fable-clean.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The queue, the open and the closed network, and their refusals (compute#4,
+         docs/decisions/D1000004.1.md). -->
+    <Compile Include="Queueing.fs" />
+    <!-- Every public operation's exactness class, as data. -->
+    <Compile Include="QueueingOperations.fs" />
+    <!-- The law family over the operations above. LAST: it reads all of them. -->
+    <Compile Include="QueueingLaws.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The chain a network moves over and its elimination, and the Poisson and binomial the number in a
+         state is. Nothing else of Compute, nothing of the substrate. -->
+    <ProjectReference Include="..\Fuaran.Compute.Probability\Fuaran.Compute.Probability.fsproj" />
+    <ProjectReference Include="..\Fuaran.Compute.Distributions\Fuaran.Compute.Distributions.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+  </ItemGroup>
+</Project>
