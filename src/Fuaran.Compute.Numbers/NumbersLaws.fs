@@ -103,6 +103,60 @@ module NumbersLaws =
 
     let private beyond (x: float) = System.Double.IsInfinity x
 
+    /// `x² + y² − 1` exactly, then rounded: each square as three exact products of Dekker's 26-bit halves, and
+    /// the seven terms distilled by Knuth's sum until a pass changes nothing, so the last is the exact sum to
+    /// within half a unit in its last place. Formed here in plain doubles, apart from the package's own sum.
+    let private unitDefect (x: float) (y: float) : float =
+        let split (v: float) =
+            let c = 134217729.0 * v
+            let h = c - (c - v)
+            struct (h, v - h)
+
+        let struct (xh, xl) = split x
+        let struct (yh, yl) = split y
+
+        let t = [| -1.0; xh * xh; 2.0 * xh * xl; xl * xl; yh * yh; 2.0 * yh * yl; yl * yl |]
+
+        let last = t.Length - 1
+        let mutable moving = true
+
+        while moving do
+            moving <- false
+
+            for i in 1..last do
+                let a = t[i]
+                let b = t[i - 1]
+                let s = a + b
+                let bb = s - a
+                let e = (a - (s - bb)) + (b - bb)
+
+                if s <> a || e <> b then
+                    moving <- true
+
+                t[i] <- s
+                t[i - 1] <- e
+
+        t[last]
+
+    /// `½ ln (1 + w)` for `|w| ≤ 2⁻¹⁹`, by its series to `w⁴`: within a unit of its true value.
+    let private halfLog1p (w: float) : float =
+        0.5 * (w - 0.5 * w * w + w * w * w / 3.0 - 0.25 * w * w * w * w)
+
+    /// Whether `x` agrees with `y`, an answer formed by another route, within `8u |y|` and a subnormal unit; an
+    /// infinity agrees only with an infinity of its sign or a value within `8u` of the largest double.
+    let private agrees (x: float) (y: float) : bool =
+        if beyond x || beyond y then
+            (x > 0.0) = (y > 0.0)
+            && (beyond x && beyond y || min (mag x) (mag y) >= largest * (1.0 - 8.0 * u))
+        else
+            mag (x - y) <= 8.0 * u * mag y + leastSubnormal
+
+    /// A real part `x` with `1416 ≤ |x| ≤ 1460`, of either sign: where `eˣ` is not the square of a normal
+    /// double's square, and on both sides of the reach.
+    let private farExponent (g: Rng.Stream) : float =
+        let x = 1416.0 + 44.0 * uniform g
+        if uniform g < 0.5 then (-x) else x
+
     // ---- every refusal, by name, on both sides of its boundary ------------------------------------------
 
     let private refusalsByName (_: Rng.Stream) : string option =
@@ -265,10 +319,15 @@ module NumbersLaws =
                   same sf.Re (image s.Re (e / 2)) && same sf.Im (image s.Im (e / 2)) ]
 
     /// The complex functions agree with one another and with their series: `√z² = z` within `8u |z|`;
-    /// `exp (log z) = z` within `64u |z|`; at `z = 1 + w`, `|w|` in `[2⁻⁴¹, 2⁻²⁰]`, `Re (log z)` within
-    /// `16u (|Re w| + |w|²)` of `Re (w − w²/2 + w³/3 − w⁴/4)` (where `|z|²` rounds to one, so a logarithm read
-    /// from the rounded `|z|²` would answer zero); the modulus within `4u` of the scaled form (whose own five roundings are most of that) `m √(1 + (n/m)²)`;
-    /// the conjugate of an argument gives the conjugate answer of `sqrt` and `log`, bit for bit.
+    /// `exp (log z) = z` within `64u |z|`. Near the unit circle `Re (log z)` is within `4u` of `½ ln (1 + w)` for
+    /// the exact `w = |z|² − 1` (`unitDefect`), at two draws: `z = 1 + t e^(iθ)`, `t` in `[2⁻⁴¹, 2⁻²⁰]`, where
+    /// `|z|²` rounds to one, so a logarithm read from the rounded `|z|²` would answer zero; and `x` uniform in
+    /// `[0, 1)` with `y` the double nearest `√(1 − x²)`, signs and order drawn, where `|z|² − 1`'s exact terms
+    /// cancel far below their own size. The modulus within `4u` of the scaled form (whose own five roundings are
+    /// most of that) `m √(1 + (n/m)²)`; the conjugate of an argument gives the conjugate answer of `sqrt` and
+    /// `log`, bit for bit. Beyond the reach of a squared exponential, `1416 ≤ |Re| ≤ 1460` with `Im` from
+    /// `2⁻¹⁰⁷⁴` up, each part of `exp z` agrees with `e^(Re/2)` times the part of `exp (Re/2 + i Im)`, formed as a
+    /// dual derivative (`agrees`).
     let private complexFunctions (g: Rng.Stream) : string option =
         let z = complexOf g
         let s = Complex.sqrt z
@@ -279,16 +338,35 @@ module NumbersLaws =
         let theta = 6.283185307179586 * uniform g
         let struct (sn, cs) = Elementary.sinCos theta
         let near: Complex = { Re = 1.0 + t * cs; Im = t * sn }
-        // `w` exactly: `near.Re − 1` is exact (Sterbenz).
-        let wr = near.Re - 1.0
-        let wi = near.Im
-        let w2r = wr * wr - wi * wi
-        let w2i = 2.0 * wr * wi
-        let w3r = w2r * wr - w2i * wi
-        let w3i = w2r * wi + w2i * wr
-        let w4r = w3r * wr - w3i * wi
-        let series = wr - 0.5 * w2r + w3r / 3.0 - 0.25 * w4r
         let ln1 = (Complex.log near).Re
+        let nearTrue = halfLog1p (unitDefect near.Re near.Im)
+        let x = uniform g
+        let y = sqrt ((1.0 - x) * (1.0 + x))
+        let sx = if uniform g < 0.5 then (-x) else x
+        let sy = if uniform g < 0.5 then (-y) else y
+
+        let circle: Complex =
+            if uniform g < 0.5 then
+                { Re = sx; Im = sy }
+            else
+                { Re = sy; Im = sx }
+
+        let circleLog = (Complex.log circle).Re
+        let circleTrue = halfLog1p (unitDefect x y)
+        let fx = farExponent g
+
+        let fy =
+            if fx > 0.0 then
+                Binary.ldexp (1.0 + uniform g) (-(between g 919 1074))
+            else
+                moderate g
+
+        let far = Complex.exp { Re = fx; Im = fy }
+        let half = Complex.exp { Re = 0.5 * fx; Im = fy }
+
+        let twice (part: float) =
+            (Dual.exp { Value = 0.5 * fx; Derivative = part }).Derivative
+
         let big = max (mag z.Re) (mag z.Im)
         let small = min (mag z.Re) (mag z.Im)
         let r = small / big
@@ -301,7 +379,11 @@ module NumbersLaws =
         firstFailure
             [ "√z squared is z", cmag (Complex.sub back z) <= 8.0 * u * size
               "exp (log z) is z", cmag (Complex.sub ez z) <= 64.0 * u * size
-              "log near one keeps its relative accuracy", mag (ln1 - series) <= 16.0 * u * (mag wr + t * t)
+              "log near one keeps its relative accuracy", mag (ln1 - nearTrue) <= 4.0 * u * mag nearTrue
+              "log on the unit circle keeps its relative accuracy",
+              mag (circleLog - circleTrue) <= 4.0 * u * mag circleTrue + leastSubnormal
+              "exp beyond a squared exponential's reach is the two-step product",
+              agrees far.Re (twice half.Re) && agrees far.Im (twice half.Im)
               "the modulus is the scaled form", mag (Complex.modulus z - scaledForm) <= 4.0 * u * scaledForm
               "√ of the conjugate is the conjugate", same sc.Re s.Re && same sc.Im (-s.Im)
               "log of the conjugate is the conjugate", same lc.Re lz.Re && same lc.Im (-lz.Im) ]
@@ -314,7 +396,10 @@ module NumbersLaws =
     /// rules within `8u` of their terms; `sin² + cos²` has derivative zero within `4u |d|` and `exp (ln v)` has
     /// derivative `d` within `8u (1 + |ln v|) |d|` (the logarithm's absolute error is relative in its exponential). Across the range: `ln` and `divide` at a value scaled by `2ᵏ` and a
     /// derivative by `2ʲ`, `k, j` in `−1000 .. 1000`, answer the image of the moderate derivative bit for bit,
-    /// or `QuotientOverflow 1` exactly where the image is beyond the largest double.
+    /// or `QuotientOverflow 1` exactly where the image is beyond the largest double. Beyond the reach of a squared
+    /// exponential, `1416 ≤ |v| ≤ 1460` with `d` drawn so that the answer spans the largest double (`v > 0`) or
+    /// the subnormals (`v < 0`), `exp`'s derivative agrees with `e^(v/2) · (e^(v/2) d)`, two derivatives formed
+    /// within the squared exponential's reach (`agrees`): never an infinity or a zero the other route does not give.
     let private dualDerivatives (g: Rng.Stream) : string option =
         let v = moderate g
         let pos = mag v
@@ -369,6 +454,27 @@ module NumbersLaws =
             | Error _ -> false
 
         let quotientTerm = mag (dv * b.Value) + mag (v * b.Derivative)
+        let fv = farExponent g
+
+        let fd =
+            let m = 1.0 + uniform g
+
+            let size =
+                if fv > 0.0 then
+                    Binary.ldexp m (-(between g 1014 1074))
+                else
+                    Binary.ldexp m (between g 963 1023)
+
+            if uniform g < 0.5 then (-size) else size
+
+        let expAt (value: float) (derivative: float) =
+            (Dual.exp
+                { Value = value
+                  Derivative = derivative })
+                .Derivative
+
+        let farExp = expAt fv fd
+        let twoStep = expAt (0.5 * fv) (expAt (0.5 * fv) fd)
 
         firstFailure
             [ "exp's derivative", close ex.Derivative (Elementary.exp v * dv) (4.0 * u * mag (Elementary.exp v * dv))
@@ -387,7 +493,8 @@ module NumbersLaws =
               "exp (ln v) has derivative d",
               close round.Derivative dv (8.0 * u * (1.0 + mag (Elementary.ln pos)) * mag dv)
               "ln across the range is the image", rangeHeld farLn lnImage
-              "a reciprocal across the range is the image", rangeHeld farDiv divImage ]
+              "a reciprocal across the range is the image", rangeHeld farDiv divImage
+              "exp's derivative beyond a squared exponential's reach is the two-step product", agrees farExp twoStep ]
 
     // ---- polynomials ----------------------------------------------------------------------------------
 

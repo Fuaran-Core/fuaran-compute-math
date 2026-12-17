@@ -79,8 +79,11 @@ module Dual =
                       Derivative = Wide.toFloat derivative }
 
     /// `exp a` = `e^v + e^v · d ε`. The value is the pinned exponential; the derivative is `e^v` formed with no
-    /// range times `d`, rounded once, so it is answered where `e^v` itself underflows or overflows and the
-    /// product does not. With a part not finite, the plain formula's IEEE answer.
+    /// range for `|v| ≤ 1456` (`Wide.exp`) times `d`, rounded once, so it is answered where `e^v` itself
+    /// underflows or overflows and the product does not. Beyond `|v| = 1456` a non-zero derivative is an infinity
+    /// (`v > 0`) or a zero (`v < 0`) of `d`'s sign without the product being formed: no finite `d`, from
+    /// `2⁻¹⁰⁷⁴` to the largest double, brings it back (D1000007.1 item 5). With a part not finite, the plain
+    /// formula's IEEE answer.
     let exp (a: Dual) : Dual =
         let value = Elementary.exp a.Value
 
@@ -93,7 +96,7 @@ module Dual =
                 | Some e -> Wide.toFloat (Wide.mul e (w a.Derivative))
                 | None ->
                     if a.Derivative = 0.0 then
-                        0.0
+                        a.Derivative
                     elif a.Value > 0.0 then
                         (if a.Derivative < 0.0 then
                              Double.NegativeInfinity

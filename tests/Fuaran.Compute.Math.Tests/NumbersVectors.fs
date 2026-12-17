@@ -11,7 +11,8 @@ namespace Fuaran.Compute.Tests
 //  each side: complex quotients and moduli at both ends of the range (a
 //  quotient a scaled form would round to zero is answered), quotients rounded
 //  into the subnormals and beyond the largest double, a logarithm whose |z|²
-//  rounds to one, an exponential whose e^x alone overflows, dual reciprocals
+//  rounds to one or whose |z|² − 1 cancels, an exponential whose e^x alone
+//  overflows or underflows on each side of each reach, dual reciprocals
 //  of the least subnormal and of 2⁻¹⁰⁰⁰, a polynomial product whose partial
 //  sum passes the largest double, quotients by leading coefficients near
 //  either end, evaluation near a triple root, and rational functions at,
@@ -203,6 +204,22 @@ module NumbersVectors =
           unary "complex-exp-below-the-subnormals" "Complex.exp" Complex.exp (c (-800.0) 1.0)
           unary "complex-exp-far-beyond" "Complex.exp" Complex.exp (c 1500.0 0.0)
           unary "complex-exp-far-below" "Complex.exp" Complex.exp (c (-1500.0) (-1.0))
+          // `e¹⁴¹⁷` is beyond the largest double, and `e¹⁴¹⁷ · sin 2⁻¹⁰⁷⁴` is not.
+          unary "complex-exp-tiny-sine" "Complex.exp" Complex.exp (c 1417.0 leastSubnormal)
+          // Either side of `1454.2228`, beyond which `eˣ · 2⁻¹⁰⁷⁴` is beyond the largest double.
+          unary "complex-exp-below-the-overflow-reach" "Complex.exp" Complex.exp (c 1454.2227 leastSubnormal)
+          unary "complex-exp-above-the-overflow-reach" "Complex.exp" Complex.exp (c 1454.2228 leastSubnormal)
+          // Either side of `|Re| = 1456`, beyond which `e^Re` is not formed.
+          unary "complex-exp-at-the-reach" "Complex.exp" Complex.exp (c 1456.0 leastSubnormal)
+          unary "complex-exp-beyond-the-reach" "Complex.exp" Complex.exp (c 1456.0000000000002 leastSubnormal)
+          unary "complex-exp-at-the-negative-reach" "Complex.exp" Complex.exp (c (-1456.0) 1.0)
+          unary "complex-exp-beyond-the-negative-reach" "Complex.exp" Complex.exp (c (-1456.0000000000002) 1.0)
+          // Either side of `−1454.9159`, below which `eˣ` times the largest double is a zero; a cosine or sine
+          // is at most one, so both are zeros, and either side of `−745.1332`, where `eˣ · 1` is.
+          unary "complex-exp-above-the-underflow-reach" "Complex.exp" Complex.exp (c (-1454.9159) 1.0)
+          unary "complex-exp-below-the-underflow-reach" "Complex.exp" Complex.exp (c (-1454.916) 1.0)
+          unary "complex-exp-least-subnormal" "Complex.exp" Complex.exp (c (-745.13) 0.0)
+          unary "complex-exp-below-the-least-subnormal" "Complex.exp" Complex.exp (c (-745.14) 0.0)
           unary "complex-exp-not-finite" "Complex.exp" Complex.exp (c inf 0.0)
           unary "complex-log" "Complex.log" Complex.log (c 1.0 1.0)
           unary "complex-log-zero" "Complex.log" Complex.log (c 0.0 (-0.0))
@@ -211,6 +228,22 @@ module NumbersVectors =
           // `|z|² = 1 + 2⁻⁶⁰` rounds to one; `ln |z|` is `2⁻⁶¹`, not zero.
           unary "complex-log-modulus-rounding-to-one" "Complex.log" Complex.log (c 1.0 (pow2 (-30)))
           unary "complex-log-just-below-one" "Complex.log" Complex.log (c (1.0 - pow2 (-53)) 0.0)
+          // `|z|² − 1` near `2⁻⁸¹`, its four exact terms near `2⁻⁵⁴` cancelling: they are summed error-free.
+          unary
+              "complex-log-near-one-cancelling"
+              "Complex.log"
+              Complex.log
+              (c 0.9999998917043794 (-0.00046539362848724525))
+          unary
+              "complex-log-near-one-cancelling-small-angle"
+              "Complex.log"
+              Complex.log
+              (c 0.9999997792056179 0.0006645214183693217)
+          unary
+              "complex-log-near-one-cancelling-wide-angle"
+              "Complex.log"
+              Complex.log
+              (c 0.8716944745789568 0.49004973521931067)
           unary "complex-log-largest" "Complex.log" Complex.log (c largest largest)
           unary "complex-log-least-subnormal" "Complex.log" Complex.log (c leastSubnormal 0.0)
           unary "complex-log-not-finite" "Complex.log" Complex.log (c nan 0.0)
@@ -259,6 +292,25 @@ module NumbersVectors =
           // with no range, not from the subnormal.
           dual "dual-exp-subnormal-value" "Dual.exp" Dual.exp (d (-745.0) (pow2 1000))
           dual "dual-exp-zero-value" "Dual.exp" Dual.exp (d (-800.0) (pow2 1000))
+          // `e¹⁴¹⁷` and `e¹⁴⁴⁰` are beyond the largest double; times `2⁻¹⁰⁷⁴` they are not.
+          dual "dual-exp-least-subnormal-derivative" "Dual.exp" Dual.exp (d 1417.0 leastSubnormal)
+          dual "dual-exp-least-subnormal-derivative-1440" "Dual.exp" Dual.exp (d 1440.0 leastSubnormal)
+          // `e⁻¹⁴¹⁷` and `e⁻¹⁴⁴⁰` are below the least subnormal; times `10³⁰⁸` or `−10³⁰⁰` they are not.
+          dual "dual-exp-large-derivative" "Dual.exp" Dual.exp (d (-1417.0) 1e308)
+          dual "dual-exp-large-derivative-1440" "Dual.exp" Dual.exp (d (-1440.0) 1e308)
+          dual "dual-exp-large-negative-derivative" "Dual.exp" Dual.exp (d (-1417.0) (-1e300))
+          // Either side of `1454.2228`, beyond which `eˣ · 2⁻¹⁰⁷⁴` is beyond the largest double.
+          dual "dual-exp-below-the-overflow-reach" "Dual.exp" Dual.exp (d 1454.2227 leastSubnormal)
+          dual "dual-exp-above-the-overflow-reach" "Dual.exp" Dual.exp (d 1454.2228 leastSubnormal)
+          // Either side of `−1454.9159`, below which `eˣ` times the largest double is a zero.
+          dual "dual-exp-above-the-underflow-reach" "Dual.exp" Dual.exp (d (-1454.9159) largest)
+          dual "dual-exp-below-the-underflow-reach" "Dual.exp" Dual.exp (d (-1454.916) largest)
+          // Either side of `|v| = 1456`, beyond which `e^v` is not formed.
+          dual "dual-exp-at-the-reach" "Dual.exp" Dual.exp (d 1456.0 leastSubnormal)
+          dual "dual-exp-beyond-the-reach" "Dual.exp" Dual.exp (d 1456.0000000000002 leastSubnormal)
+          dual "dual-exp-at-the-negative-reach" "Dual.exp" Dual.exp (d (-1456.0) largest)
+          dual "dual-exp-beyond-the-negative-reach" "Dual.exp" Dual.exp (d (-1456.0000000000002) (-largest))
+          dual "dual-exp-beyond-the-reach-zero-derivative" "Dual.exp" Dual.exp (d 1500.0 (-0.0))
           dual "dual-exp-not-finite" "Dual.exp" Dual.exp (d nan 1.0)
           dualChecked "dual-ln" "Dual.ln" Dual.ln (d 1.0 1.0)
           dualChecked "dual-ln-zero" "Dual.ln" Dual.ln (d 0.0 1.0)
@@ -516,8 +568,9 @@ module NumbersVectors =
         + "its numerator and denominator. Each vector answers `{ verdict: ok, answer }` or `{ verdict: refused, "
         + "error }` with the refusal's name and its fields. Every refusal appears by name, and every range "
         + "boundary with a vector on each side: complex quotients and moduli at both ends of the range, quotients "
-        + "into the subnormals and beyond the largest double, a logarithm whose |z|^2 rounds to one, an "
-        + "exponential whose e^x alone overflows, dual reciprocals of the least subnormal and of 2^-1000, a "
+        + "into the subnormals and beyond the largest double, a logarithm whose |z|^2 rounds to one or whose "
+        + "|z|^2 - 1 cancels, an exponential whose e^x alone overflows or underflows on each side of each reach, "
+        + "dual reciprocals of the least subnormal and of 2^-1000, a "
         + "polynomial product whose partial sum passes the largest double, quotients by leading coefficients "
         + "near either end, evaluation near a triple root, and rational functions at, beside and near a pole. "
         + "Every cell is compared byte for byte on .NET and under node."

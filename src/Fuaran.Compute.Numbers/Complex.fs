@@ -121,10 +121,11 @@ module Complex =
     let argument (z: Complex) : float = Elementary.atan2 z.Im z.Re
 
     /// The exponential, `e^Re (cos Im + i sin Im)`: the pinned sine and cosine of `Im`, and `e^Re` formed with no
-    /// range (the pinned exponential, or the square of the pinned exponential of `Re / 2` where `|Re| > 708`),
-    /// each part one wide product rounded once. A part is an infinity of its sign only where its true value is
-    /// beyond the largest double, and a zero of its sign below half the least subnormal. NaN in both parts for a
-    /// part not finite.
+    /// range for `|Re| ≤ 1456` (`Wide.exp`), each part one wide product rounded once. A part is an infinity of its
+    /// sign only where its true value is beyond the largest double, and a zero of its sign at or below half the
+    /// least subnormal. Beyond `|Re| = 1456` every non-zero part is that infinity or zero without the product
+    /// being formed: no finite non-zero cosine or sine, the least being `sin 2⁻¹⁰⁷⁴ = 2⁻¹⁰⁷⁴`, brings it back
+    /// (D1000007.1 item 5). NaN in both parts for a part not finite.
     let exp (z: Complex) : Complex =
         if not (bothFinite z) then
             nan
@@ -136,8 +137,8 @@ module Complex =
                 { Re = Wide.toFloat (Wide.mul e (w c))
                   Im = Wide.toFloat (Wide.mul e (w s)) }
             | None ->
-                // Beyond `|Re| = 1416` the true parts are beyond `2²⁰⁴²·10⁻²⁰` or below `2⁻²⁰⁴²`: the sine of a
-                // double is zero only at zero.
+                // Beyond `|Re| = 1456` a non-zero part times `e^Re` is beyond the largest double or at or below
+                // half the least subnormal, since `2⁻¹⁰⁷⁴ ≤ |part| ≤ 1`; the sine of a double is zero only at zero.
                 let huge = z.Re > 0.0
 
                 let part (f: float) =
@@ -155,23 +156,16 @@ module Complex =
 
                 { Re = part c; Im = part s }
 
-    // `ln 2` split so that `k · ln2Hi` is exact for `|k| < 2²⁰` (fdlibm's split).
-    let private ln2Hi = 6.93147180369123816490e-01
-    let private ln2Lo = 1.90821492927058770002e-10
     let private sqrtHalf = 0.70710678118654752440
 
-    /// `ln (1 + u)` for `u > −1`, from the pinned logarithm by Goldberg's identity: `u` where `1 + u` rounds to
-    /// one, else `ln (1 + u) · u / ((1 + u) − 1)`.
-    let private log1p (u: float) : float =
-        let v = 1.0 + u
-
-        if v = 1.0 then u else Elementary.ln v * u / (v - 1.0)
-
-    /// The principal logarithm, `ln |z| + i·argument z`. `ln |z|` is read from `|z|²` formed exactly in twice the
-    /// precision and with no range: where `|z|²` lies in `[√½, √2)`, as `½ ln (1 + (|z|² − 1))` with `|z|² − 1`
-    /// formed exactly, so a modulus near one keeps its relative accuracy (a `|z|²` that rounds to one is not
-    /// answered as a zero); elsewhere as `½ (k ln 2 + ln m)`, `|z|² = m · 2ᵏ` with `m` in `[√½, √2)`. The cut
-    /// is the negative real axis, as `argument`'s. `log 0` is `−∞ + i·argument`; NaN in both parts for a part not
+    /// The principal logarithm, `ln |z| + i·argument z`. `ln |z|` is read from `|z|² = s + σ + π₁ + π₂`, the two
+    /// squares and their sum split exactly, with no range. Where `s` lies in `[√½, √2)`, as `½ ln (1 + w)` with
+    /// `w = (s − 1) + σ + π₁ + π₂`, `s − 1` exact (Sterbenz) and the four summed error-free and rounded once
+    /// (`Wide.sum`), so a modulus near one keeps its relative accuracy however far its terms cancel; `ln (1 + w)`
+    /// is the pinned logarithm by Goldberg's identity, `ln (1 + w) · w / ((1 + w) − 1)`, and `w / 2` where `1 + w`
+    /// rounds to one. Elsewhere as `½ (k ln 2 + ln m + (σ + (π₁ + π₂)) / s)`, `s = m · 2ᵏ` with `m` in `[√½, √2)`
+    /// and `k ≠ 0`: the low part is rounded twice there, at `2⁻¹⁰⁶ |z|²`, beside `|ln |z|²| ≥ ½ ln 2`. The cut is
+    /// the negative real axis, as `argument`'s. `log 0` is `−∞ + i·argument`; NaN in both parts for a part not
     /// finite.
     let log (z: Complex) : Complex =
         if not (bothFinite z) then
@@ -185,8 +179,7 @@ module Complex =
             let struct (p, pe) = Wide.twoProd re re
             let struct (q, qe) = Wide.twoProd im im
             let struct (s, se) = Wide.twoSum p q
-            let lo = Wide.add se (Wide.add pe qe)
-            // `|z|² = s + lo` exactly to twice the precision; `s = M · 2^E`, `M` in `[1, 2)`.
+            // `|z|² = s + se + pe + qe` exactly; `s = M · 2^E`, `M` in `[1, 2)`.
             let m, k =
                 if s.M >= 2.0 * sqrtHalf then
                     s.M * 0.5, s.E + 1
@@ -195,14 +188,22 @@ module Complex =
 
             let lnModulus =
                 if k = 0 then
-                    // `|z|²` in `[√½, √2)`: `s − 1` is exact (Sterbenz), then `lo` joins it.
-                    let u = Wide.toFloat (Wide.add (Wide.sub s Wide.one) lo)
-                    0.5 * log1p u
+                    // `s` in `[√½, √2)`: `|z|² − 1` is the four exact terms' sum, rounded once.
+                    let d = Wide.sum [| Wide.sub s Wide.one; se; pe; qe |]
+                    let u = Wide.toFloat d
+                    let v = 1.0 + u
+
+                    if v = 1.0 then
+                        // `½ ln (1 + d) = (d / 2)(1 − d / 2 + …)` with `|d| ≤ 2⁻⁵³`: `d / 2`, rounded once.
+                        Wide.toFloat { d with E = d.E - 1 }
+                    else
+                        0.5 * (Elementary.ln v * u / (v - 1.0))
                 else
                     // `ln (s + lo) = ln s + lo / s` to the precision kept.
+                    let lo = Wide.add se (Wide.add pe qe)
                     let kf = float k
                     let tail = Wide.toFloat (Wide.div lo s)
-                    0.5 * (kf * ln2Hi + (kf * ln2Lo + (Elementary.ln m + tail)))
+                    0.5 * (kf * Wide.ln2Hi + (kf * Wide.ln2Lo + (Elementary.ln m + tail)))
 
             { Re = lnModulus
               Im = Elementary.atan2 z.Im z.Re }

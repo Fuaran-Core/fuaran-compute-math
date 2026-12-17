@@ -124,12 +124,26 @@ let private references: (string * float list) list =
       "complex-exp-below-the-subnormals", [ 0.0; 0.0 ]
       "complex-exp-far-beyond", [ infinity; 0.0 ]
       "complex-exp-far-below", [ 0.0; -0.0 ]
+      "complex-exp-tiny-sine", [ infinity; 1.2276244056597365e+292 ]
+      "complex-exp-below-the-overflow-reach", [ infinity; 1.7975406704068414e+308 ]
+      "complex-exp-above-the-overflow-reach", [ infinity; infinity ]
+      "complex-exp-at-the-reach", [ infinity; infinity ]
+      "complex-exp-beyond-the-reach", [ infinity; infinity ]
+      "complex-exp-at-the-negative-reach", [ 0.0; 0.0 ]
+      "complex-exp-beyond-the-negative-reach", [ 0.0; 0.0 ]
+      "complex-exp-above-the-underflow-reach", [ 0.0; 0.0 ]
+      "complex-exp-below-the-underflow-reach", [ 0.0; 0.0 ]
+      "complex-exp-least-subnormal", [ 5e-324; 0.0 ]
+      "complex-exp-below-the-least-subnormal", [ 0.0; 0.0 ]
       "complex-log", [ 0.34657359027997264; 0.7853981633974483 ]
       "complex-log-zero", [ -infinity; 0.0 ]
       "complex-log-cut-above", [ 0.0; 3.141592653589793 ]
       "complex-log-cut-below", [ 0.0; -3.141592653589793 ]
       "complex-log-modulus-rounding-to-one", [ 4.336808689942018e-19; 9.313225746154785e-10 ]
       "complex-log-just-below-one", [ -1.1102230246251565e-16; 0.0 ]
+      "complex-log-near-one-cancelling", [ 2.0794155529696365e-25; -0.00046539364528727656 ]
+      "complex-log-near-one-cancelling-small-angle", [ 9.753725083804135e-26; 0.000664521467276858 ]
+      "complex-log-near-one-cancelling-wide-angle", [ 6.067500336229222e-19; 0.5121468078119388 ]
       "complex-log-largest", [ 710.1292864836639; 0.7853981633974483 ]
       "complex-log-least-subnormal", [ -744.4400719213812; 0.0 ]
       "complex-sqrt", [ 2.0; 1.0 ]
@@ -144,6 +158,20 @@ let private references: (string * float list) list =
       "dual-exp-beyond-the-largest", [ infinity; infinity ]
       "dual-exp-subnormal-value", [ 5e-324; 3.0241731001991295e-23 ]
       "dual-exp-zero-value", [ 0.0; 3.930159187026143e-47 ]
+      "dual-exp-least-subnormal-derivative", [ infinity; 1.2276244056597365e+292 ]
+      "dual-exp-least-subnormal-derivative-1440", [ infinity; 1.1962958538972262e+302 ]
+      "dual-exp-large-derivative", [ 0.0; 4.0245668264938997e-308 ]
+      "dual-exp-large-derivative-1440", [ 0.0; 4.129964e-318 ]
+      "dual-exp-large-negative-derivative", [ 0.0; -4.0245668e-316 ]
+      "dual-exp-below-the-overflow-reach", [ infinity; 1.7975406704068414e+308 ]
+      "dual-exp-above-the-overflow-reach", [ infinity; infinity ]
+      "dual-exp-above-the-underflow-reach", [ 0.0; 5e-324 ]
+      "dual-exp-below-the-underflow-reach", [ 0.0; 0.0 ]
+      "dual-exp-at-the-reach", [ infinity; infinity ]
+      "dual-exp-beyond-the-reach", [ infinity; infinity ]
+      "dual-exp-at-the-negative-reach", [ 0.0; 0.0 ]
+      "dual-exp-beyond-the-negative-reach", [ 0.0; -0.0 ]
+      "dual-exp-beyond-the-reach-zero-derivative", [ infinity; 0.0 ]
       "dual-ln", [ 0.0; 1.0 ]
       "dual-ln-2^-1000", [ -693.1471805599454; 1.0715086071862673e+301 ]
       "dual-sqrt", [ 2.0; 0.25 ]
@@ -175,20 +203,20 @@ let private references: (string * float list) list =
       "rational-evaluate-complex", [ 0.5; -0.5 ]
       "rational-evaluate-complex-beside-a-pole", [ -2251799813685247.8; 0.0 ] ]
 
-/// The bound each operation's answer is held to, in units of `u = 2⁻⁵³` of the answer's largest magnitude
-/// (or of the least subnormal double, where that is larger): the worst the reference script measured over the
-/// vectors and over a drawn sample of about 150,000 operands spread over the whole range (D1000007.1 item 9),
-/// rounded up.
+/// The bound each operation's answer is held to, in units of `u = 2⁻⁵³` of each part's own magnitude (of the
+/// larger part's for a complex evaluation), or of the least subnormal double where that is larger: the worst the
+/// reference script measured over the vectors and over a drawn sample of about 190,000 operands spread over the
+/// whole range (D1000007.1 item 9), rounded up.
 let private bounds: (string * float) list =
     [ "Complex.multiply", 1.0
       "Complex.divide", 3.0
       "Complex.modulus", 2.0
       "Complex.argument", 1.5
-      "Complex.exp", 3.0
-      "Complex.log", 2.5
+      "Complex.exp", 4.0
+      "Complex.log", 4.0
       "Complex.sqrt", 2.5
-      "Dual.divide", 2.5
-      "Dual.exp", 3.0
+      "Dual.divide", 3.0
+      "Dual.exp", 3.5
       "Dual.ln", 2.0
       "Dual.sqrt", 2.0
       "Dual.sin", 2.0
@@ -241,7 +269,13 @@ let tests =
                   let verdict, answer = answers[id]
                   Expect.equal verdict "ok" (sprintf "%s is answered" id)
                   Expect.equal answer.Length reference.Length (sprintf "%s has the reference's shape" id)
-                  let scale = reference |> List.map abs |> List.max
+                  // Each part against its own magnitude, but a complex evaluation's against the larger part:
+                  // its bound is on the value as a whole (NORMWISE in the reference script).
+                  let normwise =
+                      ops[id] = "Polynomial.evaluateComplex"
+                      || ops[id] = "RationalFunction.evaluateComplex"
+
+                  let largestPart = reference |> List.map abs |> List.max
 
                   let distance =
                       List.map2
@@ -249,6 +283,7 @@ let tests =
                               if a = r then
                                   0.0
                               else
+                                  let scale = if normwise then largestPart else abs r
                                   abs (a - r) / max (scale * u) leastSubnormal)
                           answer
                           reference
@@ -258,12 +293,7 @@ let tests =
 
                   Expect.isTrue
                       (distance <= bound)
-                      (sprintf
-                          "%s is %.2f u of its largest magnitude from the reference; %s is held to %.1f"
-                          id
-                          distance
-                          ops[id]
-                          bound)
+                      (sprintf "%s is %.2f u from the reference; %s is held to %.1f" id distance ops[id] bound)
 
           testCase "the package's source reaches no host mathematics call but the square root"
           <| fun () ->

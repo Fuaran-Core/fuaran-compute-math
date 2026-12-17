@@ -76,7 +76,7 @@ module internal NumbersCards =
             "the denominator's computed value lies within its error bound of zero, both named; the point is a pole or too close to one to tell"
 
     let private subnormals =
-        "an answer below the least normal double is the double nearest the true value, rounded once"
+        "an answer below the least normal double is rounded once onto the subnormal grid, so it keeps its absolute accuracy, not its relative accuracy"
 
     let private op operation summary answers arguments refusals outputs rules say neverSay : Authored =
         let c = card operation summary answers
@@ -138,7 +138,7 @@ module internal NumbersCards =
 
           op
               "Complex.multiply"
-              "The product of two complex numbers, each part a difference or sum of two products formed exactly and rounded once."
+              "The product of two complex numbers, each part a difference or sum of two products formed exactly and summed as if in twice the precision."
               "What is the product of these two complex numbers?"
               [ a "complex number"; b "complex number" ]
               []
@@ -206,7 +206,7 @@ module internal NumbersCards =
               [ z ]
               []
               (complexResult "The exponential.")
-              [ "A part is infinity only where its true value is beyond the largest double; e to a real part above 709 is not by itself an overflow."
+              [ "A part is infinity only where its true value is beyond the largest double; e to a real part above 709 is not by itself an overflow, and no part is answered from e to the real part alone until a real part of 1456, beyond which no sine or cosine of a double brings it back."
                 subnormals
                 "A part with an infinite or NaN operand answers NaN in both parts." ]
               [ "The exponential is {result}." ]
@@ -219,7 +219,7 @@ module internal NumbersCards =
               [ z ]
               []
               (complexResult "The logarithm.")
-              [ "The real part keeps its relative accuracy where the modulus is near one: it is formed from the squared modulus minus one, exactly, not from a squared modulus rounded to one."
+              [ "The real part keeps its relative accuracy where the modulus is near one: the squared modulus minus one is four exact terms summed without error and rounded once, not a squared modulus rounded to one."
                 "On the cut the sign of the imaginary part's zero chooses pi or minus pi as the imaginary part."
                 "At zero the real part is minus infinity; an infinite or NaN operand answers NaN in both parts." ]
               [ "The logarithm is {result}." ]
@@ -263,7 +263,7 @@ module internal NumbersCards =
 
           op
               "Dual.multiply"
-              "The product of two dual numbers by the product rule, the derivative a sum of two products formed exactly and rounded once."
+              "The product of two dual numbers by the product rule, the derivative a sum of two products formed exactly and summed as if in twice the precision."
               "What is the product, and its derivative?"
               [ a "dual number"; b "dual number" ]
               []
@@ -279,7 +279,7 @@ module internal NumbersCards =
               [ a "dual number"; b "dual number" ]
               [ notFinite; zeroDivisor; quotientOverflow ]
               (dualResult "The quotient.")
-              [ "Each part is its true value rounded once."
+              [ "The value is the true quotient rounded once; the derivative is within three units in the last place of its true value."
                 subnormals
                 "A part beyond the largest double is refused, naming it: index 0 the value, 1 the derivative." ]
               [ "The quotient is {result}." ]
@@ -292,7 +292,7 @@ module internal NumbersCards =
               [ dual ]
               []
               (dualResult "The exponential.")
-              [ "The derivative is infinity only where its true value is beyond the largest double, and is formed from e to the value before rounding, so a value whose exponential is subnormal still gives a normal derivative its full precision."
+              [ "The derivative is infinity only where its true value is beyond the largest double, and is formed from e to the value before rounding, so a value whose exponential is subnormal still gives a normal derivative its full precision; it is answered from e to the value alone only beyond a value of 1456, where no finite derivative brings it back."
                 subnormals
                 "A NaN operand answers NaN." ]
               [ "The exponential is {result}." ]
@@ -317,7 +317,7 @@ module internal NumbersCards =
               [ dual ]
               [ notFinite; outsideDomain; noDerivative; quotientOverflow ]
               (dualResult "The square root.")
-              [ "The derivative is the true quotient rounded once; one beyond the largest double is refused."
+              [ "The derivative is within two units in the last place of its true value, a quotient by the correctly rounded root; one beyond the largest double is refused."
                 subnormals
                 "A value of zero is refused NoDerivative: the derivative there is infinite." ]
               [ "The square root is {result}." ]
@@ -352,7 +352,7 @@ module internal NumbersCards =
               [ dual ]
               []
               (dualResult "The arc tangent.")
-              [ "The derivative is the true quotient rounded once, even where the value's square is beyond the largest double."
+              [ "The derivative is within two units in the last place of its true value, even where the value's square is beyond the largest double."
                 subnormals
                 "An infinite value answers its limit, plus or minus pi over two, with a zero derivative." ]
               [ "The arc tangent is {result}." ]

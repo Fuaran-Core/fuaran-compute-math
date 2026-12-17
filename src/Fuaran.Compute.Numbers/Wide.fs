@@ -185,15 +185,65 @@ module internal Wide =
     /// Whether the value is not zero and lies below the least normal double.
     let underflows (w: Wide) : bool = w.M <> 0.0 && w.E < -1022
 
-    /// `eˣ` for a finite `x`, rounded twice at most, with no range: the pinned exponential where it is a normal
-    /// double (`|x| ≤ 708`), else the square of the pinned exponential of `x / 2` (`x / 2` exact), which is a
-    /// normal double for `|x| ≤ 1416`. Beyond that `None`, with the sign of `x` saying which end: the true value
-    /// is then beyond `2²⁰⁴²` or below `2⁻²⁰⁴²`.
+    /// The sum of `terms`, each exact, as if formed exactly and then rounded: Knuth's sum applied along the list
+    /// (`VecSum`, which changes no sum) until a pass changes nothing, so that each term is at most half a unit in
+    /// the last place of the next. The last term is then the exact sum to within half a unit in its last place,
+    /// and a little over only where the rest is exactly such a half (Priest's distillation). Every pass is
+    /// error-free, so no cancellation among the terms costs a digit.
+    let sum (terms: Wide[]) : Wide =
+        let t = Array.copy terms
+        let last = t.Length - 1
+        let mutable moving = true
+
+        while moving do
+            moving <- false
+
+            for i in 1..last do
+                let struct (s, e) = twoSum t[i] t[i - 1]
+
+                if s.M <> t[i].M || s.E <> t[i].E || e.M <> t[i - 1].M || e.E <> t[i - 1].E then
+                    moving <- true
+
+                t[i] <- s
+                t[i - 1] <- e
+
+        t[last]
+
+    /// `ln 2` split so that `k · ln2Hi` is exact for `|k| < 2²⁰` (fdlibm's split); `ln2Hi + ln2Lo` is `ln 2`
+    /// within `2⁻⁸⁶`.
+    let ln2Hi = 6.93147180369123816490e-01
+    let ln2Lo = 1.90821492927058770002e-10
+
+    /// How far `exp` forms `eˣ`: beyond `|x| = 1456` every product of `eˣ` with a finite non-zero double is an
+    /// infinity (`x > 0`) or a zero (`x < 0`) of the product's sign, so the caller answers that without the
+    /// factor. The least non-zero `|d|` is `2⁻¹⁰⁷⁴` and a product rounds to infinity from `(2 − 2⁻⁵³) · 2¹⁰²³`,
+    /// so every product overflows where `x ≥ ln ((2 − 2⁻⁵³) · 2¹⁰²³) + 1074 ln 2 ≈ 1454.2228`; the largest `|d|` is
+    /// `(2 − 2⁻⁵²) · 2¹⁰²³` and a product rounds to zero at or below `2⁻¹⁰⁷⁵`, so every product underflows where
+    /// `x ≤ −1075 ln 2 − ln ((2 − 2⁻⁵²) · 2¹⁰²³) ≈ −1454.9159` (D1000007.1 item 5).
+    let expReach = 1456.0
+
+    /// `eˣ` for a finite `x` with `|x| ≤ expReach`, with no range: the pinned exponential where it is a normal
+    /// double (`|x| ≤ 708`); the square of the pinned exponential of `x / 2` (`x / 2` exact, its exponential a
+    /// normal double) to `|x| ≤ 1416`; beyond that `2ᵏ · eʳ⁺ᶜ`, `x = k ln 2 + r + c` with `k` whole, `k · ln2Hi`
+    /// and `x − k · ln2Hi` exact (Sterbenz), `r + c` that difference less `k · ln2Lo` as Knuth's sum, and `eʳ⁺ᶜ`
+    /// the pinned `eʳ` plus `eʳ c`, rounded once. Beyond `expReach`, `None`: the sign of `x` says which end.
     let exp (x: float) : Wide option =
         if x <= 708.0 && x >= -708.0 then
             Some(ofFloat (Fuaran.Compute.Elementary.Elementary.exp x))
         elif x <= 1416.0 && x >= -1416.0 then
             let t = ofFloat (Fuaran.Compute.Elementary.Elementary.exp (x * 0.5))
             Some(mul t t)
+        elif x <= expReach && x >= -expReach then
+            let k = int (x * 1.4426950408889634 + (if x > 0.0 then 0.5 else -0.5))
+
+            let kf = float k
+            let hi = x - kf * ln2Hi
+            let lo = -(kf * ln2Lo)
+            let r = hi + lo
+            let bb = r - hi
+            let c = (hi - (r - bb)) + (lo - bb)
+            let er = Fuaran.Compute.Elementary.Elementary.exp r
+            let v = add (ofFloat er) (ofFloat (er * c))
+            Some { v with E = v.E + k }
         else
             None

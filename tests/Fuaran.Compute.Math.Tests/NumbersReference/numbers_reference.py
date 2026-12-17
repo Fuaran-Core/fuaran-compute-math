@@ -19,7 +19,8 @@ mathematics', not the package's intermediate doubles, and rounds each number onc
 
   python numbers_reference.py <numbers-laws.json>
       Prints, for each answer, the id and its largest distance from the rounded reference in units of
-      u = 2^-53 of the reference's largest magnitude (or of the least subnormal double, where that is larger);
+      u = 2^-53 of each number's own reference magnitude (of the larger part's for a complex evaluation, whose
+      bound is on the value as a whole), or of the least subnormal double where that is larger;
       the worst distance by operation; every QuotientOverflow refusal checked against the true quotient (a
       refusal whose true part is within the range is counted and named); then the F# table
       `NumbersTests.references` is made from.
@@ -236,17 +237,23 @@ def flat(cell):
     return [of_hex(cell)]
 
 
-def distance(answer, rounded):
-    """The largest distance, in units of u = 2^-53 of the reference's largest magnitude (or of the least
-    subnormal double, where that is larger)."""
+# The complex evaluations state a bound on the value as a whole (a unit plus the scheme's own term), so a part
+# is measured against the larger part there; every other answer's parts are separate numbers, each measured
+# against its own magnitude (a dual's derivative beside its value, a logarithm's real part beside its angle).
+NORMWISE = {"Polynomial.evaluateComplex", "RationalFunction.evaluateComplex"}
+
+
+def distance(op, answer, rounded):
+    """The largest distance, in units of u = 2^-53 of each part's own reference magnitude (of the largest
+    part's, for the operations in NORMWISE), or of the least subnormal double where that is larger."""
     scale = max(abs(r) for r in rounded)
-    unit = max(mpf(scale) * mpf(2) ** -53, LEAST)
     worst = mpf(0)
     for a, r in zip(answer, rounded):
         if a == r:
             continue
         if math.isinf(a) or math.isinf(r):
             return math.inf
+        unit = max(mpf(scale if op in NORMWISE else abs(r)) * mpf(2) ** -53, LEAST)
         worst = max(worst, abs(mpf(a) - mpf(r)) / unit)
     return float(worst)
 
@@ -268,7 +275,7 @@ def measure(document, refusals):
         if any(math.isnan(a) for a in answer) or not all(math.isfinite(t) for t in flat(v["input"])):
             continue
         rounded = [nearest(r) for r in reference(v["op"], v["input"])]
-        rows.append((v["id"], v["op"], answer, rounded, distance(answer, rounded)))
+        rows.append((v["id"], v["op"], answer, rounded, distance(v["op"], answer, rounded)))
     return rows
 
 
