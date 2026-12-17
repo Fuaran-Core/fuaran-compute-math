@@ -43,6 +43,9 @@ let compute: Set<string> =
           // compute#2: the Markov chains, above Elementary (the generator a path draws from) and
           // LinearAlgebra (the matrix a chain is read as); they take FSharp.Core and those two alone.
           "Fuaran.Compute.Probability"
+          // compute#4: the queue and the networks, above Probability (the chain and its elimination) and
+          // Distributions (the Poisson and the binomial); they take FSharp.Core and those two alone by project.
+          "Fuaran.Compute.Queueing"
           // compute#1: the method cards, above all the others; it takes Wire (the canonical writer a card is
           // written through) and meets the card format as data, never by reference (D1000001.1).
           "Fuaran.Compute.Describe" ]
@@ -62,7 +65,14 @@ let below: Map<string, Set<string>> =
     Map.ofList
         [ "Fuaran.Compute.Elementary", set [ "Fuaran.Compute.Solvers" ]
           "Fuaran.Compute.Distributions", set [ "Fuaran.Compute.Elementary"; "Fuaran.Compute.Solvers" ]
-          "Fuaran.Compute.Probability", set [ "Fuaran.Compute.Elementary"; "Fuaran.Compute.LinearAlgebra" ] ]
+          "Fuaran.Compute.Probability", set [ "Fuaran.Compute.Elementary"; "Fuaran.Compute.LinearAlgebra" ]
+          // compute#4: Probability and Distributions by project; Elementary by assembly only, read by the law
+          // family alone (its generator), which the test below holds exactly.
+          "Fuaran.Compute.Queueing",
+          set
+              [ "Fuaran.Compute.Probability"
+                "Fuaran.Compute.Distributions"
+                "Fuaran.Compute.Elementary" ] ]
 
 /// The substrate packages these packages stand on — and nothing above them. `Fuaran.Core.Unit` is
 /// BELOW them, not above: a schema field carries a unit of measure, so `Fuaran.Core.Column` stands on it
@@ -548,4 +558,22 @@ let tests =
                   "the chains' project references are Elementary and LinearAlgebra"
 
               for r in [ "Fuaran.Compute.Elementary"; "Fuaran.Compute.LinearAlgebra" ] do
-                  Expect.contains refs["Fuaran.Compute.Probability"] r (sprintf "the chains' assembly references %s" r) ]
+                  Expect.contains refs["Fuaran.Compute.Probability"] r (sprintf "the chains' assembly references %s" r)
+
+              // compute#4: the queue and the networks reference Probability and Distributions by project, and
+              // by assembly those two and Elementary's generator, which the law family draws from; never
+              // LinearAlgebra, whose matrix no answer of theirs is.
+              Expect.equal
+                  (snd projects["Fuaran.Compute.Queueing"] |> Set.ofList)
+                  (set [ "Fuaran.Compute.Probability"; "Fuaran.Compute.Distributions" ])
+                  "the networks' project references are Probability and Distributions"
+
+              Expect.equal
+                  (refs["Fuaran.Compute.Queueing"]
+                   |> List.filter (fun r -> r.StartsWith("Fuaran.", StringComparison.Ordinal))
+                   |> Set.ofList)
+                  (set
+                      [ "Fuaran.Compute.Probability"
+                        "Fuaran.Compute.Distributions"
+                        "Fuaran.Compute.Elementary" ])
+                  "the networks' assembly references are Probability, Distributions and Elementary" ]

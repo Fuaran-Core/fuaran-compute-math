@@ -20,7 +20,7 @@
     <PackageProjectUrl>https://github.com/Fuaran-Core/fuaran-compute-math</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Fuaran-Core/fuaran-compute-math</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageTags>fuaran;compute;pinned-math;linear-algebra;regression;statistics;probability;markov-chains;fsharp;fable</PackageTags>
+    <PackageTags>fuaran;compute;pinned-math;linear-algebra;regression;statistics;probability;markov-chains;queueing;fsharp;fable</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <!-- How this repository restores the Fuaran.Core packages it pins: from the public registry,
          exactly as an outside clone does. The local folder feed in nuget.config is the development

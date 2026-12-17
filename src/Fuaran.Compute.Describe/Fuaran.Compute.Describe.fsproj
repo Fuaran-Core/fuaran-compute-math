@@ -16,7 +16,7 @@
     <!-- The roster law: one card per published operation, and no card naming none. -->
     <Compile Include="Roster.fs" />
     <Compile Include="Author.fs" />
-    <!-- The six packages' registries. -->
+    <!-- The seven packages' registries. -->
     <Compile Include="Kernels.fs" />
     <!-- The cards, one file per package, in the order of the package graph. -->
     <Compile Include="SolversCards.fs" />
@@ -27,11 +27,13 @@
     <Compile Include="RegressionCards.fs" />
     <!-- compute#2: the Markov chains (D1000002.1). -->
     <Compile Include="ProbabilityCards.fs" />
+    <!-- compute#4: the queue and the networks (D1000004.1). -->
+    <Compile Include="QueueingCards.fs" />
     <!-- The public surface over them: cards, card by id, the exported document. LAST. -->
     <Compile Include="MathCards.fs" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The six packages whose methods the cards describe: their exactness tables and their compiled
+    <!-- The seven packages whose methods the cards describe: their exactness tables and their compiled
          operations are the derivation's sources. -->
     <ProjectReference Include="..\Fuaran.Compute.Solvers\Fuaran.Compute.Solvers.fsproj" />
     <ProjectReference Include="..\Fuaran.Compute.Elementary\Fuaran.Compute.Elementary.fsproj" />
@@ -39,6 +41,7 @@
     <ProjectReference Include="..\Fuaran.Compute.LinearAlgebra\Fuaran.Compute.LinearAlgebra.fsproj" />
     <ProjectReference Include="..\Fuaran.Compute.Regression\Fuaran.Compute.Regression.fsproj" />
     <ProjectReference Include="..\Fuaran.Compute.Probability\Fuaran.Compute.Probability.fsproj" />
+    <ProjectReference Include="..\Fuaran.Compute.Queueing\Fuaran.Compute.Queueing.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The canonical writer a card is written through (and, beneath it, the SHA-256 its hash is). The

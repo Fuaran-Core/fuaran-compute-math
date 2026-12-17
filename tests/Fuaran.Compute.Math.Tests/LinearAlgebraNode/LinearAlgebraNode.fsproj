@@ -12,7 +12,8 @@
     solvers package's (../SolversVectors.fs), held to conformance/laws/solvers-laws.json, and since
     Phase 618 the distributions package's (../DistributionsVectors.fs), held to
     conformance/laws/distributions-laws.json, and since compute#2 the probability package's
-    (../ProbabilityVectors.fs), held to conformance/laws/probability-laws.json.
+    (../ProbabilityVectors.fs), held to conformance/laws/probability-laws.json, and since compute#4 the
+    queueing package's (../QueueingVectors.fs), held to conformance/laws/queueing-laws.json.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -35,6 +36,8 @@
     <Compile Include="..\DistributionsVectors.fs" Link="DistributionsVectors.fs" />
     <!-- compute#2: the Markov chains. -->
     <Compile Include="..\ProbabilityVectors.fs" Link="ProbabilityVectors.fs" />
+    <!-- compute#4: the queue and the networks. -->
+    <Compile Include="..\QueueingVectors.fs" Link="QueueingVectors.fs" />
     <Compile Include="LinearAlgebraNode.fs" />
   </ItemGroup>
   <ItemGroup>
@@ -44,6 +47,7 @@
     <ProjectReference Include="..\..\..\src\Fuaran.Compute.LinearAlgebra\Fuaran.Compute.LinearAlgebra.fsproj" />
     <ProjectReference Include="..\..\..\src\Fuaran.Compute.Regression\Fuaran.Compute.Regression.fsproj" />
     <ProjectReference Include="..\..\..\src\Fuaran.Compute.Probability\Fuaran.Compute.Probability.fsproj" />
+    <ProjectReference Include="..\..\..\src\Fuaran.Compute.Queueing\Fuaran.Compute.Queueing.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />

@@ -1,0 +1,81 @@
+# Fuaran.Compute.Queueing — public contract surface (Phase 183).
+# GENERATED from the built assembly's IL metadata. Do not hand-edit: regenerate with
+#   CORE_APPROVE_API=1 dotnet run --project tests/Fuaran.Compute.Math.Tests
+# and stage the baselines you meant to move BY NAME — the switch rewrites them all.
+# One ordinal-sorted line per externally-visible type, member, record field and union case.
+# See STABILITY.md "Public-surface baselines" for what each move class means.
+ctor Fuaran.Compute.Queueing.OpenNetwork..ctor(Microsoft.FSharp.Collections.FSharpList`1<System.String>, Microsoft.FSharp.Collections.FSharpList`1<System.Double>, Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Distributions.Discrete>, Microsoft.FSharp.Collections.FSharpList`1<System.String>, Microsoft.FSharp.Collections.FSharpList`1<System.Double>)
+field Fuaran.Compute.Queueing.QueueingError+Tags.ArrivalCount : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.InvalidArrival : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.InvalidMeanStay : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.InvalidRate : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.InvalidStay : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.MultipleClosedClasses : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.NegativePopulation : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.NoWayOut : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.OccupancyCount : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.RateOverflow : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.StateTooMany : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.StayCount : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.TooMany : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingError+Tags.TotalStay : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingOperations+Exactness+Tags.HostRounded : System.Int32 (literal)
+field Fuaran.Compute.Queueing.QueueingOperations+Exactness+Tags.Pinned : System.Int32 (literal)
+method Fuaran.Compute.Queueing.ClosedNetworkModule.logProbability(Fuaran.Compute.Queueing.ClosedNetwork, Microsoft.FSharp.Collections.FSharpList`1<System.Int32>) : Microsoft.FSharp.Core.FSharpResult`2<System.Double, Fuaran.Compute.Queueing.QueueingError>
+method Fuaran.Compute.Queueing.ClosedNetworkModule.ofChain(Fuaran.Compute.Probability.Chain, System.Int32, Microsoft.FSharp.Collections.FSharpList`1<System.Double>) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Queueing.ClosedNetwork, Fuaran.Compute.Queueing.QueueingError>
+method Fuaran.Compute.Queueing.ClosedNetworkModule.probability(Fuaran.Compute.Queueing.ClosedNetwork, Microsoft.FSharp.Collections.FSharpList`1<System.Int32>) : Microsoft.FSharp.Core.FSharpResult`2<System.Double, Fuaran.Compute.Queueing.QueueingError>
+method Fuaran.Compute.Queueing.InfiniteServer.numberPresent(System.Double, System.Double) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Distributions.Discrete, Fuaran.Compute.Queueing.QueueingError>
+method Fuaran.Compute.Queueing.OpenNetworkModule.ofChain(Fuaran.Compute.Probability.Chain, Microsoft.FSharp.Collections.FSharpList`1<System.Double>, Microsoft.FSharp.Collections.FSharpList`1<System.Double>) : Microsoft.FSharp.Core.FSharpResult`2<Fuaran.Compute.Queueing.OpenNetwork, Fuaran.Compute.Queueing.QueueingError>
+method Fuaran.Compute.Queueing.QueueingLaws.laws(System.Int32, System.Int32) : Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Microsoft.FSharp.Core.FSharpResult`2<Microsoft.FSharp.Core.Unit, System.String>>>
+method Fuaran.Compute.Queueing.QueueingOperations.exactnessOf(System.String) : Microsoft.FSharp.Core.FSharpOption`1<Fuaran.Compute.Queueing.QueueingOperations+Exactness>
+property Fuaran.Compute.Queueing.ClosedNetwork.Population : System.Int32 { get }
+property Fuaran.Compute.Queueing.ClosedNetwork.Present : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Distributions.Discrete> { get }
+property Fuaran.Compute.Queueing.ClosedNetwork.Shares : Microsoft.FSharp.Collections.FSharpList`1<System.Double> { get }
+property Fuaran.Compute.Queueing.ClosedNetwork.States : Microsoft.FSharp.Collections.FSharpList`1<System.String> { get }
+property Fuaran.Compute.Queueing.QueueingOperations.exactness : Microsoft.FSharp.Collections.FSharpList`1<System.Tuple`2<System.String, Fuaran.Compute.Queueing.QueueingOperations+Exactness>> { get }
+record-field Fuaran.Compute.Queueing.OpenNetwork.ArrivalRates #1 : Microsoft.FSharp.Collections.FSharpList`1<System.Double>
+record-field Fuaran.Compute.Queueing.OpenNetwork.Departures #4 : Microsoft.FSharp.Collections.FSharpList`1<System.Double>
+record-field Fuaran.Compute.Queueing.OpenNetwork.Exits #3 : Microsoft.FSharp.Collections.FSharpList`1<System.String>
+record-field Fuaran.Compute.Queueing.OpenNetwork.Present #2 : Microsoft.FSharp.Collections.FSharpList`1<Fuaran.Compute.Distributions.Discrete>
+record-field Fuaran.Compute.Queueing.OpenNetwork.States #0 : Microsoft.FSharp.Collections.FSharpList`1<System.String>
+type Fuaran.Compute.Queueing.ClosedNetwork (type)
+type Fuaran.Compute.Queueing.ClosedNetworkModule (module)
+type Fuaran.Compute.Queueing.InfiniteServer (module)
+type Fuaran.Compute.Queueing.OpenNetwork (record)
+type Fuaran.Compute.Queueing.OpenNetworkModule (module)
+type Fuaran.Compute.Queueing.QueueingError (union)
+type Fuaran.Compute.Queueing.QueueingError+ArrivalCount (type)
+type Fuaran.Compute.Queueing.QueueingError+InvalidArrival (type)
+type Fuaran.Compute.Queueing.QueueingError+InvalidMeanStay (type)
+type Fuaran.Compute.Queueing.QueueingError+InvalidRate (type)
+type Fuaran.Compute.Queueing.QueueingError+InvalidStay (type)
+type Fuaran.Compute.Queueing.QueueingError+MultipleClosedClasses (type)
+type Fuaran.Compute.Queueing.QueueingError+NegativePopulation (type)
+type Fuaran.Compute.Queueing.QueueingError+NoWayOut (type)
+type Fuaran.Compute.Queueing.QueueingError+OccupancyCount (type)
+type Fuaran.Compute.Queueing.QueueingError+RateOverflow (type)
+type Fuaran.Compute.Queueing.QueueingError+StateTooMany (type)
+type Fuaran.Compute.Queueing.QueueingError+StayCount (type)
+type Fuaran.Compute.Queueing.QueueingError+Tags (type)
+type Fuaran.Compute.Queueing.QueueingError+TooMany (type)
+type Fuaran.Compute.Queueing.QueueingError+TotalStay (type)
+type Fuaran.Compute.Queueing.QueueingLaws (module)
+type Fuaran.Compute.Queueing.QueueingOperations (module)
+type Fuaran.Compute.Queueing.QueueingOperations+Exactness (union)
+type Fuaran.Compute.Queueing.QueueingOperations+Exactness+Tags (type)
+union-case Fuaran.Compute.Queueing.QueueingError.NewArrivalCount #3(states: System.Int32, arrivals: System.Int32)
+union-case Fuaran.Compute.Queueing.QueueingError.NewInvalidArrival #5(state: System.String, rate: System.Double)
+union-case Fuaran.Compute.Queueing.QueueingError.NewInvalidMeanStay #1(meanStay: System.Double)
+union-case Fuaran.Compute.Queueing.QueueingError.NewInvalidRate #0(rate: System.Double)
+union-case Fuaran.Compute.Queueing.QueueingError.NewInvalidStay #6(state: System.String, meanStay: System.Double)
+union-case Fuaran.Compute.Queueing.QueueingError.NewMultipleClosedClasses #10(classes: Microsoft.FSharp.Collections.FSharpList`1<Microsoft.FSharp.Collections.FSharpList`1<System.String>>)
+union-case Fuaran.Compute.Queueing.QueueingError.NewNegativePopulation #11(population: System.Int32)
+union-case Fuaran.Compute.Queueing.QueueingError.NewNoWayOut #7(classes: Microsoft.FSharp.Collections.FSharpList`1<Microsoft.FSharp.Collections.FSharpList`1<System.String>>)
+union-case Fuaran.Compute.Queueing.QueueingError.NewOccupancyCount #13(states: System.Int32, entries: System.Int32)
+union-case Fuaran.Compute.Queueing.QueueingError.NewRateOverflow #8(state: System.String)
+union-case Fuaran.Compute.Queueing.QueueingError.NewStateTooMany #9(state: System.String, mean: System.Double)
+union-case Fuaran.Compute.Queueing.QueueingError.NewStayCount #4(states: System.Int32, stays: System.Int32)
+union-case Fuaran.Compute.Queueing.QueueingError.NewTooMany #2(mean: System.Double)
+union-case Fuaran.Compute.Queueing.QueueingError.NewTotalStay #12(total: System.Double)
+union-case Fuaran.Compute.Queueing.QueueingOperations+Exactness.HostRounded #1()
+union-case Fuaran.Compute.Queueing.QueueingOperations+Exactness.Pinned #0()

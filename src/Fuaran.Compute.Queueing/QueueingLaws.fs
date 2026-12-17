@@ -254,6 +254,34 @@ module QueueingLaws =
               ClosedNetwork.ofChain two 3 [ 2.2250738585072014e-308; 0.0 ]
               |> Result.map ignore =
                   Error(QueueingError.TotalStay 1.1125369292536007e-308)
+              "a circuit of the largest double is answered as it stands",
+              (match ClosedNetwork.ofChain two 3 [ System.Double.MaxValue; System.Double.MaxValue ] with
+               | Ok c -> c.Shares = [ 0.5; 0.5 ]
+               | Error _ -> false)
+              "a circuit beyond the largest double is answered over halved means, as compute#3 answers it",
+              (let lazyB =
+                  chainOf
+                      [ "a"; "b" ]
+                      [ { From = "a"
+                          To = "b"
+                          Probability = 1.0 }
+                        { From = "b"
+                          To = "a"
+                          Probability = 0.75 }
+                        { From = "b"
+                          To = "b"
+                          Probability = 0.25 } ]
+
+               let big = System.Double.MaxValue
+
+               match Chain.stationary lazyB, ClosedNetwork.ofChain lazyB 3 [ big; big ] with
+               | Ok [ va; vb ], Ok c ->
+                   let half = big * 0.5
+                   let total = va * half + vb * half
+
+                   System.Double.IsInfinity(va * big + vb * big)
+                   && List.map bits c.Shares = List.map bits [ va * half / total; vb * half / total ]
+               | _ -> false)
               "a circuit of no time is refused",
               ClosedNetwork.ofChain two 3 [ 0.0; 0.0 ] |> Result.map ignore = Error(QueueingError.TotalStay 0.0)
               "an occupancy not one per state",
@@ -368,8 +396,8 @@ module QueueingLaws =
         let population = between g 0 1000000
 
         match SemiMarkov.ofChain chain stays, ClosedNetwork.ofChain chain population (stays |> List.map Stay.mean) with
-        | Ok process, Ok network ->
-            match SemiMarkov.stationary process with
+        | Ok semiMarkov, Ok network ->
+            match SemiMarkov.stationary semiMarkov with
             | Ok semi ->
                 let mutable total = 0.0
 
@@ -389,8 +417,9 @@ module QueueingLaws =
     /// A closed network's numbers are multinomial: over a population of up to eight in up to four states,
     /// every occupancy's probability summed is one within `2⁻⁴⁰`, the margin of each state whose share is at
     /// most one half is its binomial within `2⁻⁴⁰` of the larger (above one half the binomial reads its
-    /// complement as one less the share, which the multinomial never forms: `D1000004.1` item 6), an occupancy that does not hold the population has probability zero, and the
-    /// probability is the pinned exponential of its logarithm within `2⁻⁴⁰` relatively.
+    /// complement as one less the share, which the multinomial never forms: `D1000004.1` item 5), an occupancy
+    /// that does not hold the population has probability zero, and the probability is the pinned exponential
+    /// of its logarithm within `2⁻⁴⁰` relatively.
     let private closedNumbersAreMultinomial (g: Rng.Stream) : string option =
         let n = between g 2 4
         let names = List.init n (fun i -> "s" + string i)
@@ -467,7 +496,7 @@ module QueueingLaws =
                   "the probability is the exponential of its logarithm", logs
                   "an occupancy not holding the population has probability zero", outside ]
 
-    /// The consumer cycle, open and closed (`D1000004.1` item 7): not ready stays a mean `1/p`, ready
+    /// The consumer cycle, open and closed (`D1000004.1` item 8): not ready stays a mean `1/p`, ready
     /// `1/(q + r)`, just bought `L`; a stay in ready ends in just bought with `q/(q + r)` and back in not ready
     /// otherwise; a stay in just bought ends in not ready, or, in the open network, out of the category with
     /// chance `l`. Open, with arrivals at rate `a` into not ready, the arrival rates are

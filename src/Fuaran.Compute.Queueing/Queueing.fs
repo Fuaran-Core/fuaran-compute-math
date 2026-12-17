@@ -53,8 +53,8 @@ type QueueingError =
     /// A closed network's population is negative; the population.
     | NegativePopulation of population: int
     /// The mean time of a circuit of a closed network, each state's share of visits times its mean stay
-    /// summed in the stated order, is zero, below the smallest normal double or beyond the largest; the
-    /// total.
+    /// summed in the stated order, is zero or below the smallest normal double, so the shares would be
+    /// quotients of numbers with too few bits; the total.
     | TotalStay of total: float
     /// An occupancy does not give one number per state of the network; the counts.
     | OccupancyCount of states: int * entries: int
@@ -99,7 +99,7 @@ type ClosedNetwork internal (states: string list, population: int, shares: float
 module internal QueueingKernels =
 
     /// `2²⁶`: the largest mean number present answered. The Poisson family's distribution function answers
-    /// NaN beyond about `8.1 · 10⁷` (D1000004.1 item 3), so a mean above `2²⁶` is refused rather than
+    /// NaN beyond about `8.1 · 10⁷` (D1000004.1 item 2), so a mean above `2²⁶` is refused rather than
     /// answered with a value whose distribution function and quantiles are NaN.
     let ceiling: float = 67108864.0
 
@@ -269,7 +269,7 @@ module OpenNetwork =
 
                     match lambda with
                     // The chain closed through the outside has one closed class and rows that sum to one by
-                    // construction (D1000004.1 item 4); the law `openNetworksConserveFlow` reaches it over
+                    // construction (D1000004.1 item 3); the law `openNetworksConserveFlow` reaches it over
                     // drawn networks.
                     | Error e -> invalidOp (sprintf "the closed network of an open one was refused: %A" e)
                     | Ok lambda ->
@@ -310,7 +310,8 @@ module ClosedNetwork =
     ///
     /// Refused, in this order: `StayCount` and `InvalidStay`; `NegativePopulation`; `MultipleClosedClasses`,
     /// naming the classes, because the long run then depends on where the population starts; and
-    /// `TotalStay` when the total is zero, below the smallest normal double or beyond the largest.
+    /// `TotalStay` when the total is zero or below the smallest normal double. A total beyond the largest
+    /// double is not refused: the means are halved first, as `SemiMarkov.stationary` halves them.
     let ofChain (chain: Chain) (population: int) (meanStays: float list) : Result<ClosedNetwork, QueueingError> =
         let names = Chain.states chain |> List.toArray
 
@@ -324,13 +325,26 @@ module ClosedNetwork =
                 | Error(ChainError.MultipleClosedClasses classes) -> Error(QueueingError.MultipleClosedClasses classes)
                 | Error e -> invalidOp (sprintf "a chain's long-run shares were refused: %A" e)
                 | Ok visits ->
-                    let w = visits |> List.toArray |> Array.mapi (fun i v -> v * stays[i])
-                    let mutable total = 0.0
+                    let v = List.toArray visits
 
-                    for x in w do
-                        total <- total + x
+                    // The same expression as `SemiMarkov.stationary`, its halving included: where the total
+                    // is beyond the largest double the means are halved first, exactly, which leaves every share's
+                    // quotient as it was.
+                    let weigh (scale: float) =
+                        let w = v |> Array.mapi (fun i x -> x * (stays[i] * scale))
+                        let mutable total = 0.0
 
-                    if System.Double.IsInfinity total || not (total >= QueueingKernels.smallestNormal) then
+                        for x in w do
+                            total <- total + x
+
+                        w, total
+
+                    let w, total =
+                        match weigh 1.0 with
+                        | _, total when System.Double.IsInfinity total -> weigh 0.5
+                        | weighed -> weighed
+
+                    if not (total >= QueueingKernels.smallestNormal) then
                         Error(QueueingError.TotalStay total)
                     else
                         let shares = w |> Array.map (fun x -> x / total)
@@ -403,12 +417,12 @@ module ClosedNetwork =
         | Error e -> Error e
         | Ok None -> Ok System.Double.NegativeInfinity
         | Ok(Some f) ->
-            let mutable log = 0.0
+            let mutable total = 0.0
 
             for d, k in f do
-                log <- log + Discrete.logPmf d k
+                total <- total + Discrete.logPmf d k
 
-            Ok log
+            Ok total
 
     /// The probability that the population is spread over the states as `occupancy`: the multinomial mass,
     /// the product, in the stated order, of the binomial masses (`Discrete.pmf`) whose logarithms

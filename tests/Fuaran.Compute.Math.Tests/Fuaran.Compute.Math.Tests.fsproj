@@ -47,6 +47,8 @@
          ElementaryVectors.fs, whose float cell they render through; before LinearAlgebraTests.fs, whose node
          leg compares their document. -->
     <Compile Include="ProbabilityVectors.fs" />
+    <!-- compute#4: the queue and network vectors (Fable-clean; the same node leg compiles them). -->
+    <Compile Include="QueueingVectors.fs" />
     <Compile Include="LinearAlgebraTests.fs" />
     <Compile Include="RegressionTests.fs" />
     <!-- Phase 633: the suite over Fuaran.Compute.Solvers. -->
@@ -59,6 +61,8 @@
     <Compile Include="DistributionsFamilyTests.fs" />
     <!-- compute#2: the suite over Fuaran.Compute.Probability (D1000002.1). -->
     <Compile Include="ProbabilityTests.fs" />
+    <!-- compute#4: the suite over Fuaran.Compute.Queueing (D1000004.1). -->
+    <Compile Include="QueueingTests.fs" />
     <!-- compute#1: the method cards of the five packages, met as data (D1000001.1). -->
     <Compile Include="DescribeTests.fs" />
     <Compile Include="LawVectorExport.fs" />
@@ -86,6 +90,7 @@
     <ProjectReference Include="..\..\src\Fuaran.Compute.LinearAlgebra\Fuaran.Compute.LinearAlgebra.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.Compute.Regression\Fuaran.Compute.Regression.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.Compute.Probability\Fuaran.Compute.Probability.fsproj" />
+    <ProjectReference Include="..\..\src\Fuaran.Compute.Queueing\Fuaran.Compute.Queueing.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.Compute.Describe\Fuaran.Compute.Describe.fsproj" />
   </ItemGroup>
   <ItemGroup>
