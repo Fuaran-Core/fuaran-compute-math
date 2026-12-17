@@ -320,3 +320,214 @@ let relativeRuleTests =
               match negbin counts with
               | Error(LinAlgError.Separation _) -> ()
               | other -> failtestf "expected Separation, got %A" (other |> Result.map (fun g -> g.Theta)) ]
+
+// ============================================================================
+//  The negative binomial at large counts. θ's score, information and log-likelihood read
+//  ψ(θ + y) − ψ(θ), ψ′(θ) − ψ′(θ + y) and ln Γ(θ + y) − ln Γ(θ) for every count. Summed one
+//  term per unit of the count, a fit at counts near 10⁶ took seconds, at 10¹⁰ did not finish,
+//  and above 2⁵³ could never finish: `k + 1` no longer moves `k`.
+// ============================================================================
+
+/// `run` on a worker, and its answer if it came within `seconds`.
+let private within (seconds: float) (run: unit -> 'T) : 'T option =
+    let task = Threading.Tasks.Task.Run(fun () -> run ())
+
+    if task.Wait(TimeSpan.FromSeconds seconds) then
+        Some task.Result
+    else
+        None
+
+/// Overdispersed counts around `scale`, at `x_i = i / 10`.
+let private scaled (scale: float) =
+    [ 1.0; 1.7; 0.6; 2.4; 1.1; 0.4; 1.9; 3.1; 0.8; 1.3; 2.2; 0.7 ]
+    |> List.map (fun r -> Math.Round(r * scale))
+
+[<Tests>]
+let largeCountTests =
+    let answered (scale: float) =
+        match within 10.0 (fun () -> negbin (scaled scale)) with
+        | Some r -> r
+        | None -> failtestf "the fit at counts near %g did not answer within ten seconds" scale
+
+    testList
+        "negative binomial at large counts"
+        [ for scale in [ 1e6; 1e8 ] ->
+              testCase (sprintf "θ at counts near %g is estimated in bounded time" scale)
+              <| fun () ->
+                  match answered scale with
+                  | Ok g ->
+                      // The counts are one shape at every scale, so θ is near its value at 10⁴, 3.178.
+                      let theta = g.Theta.Value
+                      Expect.isTrue (abs (theta - 3.178) < 0.01) (sprintf "θ %.17g near 3.178" theta)
+                      Expect.isTrue (g.ThetaStdError.Value > 0.0) "θ has a standard error"
+                  | Error e -> failtestf "the fit at counts near %g was refused: %A" scale e
+
+          for scale in [ 1e10; 1e15; 1e20; 1e100; 1e300 ] ->
+              testCase (sprintf "a fit at counts near %g is refused by name in bounded time" scale)
+              <| fun () ->
+                  // From about 10⁹ the deviance the coefficients' iteration reads is below its own
+                  // rounding, so that iteration does not settle; it is refused, and in bounded time.
+                  match answered scale with
+                  | Ok g -> failtestf "the fit at counts near %g answered θ %A" scale g.Theta
+                  | Error _ -> ()
+
+          yield
+              testCase "a log-likelihood past the float range is refused, not read as settled"
+              <| fun () ->
+                  // The change the alternation reads is ∞ − ∞ here; compared as a number, NaN read as settled
+                  // and the Poisson coefficients came back as the fit.
+                  match answered 1.4e307 with
+                  | Error(LinAlgError.ThetaNotConverged 0) -> ()
+                  | other -> failtestf "expected ThetaNotConverged 0, got %A" (other |> Result.map (fun g -> g.Theta)) ]
+
+/// The θ of the measurement: `2^(k/4)`, `k` from −80 to 80, the bracket's ends among them.
+let private thetaGrid = [ for k in -80 .. 80 -> Math.Pow(2.0, float k / 4.0) ]
+
+/// The counts of the measurement: the threshold and the next count; `2^(j/4)` rounded to a whole
+/// number from the threshold to the largest float; and the counts where a float's spacing passes one.
+let private countGrid =
+    let t = Glm.countSumClosedFrom
+
+    [ t; t + 1.0 ]
+    @ [ for j in 4 * int (Math.Log2 t) + 1 .. 4095 -> Math.Round(Math.Pow(2.0, float j / 4.0)) ]
+    @ [ 9007199254740991.0; 9007199254740992.0; 9007199254740994.0; Double.MaxValue ]
+    |> List.filter (fun y -> y >= t)
+    |> List.distinct
+
+/// One line per (θ, count): `<θ> <y> <ψ(θ+y) − ψ(θ)> <ψ′(θ) − ψ′(θ+y)> <ln Γ(θ+y) − ln Γ(θ)>`, each a bit
+/// pattern, over the grid and `draws` more pairs drawn log-uniformly over the bracket and the counts.
+/// `finite` answers the finite sums at counts up to `2¹⁶` instead, to measure them by.
+let countSumCases (finite: bool) (draws: int) : string list =
+    let g = Fuaran.Compute.Elementary.Rng.ofSeed 1000013L 0
+
+    let uniform () =
+        Fuaran.Compute.Elementary.Rng.uniform53 g
+
+    let line (theta: float) (y: float) =
+        let s1, s2, l =
+            if finite then
+                Glm.finiteCountSums theta y
+            else
+                Glm.digammaCountSum theta y, Glm.trigammaCountSum theta y, Glm.gammaLnCountSum theta y
+
+        String.Join(" ", [ hex theta; hex y; hex s1; hex s2; hex l ])
+
+    let drawTheta () = Math.Pow(2.0, 40.0 * uniform () - 20.0)
+
+    if finite then
+        [ for theta in thetaGrid |> List.filter (fun t -> t = 1.0 || Math.Abs(Math.Log2 t % 2.0) = 0.0) do
+              for j in 0..64 -> line theta (Math.Round(Math.Pow(2.0, float j / 4.0))) ]
+        @ [ for _ in 1..draws -> line (drawTheta ()) (Math.Round(Math.Pow(2.0, 16.0 * uniform ()))) ]
+    else
+        let top = Math.Log2 Double.MaxValue
+        let low = Math.Log2 Glm.countSumClosedFrom
+
+        [ for theta in thetaGrid do
+              for y in countGrid -> line theta y ]
+        @ [ for _ in 1..draws ->
+                let theta = drawTheta ()
+                let y = Math.Round(Math.Pow(2.0, low + (top - low) * uniform ()))
+                line theta (if Double.IsInfinity y then Double.MaxValue else y) ]
+
+/// The measured bound of the closed form, in units of `2⁻⁵³` relative to the sum: over the 673660 lines of
+/// `--count-sums-cases closed` the largest distances are 6.64 (ψ), 6.99 (ψ′) and 4.81 (ln Γ).
+let private countSumBound = 8.0
+
+let private unit53 = 1.0 / 9007199254740992.0
+
+let private fromHex (h: string) =
+    BitConverter.Int64BitsToDouble(Convert.ToInt64(h, 16))
+
+/// The recorded reference: `<θ> <y> <ψ> <ψ′> <ln Γ>` a line.
+let private countSumReference () =
+    File.ReadAllLines(
+        Snapshots.repoFile (
+            Path.Combine("tests", "Fuaran.Compute.Math.Tests", "fixtures", "glm-reference", "count-sums.txt")
+        )
+    )
+    |> Array.filter (fun l -> l.Length > 0 && not (l.StartsWith "#"))
+    |> Array.map (fun l -> l.Split ' ' |> Array.map fromHex)
+
+/// The distance of `answer` from `reference` in units of `2⁻⁵³` relative to the reference; infinite
+/// where one is infinite and the other not.
+let private distance (answer: float) (reference: float) =
+    if Double.IsInfinity reference || Double.IsInfinity answer then
+        (if answer = reference then 0.0 else infinity)
+    else
+        abs (answer - reference) / abs reference / unit53
+
+[<Tests>]
+let countSumTests =
+    testList
+        "negative binomial count sums"
+        [ testCase "below the threshold each sum is the finite sum, bit for bit"
+          <| fun () ->
+              for theta in thetaGrid do
+                  for y in [ 0.0; 1.0; 2.0; 17.0; 255.0; 829.0; Glm.countSumClosedFrom - 1.0 ] do
+                      let s1, s2, l = Glm.finiteCountSums theta y
+
+                      Expect.equal
+                          (hex (Glm.digammaCountSum theta y),
+                           hex (Glm.trigammaCountSum theta y),
+                           hex (Glm.gammaLnCountSum theta y))
+                          (hex s1, hex s2, hex l)
+                          (sprintf "θ %.17g, y %g" theta y)
+
+          testCase "from the threshold each sum is within its bound of the reference, and the bound is met"
+          <| fun () ->
+              let rows = countSumReference ()
+              Expect.isGreaterThan rows.Length 400 "the recorded points are read"
+              let worst = Array.zeroCreate 3
+
+              for r in rows do
+                  let theta, y = r[0], r[1]
+
+                  let answers =
+                      [| Glm.digammaCountSum theta y
+                         Glm.trigammaCountSum theta y
+                         Glm.gammaLnCountSum theta y |]
+
+                  for i in 0..2 do
+                      let d = distance answers[i] r[2 + i]
+
+                      Expect.isLessThanOrEqual
+                          d
+                          countSumBound
+                          (sprintf "sum %d at θ %.17g, y %.17g: %.17g against %.17g" i theta y answers[i] r[2 + i])
+
+                      worst[i] <- max worst[i] d
+
+              // The bound is held from below too: the recorded worst points come within half of it, so a
+              // stated bound that drifted loose, or a reference that stopped reaching them, is seen.
+              for i in 0..2 do
+                  Expect.isGreaterThan worst[i] (countSumBound / 2.0) (sprintf "the worst of sum %d meets the bound" i)
+
+              // Past the float range the log-gamma difference is infinite, and answered so.
+              Expect.isGreaterThan
+                  (rows |> Array.filter (fun r -> Double.IsPositiveInfinity r[4]) |> Array.length)
+                  10
+                  "points past the float range are recorded"
+
+          testCase "the finite sum the closed form replaces is outside the bound just above the threshold"
+          <| fun () ->
+              // The comparison can fail: at the recorded points with counts below 2¹², the finite sum,
+              // a term per unit, is further than the bound from the reference for some sum.
+              let outside =
+                  countSumReference ()
+                  |> Array.filter (fun r -> r[1] < 4096.0)
+                  |> Array.exists (fun r ->
+                      let s1, s2, l = Glm.finiteCountSums r[0] r[1]
+
+                      distance s1 r[2] > countSumBound
+                      || distance s2 r[3] > countSumBound
+                      || distance l r[4] > countSumBound)
+
+              Expect.isTrue outside "the bound tells the closed form from the finite sum"
+
+          testCase "the closed form's work does not grow with the count"
+          <| fun () ->
+              match
+                  within 5.0 (fun () -> [ for y in countGrid -> Glm.gammaLnCountSum 0.5 y + Glm.digammaCountSum 0.5 y ])
+              with
+              | Some sums -> Expect.equal sums.Length countGrid.Length "every count answered"
+              | None -> failtest "the sums over every count did not answer within five seconds" ]

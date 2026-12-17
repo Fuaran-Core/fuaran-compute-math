@@ -191,4 +191,20 @@ let main argv =
             printfn "%s %.1f" name nanoseconds
 
         0
+    // The negative binomial's count sums, ψ(θ+y) − ψ(θ), ψ′(θ) − ψ′(θ+y) and ln Γ(θ+y) − ln Γ(θ), over θ's
+    // bracket and the counts from the closed form's threshold to the largest float, with `<draws>` more drawn
+    // pairs (10000 where none is given); `finite` answers the finite sums below 2^16 instead:
+    //   dotnet run --project tests/Fuaran.Compute.Math.Tests -- --count-sums-cases closed > closed.txt
+    //   python tests/Fuaran.Compute.Math.Tests/fixtures/glm-reference/count_sums_reference.py check < closed.txt
+    | "--count-sums-cases" :: rest ->
+        let finite, draws =
+            match rest with
+            | mode :: n :: _ -> mode = "finite", int n
+            | mode :: _ -> mode = "finite", 10000
+            | [] -> false, 10000
+
+        for line in GlmSolversTests.countSumCases finite draws do
+            printfn "%s" line
+
+        0
     | _ -> runTestsInAssemblyWithCLIArgs [] argv

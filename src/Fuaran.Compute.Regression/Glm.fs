@@ -873,17 +873,139 @@ module Glm =
 
     // ---- the negative binomial's θ (D58 item 8, after MASS's glm.nb and theta.ml) -----------------
 
-    /// `Σ_{k<y} f(θ + k)`, `k` ascending from `+0`, over a whole count `y` — the difference of digamma,
-    /// trigamma or log-gamma functions at `θ + y` and `θ`, exactly as a finite sum.
-    let private countSum (f: float -> float) (theta: float) (y: float) : float =
+    /// `Σ_{k<n} f(θ + k)`, `k` ascending from `+0`, over a whole `n`.
+    let private finiteSum (f: float -> float) (theta: float) (n: float) : float =
         let mutable acc = 0.0
         let mutable k = 0.0
 
-        while k < y do
+        while k < n do
             acc <- acc + f (theta + k)
             k <- k + 1.0
 
         acc
+
+    /// `2¹⁰`: a count below it is summed a term per unit, as it always was, so its answers keep their
+    /// bits; from it the sum is its closed form, whose work does not grow with the count. The finite sum's
+    /// rounding grows with the count (measured at counts in `[2¹⁰, 2¹¹)`: up to 59, 265 and 33 units of
+    /// `2⁻⁵³` for the three sums, against the closed form's 7 at most anywhere), so the threshold is as low
+    /// as it can be while every count an answer was recorded at, 829 the largest, stays below it.
+    let internal countSumClosedFrom = 1024.0
+
+    /// The terms summed before the closed form takes over: it reads its argument at `θ + 16` and above,
+    /// where seven terms of each asymptotic series are good to `3·10⁻²⁰` of the leading term.
+    let private countShift = 16.0
+
+    /// `Σ c_j z^j` by Horner's rule, the coefficients highest degree first.
+    let private horner (c: float[]) (z: float) : float =
+        let mutable r = c[0]
+
+        for j in 1 .. c.Length - 1 do
+            r <- r * z + c[j]
+
+        r
+
+    /// `B₂ₖ/(2k)`, `k` from 7 down to 1: `ψ(x) = ln x − 1/(2x) − Σ_k B₂ₖ/(2k)·x⁻²ᵏ`.
+    let private digammaSeries: float[] =
+        [| 0.08333333333333333
+           -0.021092796092796094
+           0.007575757575757576
+           -0.004166666666666667
+           0.003968253968253968
+           -0.008333333333333333
+           0.08333333333333333 |]
+
+    /// `B₂ₖ`, `k` from 7 down to 1: `ψ′(x) = 1/x + 1/(2x²) + Σ_k B₂ₖ·x⁻²ᵏ⁻¹`.
+    let private trigammaSeries: float[] =
+        [| 1.1666666666666667
+           -0.2531135531135531
+           0.07575757575757576
+           -0.03333333333333333
+           0.023809523809523808
+           -0.03333333333333333
+           0.16666666666666666 |]
+
+    /// `B₂ₖ/(2k(2k − 1))`, `k` from 7 down to 1: `ln Γ(x) = (x − ½)·ln x − x + ½·ln 2π + Σ_k
+    /// B₂ₖ/(2k(2k − 1))·x¹⁻²ᵏ`.
+    let private gammaLnSeries: float[] =
+        [| 0.00641025641025641
+           -0.0019175269175269176
+           0.0008417508417508417
+           -0.0005952380952380953
+           0.0007936507936507937
+           -0.002777777777777778
+           0.08333333333333333 |]
+
+    /// `1/x²`, which is `0` once `x²` overflows, where each series is far below its leading term.
+    let private inverseSquare (x: float) : float = 1.0 / (x * x)
+
+    /// `ln(1 + v)` for `v ≥ 0`: `ln1p` below `2⁵²`, whose product `ln w · v` overflows once `v` passes
+    /// about `2.5·10³⁰⁵`; `ln v` from `2⁵²`, which is `ln(1 + v)` to within `2⁻⁵²` of a unit of `ln v ≥ 36`.
+    let private lnOnePlus (v: float) : float =
+        if v < 4503599627370496.0 then ln1p v else Elementary.ln v
+
+    /// `Σ_{k<y} f(θ + k)` over a whole count `y`: below `countSumClosedFrom` the finite sum; from it
+    /// the first `countShift` terms and then `tail x d`, the rest in closed form at `x = θ + 16` and
+    /// `d = y − 16`.
+    let private countSum (f: float -> float) (tail: float -> float -> float) (theta: float) (y: float) : float =
+        if y < countSumClosedFrom then
+            finiteSum f theta y
+        else
+            finiteSum f theta countShift + tail (theta + countShift) (y - countShift)
+
+    /// `ψ(x + d) − ψ(x)` for `x ≥ 16` and `d > 0` as a sum of positive terms, none a difference of
+    /// the two functions: `ln(1 + d/x) + q/2 + G(x) − G(b)`, `b = x + d`, `q = 1/x − 1/b = (d/b)/x`
+    /// and `G` the series, decreasing.
+    let private digammaTail (x: float) (d: float) : float =
+        let b = x + d
+        let q = d / b / x
+        let zx = inverseSquare x
+        let zb = inverseSquare b
+
+        lnOnePlus (d / x)
+        + 0.5 * q
+        + (zx * horner digammaSeries zx - zb * horner digammaSeries zb)
+
+    /// `ψ′(x) − ψ′(x + d)` for `x ≥ 16` and `d > 0`: `q·(1 + 1/(2x) + 1/(2b)) + H(x) − H(b)`, the
+    /// first term `1/x − 1/b` and `1/(2x²) − 1/(2b²)` together, and `H` the series, decreasing.
+    let private trigammaTail (x: float) (d: float) : float =
+        let b = x + d
+        let q = d / b / x
+        let zx = inverseSquare x
+        let zb = inverseSquare b
+
+        q * (1.0 + 0.5 / x + 0.5 / b)
+        + (zx * horner trigammaSeries zx / x - zb * horner trigammaSeries zb / b)
+
+    /// `ln Γ(x + d) − ln Γ(x)` for `x ≥ 16` and `d > 0`: `(b − ½)·ln(1 + d/x) + d·(ln x − 1) + J(b) −
+    /// J(x)`, where `(b − ½)·ln b − (x − ½)·ln x` is `(b − ½)·ln(b/x) + d·ln x`, so the two Stirling
+    /// terms are never subtracted; both leading terms are positive, since `ln x > 1`. Infinite once
+    /// the difference itself passes the largest float, near `y = 2.6·10³⁰⁵`.
+    let private gammaLnTail (x: float) (d: float) : float =
+        let b = x + d
+        let zx = inverseSquare x
+        let zb = inverseSquare b
+
+        (b - 0.5) * lnOnePlus (d / x)
+        + d * (Elementary.ln x - 1.0)
+        + (horner gammaLnSeries zb / b - horner gammaLnSeries zx / x)
+
+    /// `ψ(θ + y) − ψ(θ) = Σ_{k<y} 1/(θ + k)`.
+    let internal digammaCountSum (theta: float) (y: float) : float =
+        countSum (fun v -> 1.0 / v) digammaTail theta y
+
+    /// `ψ′(θ) − ψ′(θ + y) = Σ_{k<y} 1/(θ + k)²`.
+    let internal trigammaCountSum (theta: float) (y: float) : float =
+        countSum (fun v -> 1.0 / (v * v)) trigammaTail theta y
+
+    /// `ln Γ(θ + y) − ln Γ(θ) = Σ_{k<y} ln(θ + k)`.
+    let internal gammaLnCountSum (theta: float) (y: float) : float =
+        countSum Elementary.ln gammaLnTail theta y
+
+    /// The finite sums themselves at any count, for measuring them against the closed form.
+    let internal finiteCountSums (theta: float) (y: float) : float * float * float =
+        finiteSum (fun v -> 1.0 / v) theta y,
+        finiteSum (fun v -> 1.0 / (v * v)) theta y,
+        finiteSum Elementary.ln theta y
 
     /// The θ score `Σ w·(ψ(θ + y) − ψ(θ) + ln θ + 1 − ln(θ + μ) − (y + θ)/(μ + θ))` and the observed
     /// information `Σ w·(ψ′(θ) − ψ′(θ + y) − 1/θ + 2/(μ + θ) − (y + θ)/(μ + θ)²)` over the rows of positive
@@ -897,8 +1019,8 @@ module Glm =
             if w[i] > 0.0 then
                 let y = ya[i]
                 let mt = mu[i] + theta
-                let s1 = countSum (fun v -> 1.0 / v) theta y
-                let s2 = countSum (fun v -> 1.0 / (v * v)) theta y
+                let s1 = digammaCountSum theta y
+                let s2 = trigammaCountSum theta y
                 score <- score + w[i] * (s1 + lnTheta + 1.0 - Elementary.ln mt - (y + theta) / mt)
                 info <- info + w[i] * (s2 - 1.0 / theta + 2.0 / mt - (y + theta) / (mt * mt))
 
@@ -991,7 +1113,7 @@ module Glm =
                 acc <-
                     acc
                     + w[i]
-                      * (countSum Elementary.ln theta y + theta * lnTheta + y * Elementary.ln mz
+                      * (gammaLnCountSum theta y + theta * lnTheta + y * Elementary.ln mz
                          - (theta + y) * Elementary.ln (theta + mu[i]))
 
         acc
@@ -1003,7 +1125,9 @@ module Glm =
     /// `d₂ = max(1, θ)` (D653.1), MASS's `1` below one, so above it the change is read relative to θ,
     /// which the score resolves only to a relative `1e-10` or so at θ in the hundreds), at most `MaxIter`
     /// of them. The coefficients are the last alternation's, fitted at
-    /// the θ before its re-estimate; `Theta` is the re-estimate and `ThetaStdError` `1/√I` at it.
+    /// the θ before its re-estimate; `Theta` is the re-estimate and `ThetaStdError` `1/√I` at it. A
+    /// change that is not finite, as where the log-likelihood passes the float range, is refused
+    /// `ThetaNotConverged` at that alternation rather than read as settled.
     let private fitNegativeBinomial
         (observe: int -> float[] -> unit)
         (link: GlmLink)
@@ -1033,7 +1157,13 @@ module Glm =
                     (lm: float)
                     (step: float)
                     : Result<GlmFit, LinAlgError> =
-                    if not (abs (lm0 - lm) / d1 + abs step / max 1.0 theta > control.Tol) then
+                    let change = abs (lm0 - lm) / d1 + abs step / max 1.0 theta
+
+                    if not (finite change) then
+                        // A log-likelihood past the float range (a count near 2.6·10³⁰⁵ or above) has no
+                        // change to read, and a change that is not a number would compare as settled.
+                        Error(LinAlgError.ThetaNotConverged k)
+                    elif not (change > control.Tol) then
                         let se =
                             if info > 0.0 then
                                 Some(Kernels.canonical (sqrt (1.0 / info)))
