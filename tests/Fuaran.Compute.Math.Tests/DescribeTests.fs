@@ -26,7 +26,8 @@ namespace Fuaran.Compute.Tests
 //      identity, signature and hash, and a line for every carried member that its author did not write;
 //      a text or a declaration that does not match is refused with its reason; every part of the
 //      definition moves the hash; a compiled function and its declaration derive one card; and the
-//      roster law holds over declared methods beside compiled ones.
+//      roster law holds over declared methods beside compiled ones. Whatever a declaration derives
+//      validates against the pinned schemas and keeps the rules, over seeded random declarations.
 // ---------------------------------------------------------------------------
 
 open System
@@ -198,8 +199,16 @@ module internal CardSchema =
               | Some m when s.Length < m.GetInt32() -> yield sprintf "%s: shorter than %d" path (m.GetInt32())
               | _ -> ()
 
+              // A schema's pattern is ECMA-262, where `$` ends the input; .NET's `$` also matches before a
+              // final newline, so a closing `$` is read as `\z` (compute#12 review).
+              let ecma (p: string) =
+                  if p.EndsWith "$" && not (p.EndsWith "\\$") then
+                      p.Substring(0, p.Length - 1) + "\\z"
+                  else
+                      p
+
               match has "pattern" with
-              | Some p when not (Regex.IsMatch(s, p.GetString())) ->
+              | Some p when not (Regex.IsMatch(s, ecma (p.GetString()))) ->
                   yield sprintf "%s: '%s' does not match %s" path s (p.GetString())
               | _ -> ()
           if value.ValueKind = JsonValueKind.Array then
@@ -1638,6 +1647,321 @@ module DescribeTests =
                               Exactness = Exactness.HostRounded }
                           { card with Seed = None })
                       "an unseeded host-rounded method derives"
+
+              testCase
+                  "a misspelled refusal, a name that ends in a newline, a blank meaning and an operation with no group or member are refused"
+              <| fun _ ->
+                  let card = sampleCard sampleRows
+
+                  let refusedWith (reason: string) (d: Declaration) (authored: Authored) =
+                      Expect.contains (declaredFaults d authored) reason reason
+
+                  // 1. a refusal is spelled as the format spells one, and is none of the specification's own
+                  for name in [ "fitError"; "Fit-Error"; ""; "Fit\nError" ] do
+                      refusedWith
+                          (sprintf
+                              "the declaration declares a refusal no card can name: the refusal `%s` is not spelled as a refusal is: an upper-case letter, then letters and digits"
+                              name)
+                          { sampleRows with
+                              Refusals = [ "EmptyGroup"; name ] }
+                          card
+
+                  refusedWith
+                      "the declaration declares a refusal no card can name: the refusal `CardInvalid` is one of the specification's own refusal names, which no card declares"
+                      { sampleRows with
+                          Refusals = [ "EmptyGroup"; "CardInvalid" ] }
+                      card
+
+                  Expect.equal
+                      (declaredFaults
+                          { sampleRows with
+                              Refusals = [ "EmptyGroup"; "CardInvalid" ] }
+                          { card with
+                              Refusals = card.Refusals @ [ Author.refusal "CardInvalid" "Never." "Never." ] }
+                       |> List.filter (fun f -> f.Contains "CardInvalid"))
+                      [ "the declaration declares a refusal no card can name: the refusal `CardInvalid` is one of the specification's own refusal names, which no card declares" ]
+                      "a reserved refusal the text also describes is reported once"
+
+                  // 2. a final newline is no part of a name or an id
+                  let withK (name: string) =
+                      { sampleRows with
+                          Members =
+                              sampleRows.Members
+                              |> List.map (fun m -> if m.Name = "k" then { m with Name = name } else m) }
+
+                  refusedWith
+                      "`k\n` is not spelled as an argument is: a lower-case letter, then letters and digits, and not `roles`"
+                      (withK "k\n")
+                      (sampleCard (withK "k\n"))
+
+                  let newline =
+                      { sampleRows with
+                          Operation = "Step.sampleRows\n" }
+
+                  refusedWith
+                      "the id `compute.step.sample-rows\n` is not spelled as an id is: a lower-case letter, then lower-case letters, digits, `.`, `-` and `_`"
+                      newline
+                      { card with
+                          Operation = newline.Operation }
+
+                  // 3. a blank meaning, on a carried member, a parameter, a role and a host member
+                  let blank (name: string) (meaning: string) (a: Authored) =
+                      { a with
+                          Arguments =
+                              a.Arguments
+                              |> List.map (fun x -> if x.Name = name then { x with Meaning = meaning } else x) }
+
+                  for name, meaning in [ "keys", ""; "offset", "  "; "k", ""; "predictors", "\t" ] do
+                      refusedWith
+                          (sprintf "the meaning of `%s` is blank; the card writes every member's meaning" name)
+                          sampleRows
+                          (blank name meaning card)
+
+                  let hosted =
+                      { sampleRows with
+                          Members =
+                              sampleRows.Members
+                              |> List.map (fun m ->
+                                  if m.Name = "keys" then
+                                      { m with Kind = MemberKind.Host }
+                                  else
+                                      m) }
+
+                  let hostText =
+                      { card with
+                          Arguments =
+                              card.Arguments
+                              |> List.map (fun a -> if a.Name = "keys" then Author.host "keys" " " else a) }
+
+                  refusedWith "the meaning of `keys` is blank; the card writes every member's meaning" hosted hostText
+
+                  // 4. an operation is `<Group>.<member>`, neither part empty
+                  for operation in [ "Step."; ".sampleRows"; "sampleRows"; "Step..sampleRows"; "Step.sampleRows." ] do
+                      refusedWith
+                          (sprintf
+                              "the operation `%s` is not `<Group>.<member>`: it names no group, or no member, or leaves a segment empty"
+                              operation)
+                          { sampleRows with
+                              Operation = operation }
+                          { card with Operation = operation }
+
+                  // and a role admits each level once
+                  let twice =
+                      { sampleRows with
+                          Members =
+                              sampleRows.Members
+                              |> List.map (fun m ->
+                                  if m.Name = "predictors" then
+                                      { m with
+                                          Kind = MemberKind.Role(Role.Features, true, [ Level.Numeric; Level.Numeric ]) }
+                                  else
+                                      m) }
+
+                  refusedWith "`predictors` admits the level `numeric` more than once" twice card
+
+                  Expect.isEmpty (declaredFaults sampleRows card) "the well-formed declaration still derives"
+
+              testCase "whatever a declaration derives validates against the pinned schemas and keeps the rules"
+              <| fun _ ->
+                  // Seeded random declarations (the seed is fixed, so the run is the same every time). Each
+                  // starts well formed; about half take one perturbation drawn from the faults a card cannot
+                  // carry. Whatever derives must validate, keep §12.1 and show every member's meaning.
+                  let rnd = Random 20261217
+                  let pick (xs: 'a list) = xs.[rnd.Next xs.Length]
+                  let chance p = rnd.NextDouble() < p
+
+                  let kind () =
+                      match rnd.Next 7 with
+                      | 0 ->
+                          MemberKind.Parameter(
+                              ParameterType.Integer(
+                                  pick [ None; Some 0; Some 1 ],
+                                  pick [ None; Some 9; Some Int32.MaxValue ]
+                              )
+                          )
+                      | 1 ->
+                          MemberKind.Parameter(
+                              ParameterType.Number(
+                                  pick [ None; Some 0.0; Some -1.0; Some 5e-324 ],
+                                  pick [ None; Some 1.0; Some 1e308 ]
+                              )
+                          )
+                      | 2 -> MemberKind.Parameter ParameterType.Boolean
+                      | 3 -> MemberKind.Parameter(ParameterType.String(pick [ []; [ "a"; "b" ]; [ "a" ] ]))
+                      | 4 ->
+                          MemberKind.Role(
+                              pick [ Role.Features; Role.Weight; Role.Group; Role.Id; Role.Wave ],
+                              chance 0.5,
+                              pick [ []; [ Level.Numeric ]; [ Level.Binary; Level.Nominal ] ]
+                          )
+                      | 5 -> MemberKind.Carried
+                      | _ -> MemberKind.Host
+
+                  let fallback (k: MemberKind) =
+                      match k with
+                      | MemberKind.Parameter(ParameterType.Integer _) -> Some(DefaultValue.Integer 1)
+                      | MemberKind.Parameter(ParameterType.Number _) -> Some(DefaultValue.Number 0.0)
+                      | MemberKind.Parameter ParameterType.Boolean -> Some(DefaultValue.Boolean true)
+                      | MemberKind.Parameter(ParameterType.String _) -> Some(DefaultValue.String "a")
+                      | _ -> None
+
+                  let generate () : Declaration * Authored =
+                      let names =
+                          [ "keys"; "k"; "groupBy"; "aggs"; "tol"; "link"; "x1" ]
+                          |> List.sortBy (fun _ -> rnd.Next())
+                          |> List.take (rnd.Next 6)
+
+                      let seeded = chance 0.3
+
+                      let members =
+                          [ for n in names do
+                                let k = kind ()
+                                let required = chance 0.6
+
+                                yield
+                                    declaredMember
+                                        n
+                                        (pick [ "names"; "expr"; "slot<real>" ])
+                                        k
+                                        required
+                                        (if required || not (chance 0.5) then None else fallback k)
+                            if seeded then
+                                yield
+                                    declaredMember
+                                        "seed"
+                                        "slot<int64>"
+                                        (MemberKind.Parameter(ParameterType.Integer(Some 0, None)))
+                                        true
+                                        None ]
+
+                      let d =
+                          { sampleRows with
+                              Operation = pick [ "Transform.groupBy"; "AggFn.weightedMean"; "FitLink.log" ]
+                              Exactness =
+                                  (if seeded then
+                                       Exactness.Pinned
+                                   else
+                                       pick [ Exactness.Pinned; Exactness.HostRounded ])
+                              Members = members
+                              Refusals = pick [ []; [ "FitError" ]; [ "FitError"; "KMeansError" ] ]
+                              Seed = (if seeded then Some "seed" else None)
+                              Shape = pick [ JStr "x"; JObj [ "a", JInt 1 ]; JArr [ JStr "a" ] ] }
+
+                      let meaning = Map [ for m in members -> m.Name, "The member's meaning." ]
+
+                      let d, meaning =
+                          if chance 0.5 then
+                              d, meaning
+                          else
+                              match rnd.Next 7, members with
+                              | 0, _ ->
+                                  { d with
+                                      Refusals =
+                                          d.Refusals
+                                          @ [ pick
+                                                  [ "fitError"
+                                                    "Fit-Error"
+                                                    ""
+                                                    "CardInvalid"
+                                                    "Malformed"
+                                                    "Fit Error"
+                                                    "FitError\n" ] ] },
+                                  meaning
+                              | 1, m :: rest ->
+                                  let name = pick [ "k\n"; "K"; "roles"; "a_b"; "1a"; "\u00e9"; ""; "x1 " ]
+
+                                  { d with
+                                      Members = { m with Name = name } :: rest },
+                                  meaning |> Map.remove m.Name |> Map.add name "The member's meaning."
+                              | 2, _ ->
+                                  { d with
+                                      Operation =
+                                          pick
+                                              [ "Transform."
+                                                ".groupBy"
+                                                "groupBy"
+                                                "Transform.groupBy\n"
+                                                "T..x"
+                                                "Transform.group by"
+                                                "T.\u00e9"
+                                                "a.b." ] },
+                                  meaning
+                              | 3, m :: _ -> d, meaning |> Map.add m.Name (pick [ ""; " "; "\t"; "\n" ])
+                              | 4, m :: rest ->
+                                  { d with
+                                      Members =
+                                          { m with
+                                              Kind = MemberKind.Role(Role.Group, false, [ Level.Binary; Level.Binary ]) }
+                                          :: rest },
+                                  meaning
+                              | 5, _ ->
+                                  { d with
+                                      Path = pick [ "Fuaran"; ""; "A..B"; "Fuaran.Compute\n" ] },
+                                  meaning
+                              | _, m :: rest ->
+                                  { d with
+                                      Members = { m with Wire = pick [ ""; " " ] } :: rest },
+                                  meaning
+                              | _, [] -> { d with Document = " " }, meaning
+
+                      let authored =
+                          { Author.card d.Operation "A step of the pipeline." "What does it compute?" with
+                              Arguments =
+                                  d.Members
+                                  |> List.map (fun m ->
+                                      let text = Map.tryFind m.Name meaning |> Option.defaultValue "The member."
+
+                                      if m.Kind = MemberKind.Host then
+                                          Author.host m.Name text
+                                      else
+                                          Author.declared m.Name text)
+                              Seed = d.Seed
+                              Refusals = d.Refusals |> List.map (fun r -> Author.refusal r "It refuses." "Repair it.")
+                              Outputs = Author.result "The table." [ "value", "A value." ] }
+
+                      d, authored
+
+                  let mutable accepted, refused = 0, 0
+
+                  for _ in 1..4000 do
+                      let d, authored = generate ()
+
+                      match Derive.declared d authored with
+                      | Error reasons ->
+                          refused <- refused + 1
+                          Expect.isNonEmpty reasons "a refusal says why"
+                      | Ok c ->
+                          accepted <- accepted + 1
+                          let shown = sprintf "%A" d
+
+                          Expect.equal
+                              (CardSchema.validate family.Value "card.schema.json" (MethodCard.toWire c))
+                              []
+                              ("an accepted declaration's card validates: " + shown)
+
+                          Expect.equal (rules c) [] ("an accepted declaration's card keeps §12.1: " + shown)
+
+                          for meaning in
+                              (c.Signature.Parameters |> List.map _.Meaning)
+                              @ (c.Signature.Roles |> List.map _.Meaning) do
+                              Expect.isFalse (String.IsNullOrWhiteSpace meaning) ("every meaning is readable: " + shown)
+
+                          for line in c.Meaning.Assumes do
+                              Expect.isFalse
+                                  (line.TrimEnd().EndsWith ":")
+                                  ("every derived line ends in a meaning: " + shown)
+
+                          let group, fn =
+                              match d.Operation.Split '.' with
+                              | [| g; f |] -> g, f
+                              | _ -> "", ""
+
+                          Expect.isTrue
+                              (group <> "" && fn <> "" && c.Identity.Id.Split '.' |> Array.forall ((<>) ""))
+                              ("the operation is `<Group>.<member>` and the id has no empty segment: " + shown)
+
+                  Expect.isGreaterThan accepted 1000 (sprintf "enough declarations derive (%d)" accepted)
+                  Expect.isGreaterThan refused 1000 (sprintf "enough declarations are refused (%d)" refused)
 
               testCase "the roster law holds over declared methods beside compiled ones"
               <| fun _ ->

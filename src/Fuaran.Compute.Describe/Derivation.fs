@@ -357,9 +357,63 @@ module Derive =
         | MemberKind.Carried -> "a member the document carries"
         | MemberKind.Host -> "a member the host program supplies"
 
-    let private argumentName = Text.RegularExpressions.Regex "^[a-z][A-Za-z0-9]*$"
+    // The format's spellings, tested a character at a time as its own library does (a pattern ending in
+    // `$` would also admit a final newline).
+    let private isLower (c: char) = c >= 'a' && c <= 'z'
+    let private isUpper (c: char) = c >= 'A' && c <= 'Z'
+    let private isDigit (c: char) = c >= '0' && c <= '9'
 
-    let private idSpelling = Text.RegularExpressions.Regex "^[a-z][a-z0-9._-]*$"
+    /// An argument name: a lower-case letter, then letters and digits.
+    let private isArgumentName (s: string) =
+        s.Length > 0
+        && isLower s.[0]
+        && s |> Seq.forall (fun c -> isLower c || isUpper c || isDigit c)
+
+    /// A refusal (condition) name: an upper-case letter, then letters and digits.
+    let private isRefusalName (s: string) =
+        s.Length > 0
+        && isUpper s.[0]
+        && s |> Seq.forall (fun c -> isLower c || isUpper c || isDigit c)
+
+    /// An id: a lower-case letter, then lower-case letters, digits, `.`, `-` and `_`.
+    let private isId (s: string) =
+        s.Length > 0
+        && isLower s.[0]
+        && s
+           |> Seq.forall (fun c -> isLower c || isDigit c || c = '.' || c = '-' || c = '_')
+
+    /// The specification's own refusal names (METHOD_CARD.md §12.2), which no card declares.
+    let private reservedRefusals =
+        set
+            [ "Malformed"
+              "CardInvalid"
+              "UnknownArgument"
+              "MissingArgument"
+              "ArgumentMistyped"
+              "ArgumentOutOfRange"
+              "ArgumentNotAdmitted"
+              "UnknownRole"
+              "MissingRole"
+              "RoleArity"
+              "UnknownColumn"
+              "RoleLevelNotAdmitted"
+              "FragmentOverBudget"
+              "EnvelopeInvalid" ]
+
+    /// Why a refusal name cannot be written on a card, if it cannot.
+    let private refusalNameFault (name: string) : string option =
+        if not (isRefusalName name) then
+            Some(
+                sprintf
+                    "the refusal `%s` is not spelled as a refusal is: an upper-case letter, then letters and digits"
+                    name
+            )
+        elif reservedRefusals.Contains name then
+            Some(
+                sprintf "the refusal `%s` is one of the specification's own refusal names, which no card declares" name
+            )
+        else
+            None
 
     let private repeated (names: string list) =
         names
@@ -379,9 +433,10 @@ module Derive =
         else
             Some segments
 
-    /// What a declaration states that no card can be written from: a part left empty, a member declared
-    /// twice, a default a required argument has or of the wrong type or range, bounds not finite or not
-    /// ordered, a role declared twice, a carried member with nothing named to carry it.
+    /// What a declaration states that no card can be written from: a part left empty, an operation that is
+    /// not `<Group>.<member>`, a member declared twice, a default a required argument has or of the wrong
+    /// type or range, bounds not finite or not ordered, a role declared twice or admitting a level twice, a
+    /// carried member with nothing named to carry it.
     let private declarationFaults (d: Declaration) : string list =
         [ if String.IsNullOrWhiteSpace d.Package then
               yield "the declaration names no package"
@@ -391,6 +446,14 @@ module Derive =
 
           if String.IsNullOrWhiteSpace d.Operation then
               yield "the declaration names no operation"
+          elif
+              not (d.Operation.Contains '.')
+              || d.Operation.Split '.' |> Array.exists String.IsNullOrWhiteSpace
+          then
+              yield
+                  sprintf
+                      "the operation `%s` is not `<Group>.<member>`: it names no group, or no member, or leaves a segment empty"
+                      d.Operation
 
           match d.Shape with
           | JObj []
@@ -410,7 +473,7 @@ module Derive =
 
               match m.Kind with
               | MemberKind.Parameter pt ->
-                  if not (argumentName.IsMatch m.Name) || m.Name = "roles" then
+                  if not (isArgumentName m.Name) || m.Name = "roles" then
                       yield
                           sprintf
                               "`%s` is not spelled as an argument is: a lower-case letter, then letters and digits, and not `roles`"
@@ -455,6 +518,12 @@ module Derive =
               | kind ->
                   if m.Default.IsSome then
                       yield sprintf "`%s` is %s and takes no default" m.Name (kindName kind)
+
+                  match kind with
+                  | MemberKind.Role(_, _, levels) ->
+                      for level in repeated (levels |> List.map (fun l -> (string l).ToLowerInvariant())) do
+                          yield sprintf "`%s` admits the level `%s` more than once" m.Name level
+                  | _ -> ()
 
           for role in
               repeated (
@@ -532,9 +601,9 @@ module Derive =
                   | kind, Supply.Bounded _ -> yield sprintf "`%s` is %s and takes no bounds" m.Name (kindName kind) ]
 
     /// Every reason the card cannot be derived from the declaration, `prior` (the faults of reading the
-    /// card's arguments against the method) after the declaration's own: refusals the method does not
-    /// answer, a seed that is not a required integer argument of a Pinned method, an id that is not spelled
-    /// as one, a tool name too long.
+    /// card's arguments against the method, and the spelling of its refusals) after the declaration's own:
+    /// refusals the method does not answer; a member whose meaning is blank; a seed that is not a required
+    /// integer argument of a Pinned method; an id that is not spelled as one; a tool name too long.
     let private faults (d: Declaration) (authored: Authored) (prior: string list) : string list =
         let refusalFaults =
             [ for r in authored.Refusals do
@@ -550,6 +619,13 @@ module Derive =
 
                   if r.Check.IsSome then
                       yield sprintf "the refusal `%s` carries a check, which an evaluator's refusal never does" r.Name ]
+
+        let meaningFaults =
+            [ for m in d.Members do
+                  match authored.Arguments |> List.tryFind (fun a -> a.Name = m.Name) with
+                  | Some a when String.IsNullOrWhiteSpace a.Meaning ->
+                      yield sprintf "the meaning of `%s` is blank; the card writes every member's meaning" m.Name
+                  | _ -> () ]
 
         let seedFaults =
             [ if authored.Seed <> d.Seed then
@@ -585,7 +661,7 @@ module Derive =
                 let id = id d.Path d.Operation
                 let tool = toolName id
 
-                [ if not (idSpelling.IsMatch id) then
+                [ if not (isId id) then
                       yield
                           sprintf
                               "the id `%s` is not spelled as an id is: a lower-case letter, then lower-case letters, digits, `.`, `-` and `_`"
@@ -594,7 +670,12 @@ module Derive =
                   if tool.Length > 64 then
                       yield sprintf "the tool name `%s` is longer than 64 characters" tool ]
 
-        declarationFaults d @ prior @ refusalFaults @ seedFaults @ nameFaults
+        declarationFaults d
+        @ prior
+        @ refusalFaults
+        @ meaningFaults
+        @ seedFaults
+        @ nameFaults
 
     /// The card of a declaration every fault of which has been ruled out: identity, exactness and signature
     /// from the declaration, the rest from the author's text, and one line of the card's assumptions for
@@ -675,7 +756,8 @@ module Derive =
     /// The card an author's text describes, its identity, exactness and signature derived from the
     /// kernel; or every reason it cannot be. The compiled operation is read into a declaration (its
     /// parameters its members, its result type its shape) and the card is derived from that, as a declared
-    /// method's is.
+    /// method's is. A refusal the text describes that no card can name (misspelled, or the specification's
+    /// own) is refused.
     let card (kernel: Kernel) (authored: Authored) : Result<MethodCard, string list> =
         match kernel.Operations |> List.tryFind (fun (o, _) -> o = authored.Operation) with
         | None -> Error [ sprintf "%s publishes no operation `%s`" kernel.Package authored.Operation ]
@@ -735,7 +817,13 @@ module Derive =
                       Document = ""
                       Shape = JStr(typeName returns) }
 
-                match faults declaration authored (argumentFaults @ typeFaults) with
+                let spelling =
+                    authored.Refusals
+                    |> List.map _.Name
+                    |> List.distinct
+                    |> List.choose refusalNameFault
+
+                match faults declaration authored (argumentFaults @ typeFaults @ spelling) with
                 | [] -> Ok(assemble declaration authored)
                 | all -> Error all
 
@@ -743,8 +831,15 @@ module Derive =
     /// signature and definition hash derived from the declaration; or every reason it cannot be. The text
     /// names every declared member, in the declared order, each `Author.declared` (or `Author.host` for a
     /// member the host program supplies); it may describe any of the declared refusals and no other, and
-    /// names the declared seed.
+    /// names the declared seed. A declared refusal no card could name (misspelled, or the specification's
+    /// own) is refused whether or not the text describes it.
     let declared (declaration: Declaration) (authored: Authored) : Result<MethodCard, string list> =
-        match faults declaration authored (textFaults declaration authored) with
+        let spelling =
+            declaration.Refusals
+            |> List.distinct
+            |> List.choose refusalNameFault
+            |> List.map (fun fault -> "the declaration declares a refusal no card can name: " + fault)
+
+        match faults declaration authored (spelling @ textFaults declaration authored) with
         | [] -> Ok(assemble declaration authored)
         | all -> Error all
