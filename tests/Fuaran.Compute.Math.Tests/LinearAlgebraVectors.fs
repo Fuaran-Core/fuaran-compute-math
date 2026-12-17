@@ -130,6 +130,7 @@ module LinearAlgebraVectors =
         | FactorError.RightSideLength(o, l) -> two "rightSideLength" "order" o "length" l
         | FactorError.RightSideNotFinite i -> one "rightSideNotFinite" "index" i
         | FactorError.SolutionOverflow i -> one "solutionOverflow" "index" i
+        | FactorError.PivotUnderflow c -> one "pivotUnderflow" "column" c
 
     let private okCell (value: CorpusCell) : CorpusCell =
         CorpusCell.Row [ "verdict", CorpusFile.str "ok"; "value", value ]
@@ -486,7 +487,59 @@ module LinearAlgebraVectors =
           case
               "luSolve-right-side-not-finite"
               "luSolve"
-              [ "a", Mat(2, 2, [ 1.0; 0.0; 0.0; 1.0 ]); "b", Vec [ -inf; 1.0 ] ] ]
+              [ "a", Mat(2, 2, [ 1.0; 0.0; 0.0; 1.0 ]); "b", Vec [ -inf; 1.0 ] ]
+          // compute#5 review: no scaling rounds an entry, and no solve answers an intermediate's overflow.
+          // [[1e200, 1e200], [0, 1e-200]] by rows: the determinant is one, x is [−1e200, 1e200] and the
+          // transposed solve's [1e-200, 0].
+          case
+              "luDeterminant-column-spanning-the-range"
+              "luDeterminant"
+              [ "a", Mat(2, 2, [ 1e200; 0.0; 1e200; 1e-200 ]) ]
+          case
+              "luSolve-column-spanning-the-range"
+              "luSolve"
+              [ "a", Mat(2, 2, [ 1e200; 0.0; 1e200; 1e-200 ]); "b", Vec [ 1.0; 1.0 ] ]
+          case
+              "luSolveTransposed-column-spanning-the-range"
+              "luSolveTransposed"
+              [ "a", Mat(2, 2, [ 1e200; 0.0; 1e200; 1e-200 ]); "b", Vec [ 1.0; 1.0 ] ]
+          // [[1e160, 1e160], [0, 1e-160]]: the unit scale would leave 1e-160 subnormal.
+          case "luDeterminant-column-scaled-subnormal" "luDeterminant" [ "a", Mat(2, 2, [ 1e160; 0.0; 1e160; 1e-160 ]) ]
+          case
+              "luSolve-column-scaled-subnormal"
+              "luSolve"
+              [ "a", Mat(2, 2, [ 1e160; 0.0; 1e160; 1e-160 ]); "b", Vec [ 1.0; 1.0 ] ]
+          // [[1e300, 1e100], [0, 1e-210]] with b = [0, 1]: x is [−1e10, 1e210] and the transposed [0, 1e210].
+          case
+              "luSolve-intermediate-overflow"
+              "luSolve"
+              [ "a", Mat(2, 2, [ 1e300; 0.0; 1e100; 1e-210 ]); "b", Vec [ 0.0; 1.0 ] ]
+          case
+              "luSolveTransposed-intermediate-overflow"
+              "luSolveTransposed"
+              [ "a", Mat(2, 2, [ 1e300; 0.0; 1e100; 1e-210 ]); "b", Vec [ 0.0; 1.0 ] ]
+          // The identity with b = [1e200, 1e-200]: x is b.
+          case
+              "choleskySolve-right-side-spanning-the-range"
+              "choleskySolve"
+              [ "a", Mat(2, 2, [ 1.0; 0.0; 0.0; 1.0 ]); "b", Vec [ 1e200; 1e-200 ] ]
+          case
+              "luSolve-right-side-spanning-the-range"
+              "luSolve"
+              [ "a", Mat(2, 2, [ 1.0; 0.0; 0.0; 1.0 ]); "b", Vec [ 1e200; 1e-200 ] ]
+          case
+              "luSolveTransposed-right-side-spanning-the-range"
+              "luSolveTransposed"
+              [ "a", Mat(2, 2, [ 1.0; 0.0; 0.0; 1.0 ]); "b", Vec [ 1e200; 1e-200 ] ]
+          // The symmetric scales would round 1e-300 away; only the diagonals below one are lifted instead.
+          case "cholesky-off-diagonal-below-the-scales" "cholesky" [ "a", Mat(2, 2, [ 4e300; 1e-300; 1e-300; 1.0 ]) ]
+          case
+              "choleskySolve-off-diagonal-below-the-scales"
+              "choleskySolve"
+              [ "a", Mat(2, 2, [ 4e300; 1e-300; 1e-300; 1.0 ]); "b", Vec [ 1.0; 1.0 ] ]
+          // [[3, 3], [1e-310, 2e-310]]: the multiplier and its product fall below the double range, and the
+          // second pivot, near 1e-310, may have lost more than 2⁻⁵⁰ of itself.
+          case "lu-pivot-underflow" "lu" [ "a", Mat(2, 2, [ 3.0; 1e-310; 3.0; 2e-310 ]) ] ]
 
     /// One case's row, its answer computed by `expected` — shared with `RegressionVectors` (Phase 632).
     let internal caseCellOf (expected: Case -> CorpusCell) (c: Case) : CorpusCell =
@@ -523,7 +576,11 @@ module LinearAlgebraVectors =
         + "its wire value, which is its whole state (the factor at the unit scale, its scales and, for LU, its "
         + "interchanges); `choleskySolve`, `luSolve` and `luSolveTransposed` factor `a` and solve for `b`; "
         + "`luDeterminant` answers `{ sign, significand, exponent }`, the determinant being sign times "
-        + "significand times two to the exponent. A refusal is `{ case, … }` with the factorizations' own cases."
+        + "significand times two to the exponent. A refusal is `{ case, … }` with the factorizations' own cases. "
+        + "No scaling rounds an entry: where a column's unit scale, or the symmetric one, would, another "
+        + "exact scale is taken, and where a solve at the unit scale would round an entry of `b`, leave the "
+        + "double range or lose digits to gradual underflow, it runs over values with exponents of their own; "
+        + "a pivot that gradual underflow may have robbed of `2⁻⁵⁰` of itself is refused as `pivotUnderflow`."
 
     /// The family's document as the one corpus writer renders it.
     let render () : string =
@@ -556,8 +613,11 @@ module LinearAlgebraVectors =
             failwithf "a cost matrix was refused: %A" e
 
         [ for n in orders do
+              // Diagonally dominant, so nonsingular at every order: the residues alone repeat their rows
+              // every 101, and a solve through a singular factor would time its refusal.
               let general =
-                  Matrix.init n n (fun i j -> float ((i * 37 + j * 11) % 101) / 101.0 - 0.5)
+                  Matrix.init n n (fun i j ->
+                      float ((i * 37 + j * 11) % 101) / 101.0 - 0.5 + (if i = j then float n else 0.0))
 
               let spd =
                   Matrix.init n n (fun i j -> if i = j then float n else 1.0 / float (i + j + 1))
@@ -572,7 +632,13 @@ module LinearAlgebraVectors =
 
               let at (name: string) = sprintf "%s %dx%d" name n n
               yield at "Cholesky.factor", fastest (fun () -> Cholesky.factor spd |> ignore)
-              yield at "Cholesky.solve", fastest (fun () -> Cholesky.solve c b |> ignore)
+
+              let solved (r: Result<Vector<float>, FactorError>) =
+                  match r with
+                  | Ok _ -> ()
+                  | Error e -> refused e
+
+              yield at "Cholesky.solve", fastest (fun () -> Cholesky.solve c b |> solved)
               yield at "LU.factor", fastest (fun () -> LU.factor general |> ignore)
-              yield at "LU.solve", fastest (fun () -> LU.solve l b |> ignore)
+              yield at "LU.solve", fastest (fun () -> LU.solve l b |> solved)
               yield at "LU.determinant", fastest (fun () -> LU.determinant l |> ignore) ]

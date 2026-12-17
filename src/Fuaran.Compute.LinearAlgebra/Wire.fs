@@ -151,7 +151,7 @@ module LinAlgWire =
 
     // ---- the factorizations (compute#5, D1000005.1 item 7) ----------------------------------------
 
-    /// A factor's `n` scales, the exponents of its unit scale: `−1074 .. 1074` holds every one a finite
+    /// A factor's `n` scales, the exponents of the powers of two it is held at: `−1074 .. 1074` holds every one a finite
     /// matrix gives.
     let private scalesField (n: int) : Decoder<int[]> =
         Decoder.field
@@ -197,7 +197,7 @@ module LinAlgWire =
         System.Double.IsNaN v || System.Double.IsInfinity v
 
     /// The Cholesky factor as a wire value: `{"$type":"cholesky","bits":…,"order":n,"scales":[…]}`, `bits`
-    /// the factor `R` at the unit scale in column-major order, zeros below the diagonal, with
+    /// the factor `R` at its scales in column-major order, zeros below the diagonal, with
     /// `D · A · D = Rᵀ · R` for `D = diag(2^scales[j])`.
     let choleskyToJson (f: CholeskyFactor) : JVal =
         let data = Matrix.toColumnMajor f.R.Matrix
@@ -248,7 +248,7 @@ module LinAlgWire =
         Canonical.read text |> Result.bind choleskyOfJson
 
     /// The LU factor as a wire value: `{"$type":"lu","bits":…,"order":n,"pivots":[…],"scales":[…]}`, `bits`
-    /// the multipliers of `L` below the diagonal and `U` at the unit scale on and above it, column-major,
+    /// the multipliers of `L` below the diagonal and `U` at its scales on and above it, column-major,
     /// and `pivots[k]` the row interchanged with row `k` at step `k`, with `P · A · D = L · U` for
     /// `D = diag(2^scales[j])`.
     let luToJson (f: LUFactor) : JVal =

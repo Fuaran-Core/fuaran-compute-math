@@ -783,8 +783,95 @@ module LinearAlgebraLaws =
              && got.Exponent = expected.Exponent)
             (fun () -> sprintf "the determinant of a permuted diagonal of order %d is not exact" n)
 
-    /// Entries drawn at both ends of the double range, signed zeros and ordinary values: no factor holds an
-    /// entry that is not finite, and every solve answers finite values or a refusal by name.
+    /// A value `m · 2^e` of unbounded range, `m` zero or of magnitude in `[1, 2)`: the reference
+    /// arithmetic of `extremesAreTrue`, each step rounded once, independent of the solves' own.
+    type private Ext = { M: float; E: int }
+
+    let private ext (v: float) : Ext =
+        if v = 0.0 then
+            { M = 0.0; E = 0 }
+        else
+            let k = Binary.exponent v
+            { M = Binary.ldexp v (-k); E = k }
+
+    let private norm (x: Ext) : Ext =
+        let n = ext x.M
+        { n with E = n.E + x.E }
+
+    let private xMul (a: Ext) (b: Ext) : Ext = norm { M = a.M * b.M; E = a.E + b.E }
+
+    let private xDiv (a: Ext) (b: Ext) : Ext = norm { M = a.M / b.M; E = a.E - b.E }
+
+    let private xAdd (a: Ext) (b: Ext) : Ext =
+        if a.M = 0.0 then
+            b
+        elif b.M = 0.0 then
+            a
+        elif a.E >= b.E then
+            norm
+                { M = a.M + Binary.ldexp b.M (b.E - a.E)
+                  E = a.E }
+        else
+            norm
+                { M = Binary.ldexp a.M (a.E - b.E) + b.M
+                  E = b.E }
+
+    let private xNeg (a: Ext) : Ext = { a with M = -a.M }
+
+    let private xAbs (a: Ext) : Ext = { a with M = abs a.M }
+
+    /// `|a| ≤ |b|`.
+    let private xLe (a: Ext) (b: Ext) : bool =
+        a.M = 0.0 || b.M <> 0.0 && (a.E < b.E || a.E = b.E && abs a.M <= abs b.M)
+
+    /// The magnitude at or beyond which a solve may refuse an entry as `SolutionOverflow`: the largest
+    /// double, less sixteen units of its last place, for the reference's own rounding.
+    let private overflowAt: Ext = { M = 2.0 - 32.0 * u; E = 1023 }
+
+    /// Whether the answer `got` for the true `x` (held to the reference's rounding), or its refusal, is
+    /// true: each entry within `16u · (|A⁻¹| · (|A| · |x̂| + |b|))_i + 16u · |x̂_i| + floor_i + 2⁻¹⁰⁷⁴` of
+    /// `x_i`, the first term read through `bound` and `floor` the stated absolute term of the factor's
+    /// gradual underflow (D1000005.1 item 3); a `SolutionOverflow` only of an entry at the top of the range.
+    let private trueSolve
+        (x: Ext[])
+        (bound: float[] -> Ext[])
+        (floor: float[] -> Ext[])
+        (got: Result<Vector<float>, FactorError>)
+        : bool =
+        match got with
+        | Ok v ->
+            let xh = vecBits v
+            let s = bound xh
+            let f = floor xh
+
+            Array.forall
+                id
+                (Array.init x.Length (fun i ->
+                    let tol =
+                        xAdd
+                            (xAdd (xMul { M = 1.0; E = -49 } (xAdd s[i] (xAbs (ext xh[i])))) f[i])
+                            (ext Double.Epsilon)
+
+                    xLe (xAdd (ext xh[i]) (xNeg x[i])) tol))
+        | Error(FactorError.SolutionOverflow i) -> xLe overflowAt x[i]
+        | Error _ -> false
+
+    /// A double from the whole range: a random significand at a random exponent, signed, or a value of
+    /// `special`.
+    let private anywhere (d: Draw) (special: float[]) : float =
+        if d.Unit() < -0.5 then
+            special[d.Int 0 (special.Length - 1)]
+        else
+            let v = Binary.ldexp (1.0 + abs (d.Unit())) (d.Int -1074 1023)
+            if d.Unit() < 0.0 then -v else v
+
+    /// Entries drawn at both ends of the double range, signed zeros and ordinary values. Any order: no
+    /// factor holds an entry that is not finite, and every factor and solve answers finite values or a
+    /// refusal by name. Order two, where the truth is in reach: an upper-triangular `[[a, c], [0, d]]` is
+    /// factored by LU exactly, its determinant is `a · d` within `4u`, and both solves answer `x` within
+    /// the componentwise bound or refuse an `x` the double range cannot hold, and nothing else; a
+    /// positive definite `[[a, c], [c, d]]` with `|c| ≤ √(ad)/2` is factored by Cholesky and solved alike.
+    /// No zero pivot, `Singular` or `PivotUnderflow` is admitted there that the exact matrix does not have.
     let private extremesStayFinite (d: Draw) =
         let special =
             [| Double.MaxValue
@@ -828,16 +915,188 @@ module LinearAlgebraLaws =
                 finite (Matrix.toColumnMajor f.Packed)
                 && solved (LU.solve f b)
                 && solved (LU.solveTransposed f b)
+            | Error(FactorError.PivotUnderflow _)
+            | Error(FactorError.GrowthOverflow _) -> true
             | Error _ -> false
 
         let cholesky =
             match Cholesky.factor sym with
             | Ok f -> finite (Matrix.toColumnMajor f.R.Matrix) && solved (Cholesky.solve f b)
-            | Error(FactorError.NotPositiveDefinite _) -> true
+            | Error(FactorError.NotPositiveDefinite _)
+            | Error(FactorError.PivotUnderflow _) -> true
             | Error _ -> false
 
-        check (lu && cholesky) (fun () ->
-            sprintf "a finite input at order %d gave a non-finite factor or answer (LU %b, Cholesky %b)" n lu cholesky)
+        // Order two, the truth: `[[p, c], [0, q]]` by rows, then `[[s, t], [t, r]]` positive definite.
+        let p = anywhere d special
+        let c = anywhere d special
+        let q = anywhere d special
+        let rhs = [| anywhere d special; anywhere d special |]
+        let x0, x1 = ext rhs[0], ext rhs[1]
+        let ep, ec, eq = ext p, ext c, ext q
+
+        let tri =
+            Matrix.init 2 2 (fun i j ->
+                if i = 0 then
+                    (if j = 0 then p else c)
+                else
+                    (if j = 0 then 0.0 else q))
+
+        let luTrue =
+            match LU.factor tri with
+            | Ok f ->
+                let packed = Matrix.toColumnMajor f.Packed
+
+                let exact =
+                    f.Pivots = [| 0; 1 |]
+                    && packed[1] = 0.0
+                    && Binary.ldexp packed[0] (-f.Scales[0]) = p
+                    && Binary.ldexp packed[2] (-f.Scales[1]) = c
+                    && Binary.ldexp packed[3] (-f.Scales[1]) = q
+
+                let det = LU.determinant f
+
+                let detTrue =
+                    if p = 0.0 || q = 0.0 then
+                        det.Sign = 0
+                    else
+                        let want = xMul ep eq
+
+                        let gotDet =
+                            { M = float det.Sign * det.Significand
+                              E = det.Exponent }
+
+                        det.Sign <> 0 && xLe (xAdd gotDet (xNeg want)) (xMul { M = 1.0; E = -51 } want)
+
+                let singular =
+                    if p = 0.0 then Some 0
+                    elif q = 0.0 then Some 1
+                    else None
+
+                // `A⁻¹ = [[1/p, −c/(pq)], [0, 1/q]]`, and `A⁻ᵀ` its transpose.
+                let ip, iq = xDiv (ext 1.0) ep, xDiv (ext 1.0) eq
+                let ipq = xAbs (xMul (xMul ip iq) ec)
+
+                let bound (transposed: bool) (xh: float[]) =
+                    let h0, h1 = xAbs (ext xh[0]), xAbs (ext xh[1])
+                    let b0, b1 = xAbs x0, xAbs x1
+
+                    if transposed then
+                        let t0 = xAdd (xMul (xAbs ep) h0) b0
+                        let t1 = xAdd (xAdd (xMul (xAbs ec) h0) (xMul (xAbs eq) h1)) b1
+                        [| xMul (xAbs ip) t0; xAdd (xMul ipq t0) (xMul (xAbs iq) t1) |]
+                    else
+                        let t0 = xAdd (xAdd (xMul (xAbs ep) h0) (xMul (xAbs ec) h1)) b0
+                        let t1 = xAdd (xMul (xAbs eq) h1) b1
+                        [| xAdd (xMul (xAbs ip) t0) (xMul ipq t1); xMul (xAbs iq) t1 |]
+
+                let solveTrue (transposed: bool) (got: Result<Vector<float>, FactorError>) =
+                    match singular with
+                    | Some k -> got = Error(FactorError.Singular k)
+                    | None ->
+                        let x =
+                            if transposed then
+                                let y0 = xDiv x0 ep
+                                [| y0; xDiv (xAdd x1 (xNeg (xMul ec y0))) eq |]
+                            else
+                                let y1 = xDiv x1 eq
+                                [| xDiv (xAdd x0 (xNeg (xMul ec y1))) ep; y1 |]
+
+                        // The factor is `A` itself at its scales (checked above): no floor.
+                        trueSolve x (bound transposed) (fun _ -> [| ext 0.0; ext 0.0 |]) got
+
+                exact
+                && detTrue
+                && solveTrue false (LU.solve f (Vector.adopt (Array.copy rhs)))
+                && solveTrue true (LU.solveTransposed f (Vector.adopt (Array.copy rhs)))
+            | Error _ -> false
+
+        let s = abs p
+        let r = abs q
+        // The off-diagonal entry: a drawn share of `√(sr)/2`, or a value from anywhere in the range held
+        // to it, so that some lie far below the diagonal's scales.
+        let cap = 0.5 * sqrt s * sqrt r
+
+        let t =
+            if d.Unit() < 0.0 then
+                Binary.ldexp (d.Unit()) -1 * sqrt s * sqrt r
+            else
+                let v = anywhere d special
+
+                if abs v <= cap then v
+                elif v < 0.0 then -cap
+                else cap
+
+        let es, er, et = ext s, ext r, ext t
+
+        let spdTwo =
+            Matrix.init 2 2 (fun i j ->
+                if i <> j then t
+                elif i = 0 then s
+                else r)
+
+        let choleskyTrue =
+            if s = 0.0 || r = 0.0 then
+                true
+            else
+                match Cholesky.factor spdTwo with
+                | Ok f ->
+                    // `A⁻¹ = [[r, −t], [−t, s]] / (sr − t²)`.
+                    let det = xAdd (xMul es er) (xNeg (xMul et et))
+                    let num0 = xAdd (xMul er x0) (xNeg (xMul et x1))
+                    let num1 = xAdd (xMul es x1) (xNeg (xMul et x0))
+                    let x = [| xDiv num0 det; xDiv num1 det |]
+                    let ir, it, is = xAbs (xDiv er det), xAbs (xDiv et det), xAbs (xDiv es det)
+
+                    let bound (xh: float[]) =
+                        let h0, h1 = xAbs (ext xh[0]), xAbs (ext xh[1])
+                        let t0 = xAdd (xAdd (xMul es h0) (xMul (xAbs et) h1)) (xAbs x0)
+                        let t1 = xAdd (xAdd (xMul (xAbs et) h0) (xMul er h1)) (xAbs x1)
+                        [| xAdd (xMul ir t0) (xMul it t1); xAdd (xMul it t0) (xMul is t1) |]
+
+                    // `|A⁻¹| · E · |x̂|`, with `E_ij = 2⁻¹⁰⁷² · max|R| · 2^−(d_i + d_j)`: what an entry of `R`
+                    // rounded into the subnormal range moves `Rᵀ · R` by, at the matrix's own scale.
+                    let m =
+                        ext (Array.fold (fun acc v -> max acc (abs v)) 0.0 (Matrix.toColumnMajor f.R.Matrix))
+
+                    let e i j =
+                        xMul
+                            m
+                            { M = 1.0
+                              E = -1072 - f.Scales[i] - f.Scales[j] }
+
+                    let floor (xh: float[]) =
+                        let h0, h1 = xAbs (ext xh[0]), xAbs (ext xh[1])
+                        let t0 = xAdd (xMul (e 0 0) h0) (xMul (e 0 1) h1)
+                        let t1 = xAdd (xMul (e 1 0) h0) (xMul (e 1 1) h1)
+                        [| xAdd (xMul ir t0) (xMul it t1); xAdd (xMul it t0) (xMul is t1) |]
+
+                    // The floor is the elimination's alone: the scales round no entry of `A`.
+                    let scaledExactly =
+                        Array.forall
+                            id
+                            (Array.init 4 (fun k ->
+                                let i, j = k % 2, k / 2
+                                let v = spdTwo[i, j]
+                                let e = f.Scales[i] + f.Scales[j]
+                                Binary.ldexp (Binary.ldexp v e) (-e) = v))
+
+                    scaledExactly
+                    && trueSolve x bound floor (Cholesky.solve f (Vector.adopt (Array.copy rhs)))
+                | Error _ -> false
+
+        check (lu && cholesky && luTrue && choleskyTrue) (fun () ->
+            sprintf
+                "an input at the ends of the double range was answered or refused untruly (order %d: LU %b, Cholesky %b; order two: LU %b of %g %g %g, Cholesky %b; b %g %g)"
+                n
+                lu
+                cholesky
+                luTrue
+                p
+                c
+                q
+                choleskyTrue
+                rhs[0]
+                rhs[1])
 
     /// Every refusal of the factorizations, reached by a drawn input and answered as stated.
     let private factorRefusals (d: Draw) =
@@ -944,7 +1203,7 @@ module LinearAlgebraLaws =
           "an LU solve's residual, and its transpose's, are within their backward-error bound", luSolves
           "a scaling by powers of two moves only a factor's scales, byte for byte", factorsScaleExactly
           "a permuted diagonal's determinant is exact far beyond the double range", determinantIsExact
-          "no finite input gives a non-finite factor or answer", extremesStayFinite
+          "an input at the ends of the double range is answered or refused truly, never non-finite", extremesStayFinite
           "every factorization refusal is answered as stated", factorRefusals
           "a factor round-trips through its codec, byte for byte", factorCodecsRoundTrip ]
         |> List.map (fun (name, body) -> name, law seed count body)

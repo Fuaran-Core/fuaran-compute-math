@@ -19,7 +19,7 @@
     <!-- The batch and pivoted Householder factorizations (Phase 591). The streaming accumulator and
          least squares are Fuaran.Compute.Regression's since Phase 632 (DECISIONS.md D75). -->
     <Compile Include="QR.fs" />
-    <!-- compute#5: the Cholesky and LU factorizations and their solves, each at the unit scale
+    <!-- compute#5: the Cholesky and LU factorizations and their solves, each at a scale that rounds no entry
          (docs/decisions/D1000005.1.md). -->
     <Compile Include="Cholesky.fs" />
     <Compile Include="LU.fs" />

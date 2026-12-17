@@ -8,30 +8,13 @@ open Fuaran.Core
 //
 //  The factor is formed at the unit scale: row and column j of the matrix are
 //  each multiplied by the power of two 2^d_j that puts the diagonal entry in
-//  [1, 4). The scaling is exact and symmetric, it leaves every computed entry
-//  the textbook factor's times a power of two, and it keeps every entry of a
-//  positive definite matrix's factor below two, so nothing can overflow. The
-//  factor keeps the scales beside it, and each solve answers at the matrix's own.
+//  [1, 4), where that rounds no entry; otherwise only the diagonals below one
+//  are lifted. The scaling is exact and symmetric, it leaves every computed
+//  entry the textbook factor's times a power of two, and no entry of a positive
+//  definite matrix's factor can overflow. A pivot that gradual underflow has
+//  robbed of its digits is refused by name. The factor keeps the scales beside
+//  it, and each solve answers at the matrix's own.
 // ============================================================================
-
-/// The two triangular solves both factorizations run, read through `UpperTriangular` rather than copied:
-/// a factor never holds a zero diagonal it has not already been refused for, except an LU factor's.
-module internal FactorSolves =
-
-    /// The triangular solve's answer as the factorizations' own: its `Singular` is the factor's.
-    let solved (r: Result<Vector<float>, LinAlgError>) : Result<float[], FactorError> =
-        match r with
-        | Ok v -> Ok(Vector.toArray v)
-        | Error(LinAlgError.Singular i) -> Error(FactorError.Singular i)
-        | Error _ -> invalidOp "a factor's triangular solve refused a checked right-hand side"
-
-    /// `UpperTriangular.solveUpper` over a fresh array.
-    let upper (r: UpperTriangular) (b: float[]) : Result<float[], FactorError> =
-        UpperTriangular.solveUpper r (Kernels.adopt b) |> solved
-
-    /// `UpperTriangular.solveUpperT` over a fresh array.
-    let upperT (r: UpperTriangular) (b: float[]) : Result<float[], FactorError> =
-        UpperTriangular.solveUpperT r (Kernels.adopt b) |> solved
 
 /// The Cholesky factor of a symmetric positive definite matrix `A`: the upper-triangular `R`, with a
 /// positive diagonal, and the scales `d`, with `D · A · D = Rᵀ · R` for `D = diag(2^d_j)`. Built only by
@@ -43,7 +26,7 @@ type CholeskyFactor internal (r: UpperTriangular, scales: int[]) =
     /// The order of the matrix factored.
     member _.Order: int = r.Order
 
-    /// `R`, at the unit scale.
+    /// `R`, at the factor's scales.
     member internal _.R: UpperTriangular = r
 
     /// `d`, with `D · A · D = Rᵀ · R` for `D = diag(2^d_j)`. Never written.
@@ -79,17 +62,118 @@ module Cholesky =
 
         found
 
+    /// The elimination over `w`, the matrix at its scales, with an optional account of what gradual
+    /// underflow takes: `track` keeps a bound on each entry's loss and refuses a pivot that lost `2⁻⁵⁰` of
+    /// itself as `PivotUnderflow`. Without it, the answer says whether any product or quotient could have
+    /// underflowed: one of an entry below `2⁻⁵¹¹` in magnitude, or a quotient that rounded to zero.
+    let private eliminate (w: float[]) (n: int) (track: bool) : Result<float[], FactorError> * bool =
+        let r = Array.zeroCreate<float> (n * n)
+        let lr = Array.zeroCreate<float> (if track then n * n else 0)
+        let small = Binary.pow2 -511
+        let mutable suspect = false
+
+        // The first column holding, on or above its diagonal, an entry the scales overflowed: no
+        // positive definite matrix has one (its square would exceed the product of its diagonals).
+        let mutable overflowed = n
+        let mutable c = n - 1
+
+        while c >= 0 do
+            for i in 0..c do
+                if System.Double.IsInfinity w[c * n + i] then
+                    overflowed <- c
+
+            c <- c - 1
+
+        let mutable failed = None
+        let mutable j = 0
+
+        while failed.IsNone && j < n do
+            let mutable radicand = w[j * n + j]
+            let mutable lost = 0.0
+
+            for k in 0 .. j - 1 do
+                let rk = r[j * n + k]
+                let p = rk * rk
+                radicand <- radicand - p
+
+                if track then
+                    lost <-
+                        lost
+                        + 2.0 * abs rk * lr[j * n + k]
+                        + (if rk <> 0.0 then Factoring.underflowed p else 0.0)
+
+            if j = overflowed then
+                failed <- Some(FactorError.NotPositiveDefinite j)
+            elif track && not (Factoring.withinLoss lost radicand) then
+                failed <- Some(FactorError.PivotUnderflow j)
+            // A NaN radicand fails this test too: it can only come of an entry the matrix's
+            // definiteness has already let grow past the largest double.
+            elif radicand > 0.0 then
+                let root = sqrt radicand
+                let lroot = lost / root
+                r[j * n + j] <- root
+
+                for i in j + 1 .. n - 1 do
+                    let mutable t = w[i * n + j]
+                    let mutable lt = 0.0
+
+                    // Unchecked under JavaScript (`Kernels.get`): `r` is this call's own n² array.
+                    if track then
+                        for k in 0 .. j - 1 do
+                            let u = Kernels.get (j * n + k) r
+                            let v = Kernels.get (i * n + k) r
+                            let p = u * v
+                            t <- t - p
+
+                            lt <-
+                                lt
+                                + abs u * lr[i * n + k]
+                                + abs v * lr[j * n + k]
+                                + (if u <> 0.0 && v <> 0.0 then
+                                       Factoring.underflowed p
+                                   else
+                                       0.0)
+                    else
+                        for k in 0 .. j - 1 do
+                            let p = Kernels.get (j * n + k) r * Kernels.get (i * n + k) r
+                            t <- t - p
+
+                    let q = t / root
+                    r[i * n + j] <- q
+
+                    if q <> 0.0 && abs q < small || q = 0.0 && t <> 0.0 then
+                        suspect <- true
+
+                    if track then
+                        lr[i * n + j] <-
+                            (lt + lroot * abs q) / root
+                            + (if t <> 0.0 then Factoring.underflowed q else 0.0)
+            else
+                failed <- Some(FactorError.NotPositiveDefinite j)
+
+            j <- j + 1
+
+        (match failed with
+         | Some e -> Error e
+         | None -> Ok r),
+        suspect
+
     /// The Cholesky factor of `a`, after four checks in this order: it is square (`NotSquare`); every
     /// entry is finite (`NotFinite`, the first in column-major order); it is exactly symmetric
     /// (`NotSymmetric`, the first entry below the diagonal that differs from its mirror); it is positive
-    /// definite (`NotPositiveDefinite`, the first column whose radicand is not positive).
+    /// definite (`NotPositiveDefinite`, the first column whose radicand is not positive, or whose entry
+    /// the scales overflow); and no pivot lost its digits to gradual underflow (`PivotUnderflow`).
     ///
-    /// The order is stated (`D1000005.1` item 4). Row and column `j` are multiplied by `2^d_j`, the power
-    /// that puts the diagonal entry's magnitude in `[1, 4)` (zero for a zero diagonal), each entry rounded
-    /// once. Then, for each column `j` ascending, the radicand is the diagonal entry less `R[k,j] · R[k,j]`
-    /// for `k` ascending, each product rounded before it is subtracted; `R[j,j]` is its correctly rounded
-    /// square root; and for each `i > j`, `R[j,i]` is the entry above the diagonal at row `j`, column `i`,
-    /// less `R[k,j] · R[k,i]` for `k` ascending, divided by `R[j,j]`. Both triangles are read: the lower one only to check that it mirrors the upper.
+    /// The order is stated (`D1000005.1` items 3 and 4). Row and column `j` are multiplied by `2^d_j`, the
+    /// power that puts the diagonal entry's magnitude in `[1, 4)` (zero for a zero diagonal), where that
+    /// rounds no entry; where it would round one, by `2^max(d_j, 0)` instead, which rounds none. Then, for
+    /// each column `j` ascending, the radicand is the diagonal entry less `R[k,j] · R[k,j]` for `k`
+    /// ascending, each product rounded before it is subtracted; `R[j,j]` is its correctly rounded square
+    /// root; and for each `i > j`, `R[j,i]` is the entry above the diagonal at row `j`, column `i`, less
+    /// `R[k,j] · R[k,i]` for `k` ascending, divided by `R[j,j]`. Both triangles are read: the lower one only
+    /// to check that it mirrors the upper. Where a product or quotient may have underflowed, the same
+    /// steps run again with a bound on each entry's loss, and a radicand that may have lost `2⁻⁵⁰` of
+    /// itself, or more, is refused as `PivotUnderflow`, its column; the answer is the same either way.
     let factor (a: Matrix) : Result<CholeskyFactor, FactorError> =
         match Factoring.squareAndFinite a with
         | Error e -> Error e
@@ -97,50 +181,36 @@ module Cholesky =
             match firstAsymmetry src o n with
             | Some(i, j) -> Error(FactorError.NotSymmetric(i, j))
             | None ->
-                let d = Array.init n (fun j -> Binary.unitScale true (abs src[o + j * n + j]) / 2)
+                let d, w = Factoring.symmetricScaled src o n
 
-                let w = Factoring.scaled src o n (fun i -> d[i]) (fun j -> d[j])
-                let r = Array.zeroCreate<float> (n * n)
-                let mutable failed = -1
-                let mutable j = 0
+                let result =
+                    match eliminate w n false with
+                    | r, false -> r
+                    | _, true -> fst (eliminate w n true)
 
-                while failed < 0 && j < n do
-                    let mutable radicand = w[j * n + j]
+                result
+                |> Result.map (fun r -> CholeskyFactor(UpperTriangular(Matrix(n, n, Kernels.adopt r)), d))
 
-                    for k in 0 .. j - 1 do
-                        let p = r[j * n + k] * r[j * n + k]
-                        radicand <- radicand - p
-
-                    // A NaN radicand fails this test too: it can only come of an entry the matrix's
-                    // definiteness has already let grow past the largest double.
-                    if radicand > 0.0 then
-                        let root = sqrt radicand
-                        r[j * n + j] <- root
-
-                        for i in j + 1 .. n - 1 do
-                            let mutable t = w[i * n + j]
-
-                            // Unchecked under JavaScript (`Kernels.get`): `r` is this call's own n² array.
-                            for k in 0 .. j - 1 do
-                                let p = Kernels.get (j * n + k) r * Kernels.get (i * n + k) r
-                                t <- t - p
-
-                            r[i * n + j] <- t / root
-                    else
-                        failed <- j
-
-                    j <- j + 1
-
-                if failed >= 0 then
-                    Error(FactorError.NotPositiveDefinite failed)
-                else
-                    Ok(CholeskyFactor(UpperTriangular(Matrix(n, n, Kernels.adopt r)), d))
-
-    /// `x` with `A · x = b`: `b` scaled to `2^q · D · b`, the `q` putting its largest entry in `[1, 2)`,
-    /// then `Rᵀ · y = b` by `UpperTriangular.solveUpperT`'s order and `R · z = y` by
-    /// `UpperTriangular.solveUpper`'s, then `x = 2^−q · D · z`, each entry rounded once. Refused, in this
-    /// order: a right-hand side of another length (`RightSideLength`), an entry of it that is not finite
-    /// (`RightSideNotFinite`), and a solution entry beyond the largest double (`SolutionOverflow`).
+    /// `x` with `A · x = b`, by `Factoring.solveScaled` with `pre` and `post` both `d`: `Rᵀ · y = 2^q · D · b`
+    /// by `UpperTriangular.solveUpperT`'s order and `R · z = y` by `UpperTriangular.solveUpper`'s, then
+    /// `x = 2^−q · D · z`, each entry rounded once; where that plain solve would round an entry of `b`,
+    /// leave the double range or lose digits to gradual underflow, the same steps over values with their
+    /// own exponents. Refused, in this order: a right-hand side of another length (`RightSideLength`), an
+    /// entry of it that is not finite (`RightSideNotFinite`), and a solution entry beyond the largest
+    /// double (`SolutionOverflow`).
     let solve (f: CholeskyFactor) (b: Vector<float>) : Result<Vector<float>, FactorError> =
-        Factoring.solveScaled f.Order f.Scales f.Scales b (fun b' ->
-            FactorSolves.upperT f.R b' |> Result.bind (FactorSolves.upper f.R))
+        let r, o = Kernels.lend f.R.Matrix.Storage
+        let n = f.Order
+
+        Factoring.solveScaled
+            n
+            f.Scales
+            f.Scales
+            None
+            b
+            (fun y ly ->
+                let z, lz = Factoring.forward r o n y ly
+                Factoring.backward r o n z lz)
+            (fun y ->
+                Factoring.Wide.forward r o n y
+                Factoring.Wide.backward r o n y)

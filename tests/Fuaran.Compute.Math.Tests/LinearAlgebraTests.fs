@@ -532,7 +532,9 @@ let factorizations =
                     "RightSideLength", LU.solve g (vecOf [ 1.0 ]) = Error(FactorError.RightSideLength(2, 1))
                     "RightSideNotFinite",
                     Cholesky.solve f (vecOf [ 1.0; Double.PositiveInfinity ]) = Error(FactorError.RightSideNotFinite 1)
-                    "SolutionOverflow", Cholesky.solve tiny (vecOf [ 1.0 ]) = Error(FactorError.SolutionOverflow 0) ]
+                    "SolutionOverflow", Cholesky.solve tiny (vecOf [ 1.0 ]) = Error(FactorError.SolutionOverflow 0)
+                    "PivotUnderflow",
+                    LU.factor (square 2 [ 3.0; 1e-310; 3.0; 2e-310 ]) = Error(FactorError.PivotUnderflow 1) ]
 
               for name, held in cases do
                   Expect.isTrue held name
