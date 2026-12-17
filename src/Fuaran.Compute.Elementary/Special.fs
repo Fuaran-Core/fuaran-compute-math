@@ -713,7 +713,7 @@ module Special =
     /// times the prefix `xᵃ e⁻ˣ / Γ(a)`; from the boundary it is `1 − Q(a, x)`.
     ///
     /// `0` at `x = 0` and `1` at `x = +∞`. NaN for an `a` not above zero or not finite, for a negative
-    /// `x`, and where the series has not settled in 65536 terms (an `a` beyond about `5 × 10⁷` with `x`
+    /// `x`, and where the series has not settled in 65536 terms (an `a` beyond about `8.12 × 10⁷` with `x`
     /// near it).
     let regularizedGammaP (a: float) (x: float) : float =
         if regularizedGammaRefused a x then
