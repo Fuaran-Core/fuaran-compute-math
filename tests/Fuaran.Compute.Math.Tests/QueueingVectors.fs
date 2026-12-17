@@ -121,6 +121,23 @@ module QueueingVectors =
 
     let private exitOnly: Data = ofRows [ "a"; "out" ] [ [ 0.0; 1.0 ]; [ 0.0; 1.0 ] ]
 
+    /// Two states, each leaving at once through the way out `x`.
+    let private twoLeaving: Data =
+        ofRows [ "a"; "b"; "x" ] [ [ 0.0; 0.0; 1.0 ]; [ 0.0; 0.0; 1.0 ]; [ 0.0; 0.0; 1.0 ] ]
+
+    /// `a` to `b` to `c` with chance `p` at each step, else out through `x`.
+    let private pathOf (p: float) : Data =
+        ofRows
+            [ "a"; "b"; "c"; "x" ]
+            [ [ 0.0; p; 0.0; 1.0 - p ]
+              [ 0.0; 0.0; p; 1.0 - p ]
+              [ 0.0; 0.0; 0.0; 1.0 ]
+              [ 0.0; 0.0; 0.0; 1.0 ] ]
+
+    /// One state that stays with `1 − l` and leaves through `x` with `l`.
+    let private lingering (l: float) : Data =
+        ofRows [ "a"; "x" ] [ [ 1.0 - l; l ]; [ 0.0; 1.0 ] ]
+
     let private twoExits: Data =
         ofRows [ "a"; "out"; "away" ] [ [ 0.0; 1.0; 0.0 ]; [ 0.0; 1.0; 0.0 ]; [ 0.0; 0.0; 1.0 ] ]
 
@@ -144,6 +161,7 @@ module QueueingVectors =
         | QueueingError.InvalidStay(s, v) -> [ named "InvalidStay"; "state", CorpusFile.str s; "meanStay", hex v ]
         | QueueingError.NoWayOut cs -> [ named "NoWayOut"; "classes", classes cs ]
         | QueueingError.RateOverflow s -> [ named "RateOverflow"; "state", CorpusFile.str s ]
+        | QueueingError.RateUnderflow s -> [ named "RateUnderflow"; "state", CorpusFile.str s ]
         | QueueingError.StateTooMany(s, v) -> [ named "StateTooMany"; "state", CorpusFile.str s; "mean", hex v ]
         | QueueingError.MultipleClosedClasses cs -> [ named "MultipleClosedClasses"; "classes", classes cs ]
         | QueueingError.NegativePopulation p -> [ named "NegativePopulation"; "population", CorpusFile.num p ]
@@ -308,7 +326,30 @@ module QueueingVectors =
           occupancy "occupancy-two-cycle" twoCycle 3 [ 1.0; 2.0 ] [ 1; 2 ]
           occupancy "occupancy-not-the-population" twoCycle 3 [ 1.0; 2.0 ] [ 2; 2 ]
           occupancy "occupancy-a-negative-count" twoCycle 3 [ 1.0; 2.0 ] [ -1; 4 ]
-          occupancy "occupancy-refuses-count" twoCycle 3 [ 1.0; 2.0 ] [ 3 ] ]
+          occupancy "occupancy-refuses-count" twoCycle 3 [ 1.0; 2.0 ] [ 3 ]
+          // The underflow boundary (`D1000004.1` item 3), a vector on each side of each check.
+          openNetwork "open-reached-share-normal" twoLeaving [ 1.0; 1e-307; 0.0 ] [ 1.0; 1.0; 0.0 ]
+          openNetwork
+              "open-refuses-a-reached-share-below-normal"
+              twoLeaving
+              [ 1.0; smallestNormal; 0.0 ]
+              [ 1.0; 1.0; 0.0 ]
+          openNetwork
+              "open-refuses-an-entering-share-that-underflows"
+              twoLeaving
+              [ 1e200; 1e-200; 0.0 ]
+              [ 0.0; 1.0; 0.0 ]
+          openNetwork "open-refuses-an-entering-share-1e-324" twoLeaving [ 1e20; 1e-304; 0.0 ] [ 0.0; 1.0; 0.0 ]
+          openNetwork "open-path-of-small-moves" (pathOf 1e-150) [ 1e200; 0.0; 0.0; 0.0 ] [ 0.0; 0.0; 1.0; 0.0 ]
+          openNetwork
+              "open-refuses-a-path-of-smaller-moves"
+              (pathOf 1e-200)
+              [ 1e200; 0.0; 0.0; 0.0 ]
+              [ 0.0; 0.0; 1.0; 0.0 ]
+          openNetwork "open-leaving-at-the-smallest-normal" (lingering smallestNormal) [ 1e-300; 0.0 ] [ 1.0; 0.0 ]
+          openNetwork "open-refuses-leaving-below-normal" (lingering 1e-310) [ 1e-307; 0.0 ] [ 1.0; 0.0 ]
+          openNetwork "open-subnormal-rate" exitOnly [ 1e-310; 0.0 ] [ 1.0; 0.0 ]
+          openNetwork "open-unreached-state" twoLeaving [ 1.0; 0.0; 0.0 ] [ 1.0; 1.0; 0.0 ] ]
 
     let private caseCell (c: Case) : CorpusCell =
         CorpusCell.Row
@@ -334,7 +375,10 @@ module QueueingVectors =
         + "shares are 25/58, 15/58 and 9/29; and every ceiling with a vector on each side: a mean number present of "
         + "2^26 and the next double, a rate of the largest double and an overflowing one, a circuit time of the "
         + "smallest normal double and one below it, and of the largest double and one whose total overflows and "
-        + "is answered over halved means. Every cell is compared byte for byte on .NET and under node."
+        + "is answered over halved means; and the underflow boundary, a state consumers reach whose share of those "
+        + "entering, of the flow, or the flow passing outside is at or above the smallest normal double and one "
+        + "below it, refused as `RateUnderflow`, with a subnormal rate answered and a state nobody reaches at zero. "
+        + "Every cell is compared byte for byte on .NET and under node."
 
     /// The family's document as the one corpus writer renders it.
     let render () : string =

@@ -45,6 +45,11 @@ type QueueingError =
     /// A state's arrival rate, or the rate leaving through a way out, is beyond the largest double; the
     /// state.
     | RateOverflow of state: string
+    /// A state consumers reach (one reachable by the chain's moves from a state with a positive external
+    /// rate) would have its arrival rate formed from a quantity below the smallest normal double, so the rate
+    /// would come back zero or with too few bits: its share of the consumers entering, the share of the
+    /// network's flow passing outside, or its own share of that flow; the state.
+    | RateUnderflow of state: string
     /// A state's mean number present is above `2²⁶` or beyond the largest double; the state and the mean.
     | StateTooMany of state: string * mean: float
     /// A closed network's chain has more than one closed class, so its long run depends on where the
@@ -182,8 +187,13 @@ module OpenNetwork =
     /// Refused, in this order: `ArrivalCount` and `InvalidArrival`, `StayCount` and `InvalidStay`; then
     /// `NoWayOut`, naming every closed class that is not a way out (a set of states nobody can leave, or a
     /// state with no move out and a mean stay above zero), because nobody who enters it ever leaves; then
-    /// `RateOverflow` at the first state, in the stated order, whose arrival rate is beyond the largest
-    /// double, and `StateTooMany` at the first whose mean number present is above `2²⁶`.
+    /// `RateUnderflow` at the first state consumers reach, in the stated order, whose rate would be formed
+    /// from a quantity below the smallest normal double: its share of the consumers entering, then the share
+    /// of the flow passing outside (named at the first state reached), then its own share of the flow; then
+    /// `RateOverflow` at the first state whose arrival rate is beyond the largest double, and `StateTooMany`
+    /// at the first whose mean number present is above `2²⁶`. A state nobody reaches answers a rate of zero.
+    /// A rate that is itself below the smallest normal double is answered, rounded once from normal
+    /// quantities (`D1000004.1` item 3).
     let ofChain (chain: Chain) (arrivals: float list) (meanStays: float list) : Result<OpenNetwork, QueueingError> =
         let names = Chain.states chain |> List.toArray
         let n = names.Length
@@ -237,41 +247,82 @@ module OpenNetwork =
                         else
                             1.0, whole
 
+                    // The states consumers reach: those with a positive external rate, then every state a
+                    // move leads to from one reached, in the stated order of discovery.
+                    let reached = Array.init n (fun i -> gamma[i] > 0.0)
+                    let moves = Chain.moves chain |> List.toArray
+                    let mutable grew = true
+
+                    while grew do
+                        grew <- false
+
+                        for m in moves do
+                            let i = index[m.From]
+                            let j = index[m.To]
+
+                            if reached[i] && not reached[j] then
+                                reached[j] <- true
+                                grew <- true
+
+                    let firstReached () = names[Array.findIndex id reached]
+
+                    let tooSmall (x: float) =
+                        not (x >= QueueingKernels.smallestNormal)
+
                     // The arrival rate at each state: zero everywhere when nobody arrives; otherwise the
                     // external rate times the expected visits per consumer entering, read from the long-run
-                    // shares of the chain closed through an outside state placed first.
+                    // shares of the chain closed through an outside state placed first. Every quantity the
+                    // rate of a reached state is formed from is held at or above the smallest normal double,
+                    // or the state is refused by name: a share below it would answer zero, or a rate with too
+                    // few bits, silently.
                     let lambda =
                         if total = 0.0 then
                             Ok(Array.zeroCreate<float> n)
                         else
                             let out = QueueingKernels.outside names
+                            let share = Array.init n (fun i -> gamma[i] * scale / total)
 
-                            let entering =
-                                [ for i in 0 .. n - 1 do
-                                      if gamma[i] > 0.0 then
-                                          yield
-                                              { From = out
-                                                To = names[i]
-                                                Probability = gamma[i] * scale / total } ]
+                            match
+                                Array.tryFindIndex (fun i -> gamma[i] > 0.0 && tooSmall share[i]) [| 0 .. n - 1 |]
+                            with
+                            | Some i -> Error(QueueingError.RateUnderflow names[i])
+                            | None ->
+                                let entering =
+                                    [ for i in 0 .. n - 1 do
+                                          if gamma[i] > 0.0 then
+                                              yield
+                                                  { From = out
+                                                    To = names[i]
+                                                    Probability = share[i] } ]
 
-                            let rows =
-                                Chain.moves chain
-                                |> List.map (fun m -> if exit[index[m.From]] then { m with To = out } else m)
+                                let rows =
+                                    Chain.moves chain
+                                    |> List.map (fun m -> if exit[index[m.From]] then { m with To = out } else m)
 
-                            match Chain.ofMoves (out :: List.ofArray names) (entering @ rows) with
-                            | Error e -> Error e
-                            | Ok closed ->
-                                match Chain.stationary closed with
-                                | Error e -> Error e
-                                | Ok shares ->
-                                    let pi = List.toArray shares
-                                    Ok(Array.init n (fun i -> pi[i + 1] / pi[0] * total / scale))
+                                // The chain closed through the outside has one closed class and rows that sum
+                                // to one by construction (D1000004.1 item 3); the law
+                                // `openNetworksConserveFlow` reaches it over drawn networks.
+                                let pi =
+                                    match Chain.ofMoves (out :: List.ofArray names) (entering @ rows) with
+                                    | Error e ->
+                                        invalidOp (sprintf "the closed network of an open one was refused: %A" e)
+                                    | Ok closed ->
+                                        match Chain.stationary closed with
+                                        | Error e ->
+                                            invalidOp (sprintf "the closed network of an open one was refused: %A" e)
+                                        | Ok shares -> List.toArray shares
+
+                                if tooSmall pi[0] then
+                                    Error(QueueingError.RateUnderflow(firstReached ()))
+                                else
+                                    match
+                                        Array.tryFindIndex (fun i -> reached[i] && tooSmall pi[i + 1]) [| 0 .. n - 1 |]
+                                    with
+                                    | Some i -> Error(QueueingError.RateUnderflow names[i])
+                                    | None -> Ok(Array.init n (fun i -> pi[i + 1] / pi[0] * total / scale))
 
                     match lambda with
-                    // The chain closed through the outside has one closed class and rows that sum to one by
-                    // construction (D1000004.1 item 3); the law `openNetworksConserveFlow` reaches it over
-                    // drawn networks.
-                    | Error e -> invalidOp (sprintf "the closed network of an open one was refused: %A" e)
+                    | Error e -> Error e
                     | Ok lambda ->
                         match
                             Array.tryFindIndex (fun v -> System.Double.IsNaN v || System.Double.IsInfinity v) lambda

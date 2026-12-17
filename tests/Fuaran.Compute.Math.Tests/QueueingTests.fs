@@ -194,12 +194,50 @@ let private references: (string * string * float list) list =
       "occupancy-two-cycle", "probability", [ 0.4444444444444444 ]
       "occupancy-two-cycle", "logProbability", [ -0.8109302162163288 ]
       "occupancy-not-the-population", "probability", [ 0.0 ]
-      "occupancy-a-negative-count", "probability", [ 0.0 ] ]
+      "occupancy-a-negative-count", "probability", [ 0.0 ]
+      "open-reached-share-normal", "arrivalRates", [ 1.0; 1e-307 ]
+      "open-reached-share-normal", "departures", [ 1.0 ]
+      "open-reached-share-normal", "present.0.mean", [ 1.0 ]
+      "open-reached-share-normal", "present.0.pmf", [ 0.36787944117144233 ]
+      "open-reached-share-normal", "present.0.cdf", [ 0.7357588823428847 ]
+      "open-reached-share-normal", "present.1.mean", [ 1e-307 ]
+      "open-reached-share-normal", "present.1.pmf", [ 1.0 ]
+      "open-reached-share-normal", "present.1.cdf", [ 1.0 ]
+      "open-path-of-small-moves", "arrivalRates", [ 1e+200; 1e+50; 1e-100 ]
+      "open-path-of-small-moves", "departures", [ 1e+200 ]
+      "open-path-of-small-moves", "present.0.mean", [ 0.0 ]
+      "open-path-of-small-moves", "present.0.pmf", [ 1.0 ]
+      "open-path-of-small-moves", "present.0.cdf", [ 1.0 ]
+      "open-path-of-small-moves", "present.1.mean", [ 0.0 ]
+      "open-path-of-small-moves", "present.1.pmf", [ 1.0 ]
+      "open-path-of-small-moves", "present.1.cdf", [ 1.0 ]
+      "open-path-of-small-moves", "present.2.mean", [ 1e-100 ]
+      "open-path-of-small-moves", "present.2.pmf", [ 1.0 ]
+      "open-path-of-small-moves", "present.2.cdf", [ 1.0 ]
+      "open-leaving-at-the-smallest-normal", "arrivalRates", [ 44942328.3715579 ]
+      "open-leaving-at-the-smallest-normal", "departures", [ 1e-300 ]
+      "open-leaving-at-the-smallest-normal", "present.0.mean", [ 44942328.3715579 ]
+      "open-leaving-at-the-smallest-normal", "present.0.pmf", [ 5.950894923056734e-05 ]
+      "open-leaving-at-the-smallest-normal", "present.0.cdf", [ 0.5000175616126824 ]
+      "open-subnormal-rate", "arrivalRates", [ 1e-310 ]
+      "open-subnormal-rate", "departures", [ 1e-310 ]
+      "open-subnormal-rate", "present.0.mean", [ 1e-310 ]
+      "open-subnormal-rate", "present.0.pmf", [ 1.0 ]
+      "open-subnormal-rate", "present.0.cdf", [ 1.0 ]
+      "open-unreached-state", "arrivalRates", [ 1.0; 0.0 ]
+      "open-unreached-state", "departures", [ 1.0 ]
+      "open-unreached-state", "present.0.mean", [ 1.0 ]
+      "open-unreached-state", "present.0.pmf", [ 0.36787944117144233 ]
+      "open-unreached-state", "present.0.cdf", [ 0.7357588823428847 ]
+      "open-unreached-state", "present.1.mean", [ 0.0 ]
+      "open-unreached-state", "present.1.pmf", [ 1.0 ]
+      "open-unreached-state", "present.1.cdf", [ 1.0 ] ]
 
 /// The bound every reference is held to, in units in the last place, twice the largest measured
-/// (`D1000004.1` item 9): the package's own answers, a rate, a share, a mean, a mass and an occupancy's
-/// probability and its logarithm, measured within 7.
-let private referenceBound = 14L
+/// (`D1000004.1` item 9): the package's own answers, a rate, a share, a mean and an occupancy's probability
+/// and its logarithm, measured within 2, and the masses at the mean, `Fuaran.Compute.Distributions`' own,
+/// measured within 15 (a Poisson mean of about `4.5 × 10⁷`).
+let private referenceBound = 30L
 
 /// The bound a distribution function at its mean is held to, twice the largest measured: these are
 /// `Fuaran.Compute.Distributions`' Poisson and binomial distribution functions, whose relative error grows

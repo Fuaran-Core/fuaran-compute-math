@@ -118,6 +118,10 @@ module internal QueueingCards =
                     "every closed class of the chain is a way out: one state with no move out and a mean stay of zero"
                     "a set of states nobody who enters can leave has no steady state; add a way out of each class the refusal names"
                 refused
+                    "RateUnderflow"
+                    "every state consumers reach has a share of those entering, and of the flow through the network, at or above the smallest normal number, and so does the flow passing outside"
+                    "a rate that small would come back as zero or with too few digits; state the external rates and the chances of moving in units nearer one another, or drop the state the refusal names"
+                refused
                     "RateOverflow"
                     "every arrival rate, and every rate leaving through a way out, is within the largest number"
                     "scale the arrival rates down"

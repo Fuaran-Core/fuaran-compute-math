@@ -167,6 +167,59 @@ module QueueingLaws =
                     To = "out"
                     Probability = 1.0 } ]
 
+        let smallestNormal = 2.2250738585072014e-308
+
+        // Two states, each leaving at once through the way out `x`.
+        let twoExits =
+            chainOf
+                [ "a"; "b"; "x" ]
+                [ { From = "a"
+                    To = "x"
+                    Probability = 1.0 }
+                  { From = "b"
+                    To = "x"
+                    Probability = 1.0 }
+                  { From = "x"
+                    To = "x"
+                    Probability = 1.0 } ]
+
+        // `a` to `b` to `c` with chance `p` at each step, else out through `x`.
+        let path (p: float) =
+            chainOf
+                [ "a"; "b"; "c"; "x" ]
+                [ { From = "a"
+                    To = "b"
+                    Probability = p }
+                  { From = "a"
+                    To = "x"
+                    Probability = 1.0 - p }
+                  { From = "b"
+                    To = "c"
+                    Probability = p }
+                  { From = "b"
+                    To = "x"
+                    Probability = 1.0 - p }
+                  { From = "c"
+                    To = "x"
+                    Probability = 1.0 }
+                  { From = "x"
+                    To = "x"
+                    Probability = 1.0 } ]
+
+        // One state that stays with `1 − l` and leaves through `x` with `l`.
+        let lingering (l: float) =
+            chainOf
+                [ "a"; "x" ]
+                [ { From = "a"
+                    To = "a"
+                    Probability = 1.0 - l }
+                  { From = "a"
+                    To = "x"
+                    Probability = l }
+                  { From = "x"
+                    To = "x"
+                    Probability = 1.0 } ]
+
         let isTooMany (r: Result<Discrete, QueueingError>) (m: float) =
             match r with
             | Error(QueueingError.TooMany v) -> bits v = bits m
@@ -230,6 +283,40 @@ module QueueingLaws =
                       [ 1.0; 0.0; 0.0 ]
                with
                | Ok o -> o.Departures = [ System.Double.MaxValue; System.Double.MaxValue ]
+               | Error _ -> false)
+              // The underflow boundary (`D1000004.1` item 3): a reached state whose share of the flow is
+              // at or above the smallest normal double is answered, and one below it refused by name.
+              "a reached state's share at a normal double is answered",
+              (match OpenNetwork.ofChain twoExits [ 1.0; 1e-307; 0.0 ] [ 1.0; 1.0; 0.0 ] with
+               | Ok o -> List.forall2 (close (8.0 * u)) o.ArrivalRates [ 1.0; 1e-307 ]
+               | Error _ -> false)
+              "a reached state's share below the smallest normal double is refused",
+              OpenNetwork.ofChain twoExits [ 1.0; smallestNormal; 0.0 ] [ 1.0; 1.0; 0.0 ] =
+                  Error(QueueingError.RateUnderflow "b")
+              "an entering share that underflows is refused",
+              OpenNetwork.ofChain twoExits [ 1e200; 1e-200; 0.0 ] [ 0.0; 1.0; 0.0 ] =
+                  Error(QueueingError.RateUnderflow "b")
+              "a share down a path of small moves is answered",
+              (match OpenNetwork.ofChain (path 1e-150) [ 1e200; 0.0; 0.0; 0.0 ] [ 0.0; 0.0; 1.0; 0.0 ] with
+               | Ok o -> close (8.0 * u) o.ArrivalRates[2] 1e-100
+               | Error _ -> false)
+              "a share down a path of smaller moves is refused",
+              OpenNetwork.ofChain (path 1e-200) [ 1e200; 0.0; 0.0; 0.0 ] [ 0.0; 0.0; 1.0; 0.0 ] =
+                  Error(QueueingError.RateUnderflow "c")
+              "a chance of leaving of the smallest normal double is answered",
+              (match OpenNetwork.ofChain (lingering smallestNormal) [ 1e-300; 0.0 ] [ 1.0; 0.0 ] with
+               | Ok o -> List.forall2 (close (8.0 * u)) o.Departures [ 1e-300 ]
+               | Error _ -> false)
+              "a chance of leaving below the smallest normal double is refused, the outside's share too small",
+              OpenNetwork.ofChain (lingering 1e-310) [ 1e-307; 0.0 ] [ 1.0; 0.0 ] =
+                  Error(QueueingError.RateUnderflow "a")
+              "a subnormal rate is answered",
+              (match OpenNetwork.ofChain exitOnly [ 1e-310; 0.0 ] [ 1.0; 0.0 ] with
+               | Ok o -> o.ArrivalRates = [ 1e-310 ]
+               | Error _ -> false)
+              "a state nobody reaches answers zero",
+              (match OpenNetwork.ofChain twoExits [ 1.0; 0.0; 0.0 ] [ 1.0; 1.0; 0.0 ] with
+               | Ok o -> o.ArrivalRates = [ 1.0; 0.0 ]
                | Error _ -> false)
               "a negative population",
               ClosedNetwork.ofChain two -1 [ x; x ] |> Result.map ignore = Error(QueueingError.NegativePopulation -1)

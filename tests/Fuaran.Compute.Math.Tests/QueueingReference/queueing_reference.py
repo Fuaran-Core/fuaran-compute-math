@@ -12,7 +12,8 @@ intermediate doubles, and rounds it once to the nearest double.
   staying is one less the sum of its moves out, formed at fifty digits, as compute#2's elimination reads it.
   One state: the Poisson at the rate times the mean stay, the product formed at fifty digits.
   An open network: the arrival rates solve `lambda = gamma + lambda P` over the states that are not ways out,
-  by LU at fifty digits; a way out's rate is its external rate plus the moves into it.
+  by LU at fifty digits, each diagonal of `I - P` the sum of the state's moves out (never one less its stay,
+  which loses a chance of leaving below 10^-50); a way out's rate is its external rate plus the moves into it.
   A closed network: the visit ratios solve the balance equations of the one closed class, the shares are
   the ratios times the mean stays over their total, and a state's number is the binomial over the
   population with its share, the complement of the share formed as the sum of the other shares.
@@ -80,6 +81,10 @@ def tail_sum(first, k, up, step, mode):
         past = j > mode if up else j < mode
         if past and term < total * mpf(10) ** -60:
             return total
+
+
+def moves_out(p, i):
+    return sum(p[i][j] for j in range(len(p)) if j != i)
 
 
 def floats(xs):
@@ -199,7 +204,9 @@ def open_network(inp):
     a = matrix(m, m)
     for x, i in enumerate(kept):
         for y, j in enumerate(kept):
-            a[y, x] = (1 if x == y else 0) - p[i][j]
+            # The diagonal of I - P is the sum of the moves out, never one less the stay: a chance of leaving
+            # far below 10^-50 would vanish from `1 - (1 - l)` even at fifty digits.
+            a[y, x] = moves_out(p, i) if x == y else -p[i][j]
     lam_kept = lu_solve(a, matrix([gamma[i] for i in kept])) if m else []
     lam = [mpf(0)] * n
     for x, i in enumerate(kept):
@@ -216,7 +223,7 @@ def closed_shares(inp):
     a = matrix(n, n)
     for j in range(n):
         for i in range(n):
-            a[j, i] = p[i][j] - (1 if i == j else 0)
+            a[j, i] = -moves_out(p, i) if i == j else p[i][j]
     for i in range(n):
         a[n - 1, i] = 1
     b = matrix([0] * (n - 1) + [1])
