@@ -1327,6 +1327,588 @@ module RegressionLaws =
                  && abs (central - deriv) <= 1e-5 * (1.0 + abs deriv))
                 (fun () -> sprintf "%A at μ = %.17g: back %.17g, dμ/dη %.17g against %.17g" link mu back deriv central))
 
+    // ---- Phase 19: a lower and an upper limit on each coefficient ------------------------------
+
+    /// Every answer the limits allow in which each coefficient is one of: solved for, at its lower limit, at
+    /// its upper limit, at zero; each with its weighted residual sum of squares over the rows themselves. The
+    /// slow answer `LimitedLeastSquares` is held to: it shares the plain solve with it and nothing else, and a
+    /// best allowed answer is always among them, because one on the fewest solved-for columns has independent
+    /// ones. It tries `4^p` combinations, so it is for a few columns.
+    let internal limitedAnswers
+        (lower: float[])
+        (upper: float[])
+        (x: Matrix)
+        (y: Vector<float>)
+        (w: Vector<float>)
+        : (float * float[]) list =
+        let p = x.Cols
+
+        let left (b: float[]) (i: int) : float =
+            let mutable e = y[i]
+
+            for j in 0 .. p - 1 do
+                e <- e - x[i, j] * b[j]
+
+            e
+
+        let weighted (b: float[]) : float =
+            Seq.sum (
+                seq {
+                    for i in 0 .. x.Rows - 1 ->
+                        let e = left b i
+                        w[i] * e * e
+                }
+            )
+
+        // `held`: each coefficient's value, `None` where it is solved for; the last column's first.
+        let solved (held: float option list) : (float * float[]) option =
+            let held = List.toArray held
+            let b = held |> Array.map (Option.defaultValue 0.0)
+            let free = Array.init p id |> Array.filter (fun j -> held[j].IsNone)
+
+            QRAccumulator.empty free.Length
+            |> QRAccumulator.addRows
+                (Matrix.init x.Rows free.Length (fun i t -> x[i, free[t]]))
+                (Vector.init x.Rows (left b))
+                w
+            |> Result.bind LeastSquares.ofAccumulator
+            |> ok
+            |> fun fit ->
+                if not fit.Aliased.IsEmpty then
+                    None
+                else
+                    fit.Coefficients |> List.iteri (fun t v -> b[free[t]] <- Option.get v)
+
+                    if Array.forall (fun j -> b[j] >= lower[j] && b[j] <= upper[j]) free then
+                        Some(weighted b, b)
+                    else
+                        None
+
+        let choices (j: int) : float option list =
+            [ if lower[j] < upper[j] then
+                  None
+              if not (Double.IsInfinity lower[j]) then
+                  Some lower[j]
+              if upper[j] <> lower[j] && not (Double.IsInfinity upper[j]) then
+                  Some upper[j]
+              if lower[j] < 0.0 && upper[j] > 0.0 then
+                  Some 0.0 ]
+
+        List.foldBack
+            (fun j rests -> List.allPairs (choices j) rests |> List.map (fun (c, r) -> c :: r))
+            [ 0 .. p - 1 ]
+            [ [] ]
+        |> List.choose solved
+
+    /// The size of the terms a weighted fit is formed from: the response's norm and each column's, times its
+    /// coefficient. With the columns' norms, the response's first.
+    let internal limitedSize (x: Matrix) (y: Vector<float>) (w: Vector<float>) : float[] * (float[] -> float) =
+        let norm (cell: int -> float) =
+            Blas.norm2 (Vector.init x.Rows (fun i -> cell i * sqrt w[i]))
+
+        let norms =
+            Array.init (x.Cols + 1) (fun j -> norm (fun i -> if j = 0 then y[i] else x[i, j - 1]))
+
+        norms, (fun b -> norms[0] + Seq.sum (Seq.mapi (fun j v -> norms[j + 1] * abs v) b))
+
+    /// The rule for dependent columns, read from its words: of `answers` keep those of the best fit, a fit
+    /// within `tie` of it counting as best; of these the ones whose last coefficient is nearest zero; of those
+    /// the ones whose last but one is; and so on.
+    let internal limitedRule (tie: float) (norms: float[]) (size: float) (answers: (float * float[]) list) : float[] =
+        let best = answers |> List.map fst |> List.min
+
+        let nearest (left: float[] list) (j: int) : float[] list =
+            let least = left |> List.map (fun b -> abs b[j]) |> List.min
+            left |> List.filter (fun b -> (abs b[j] - least) * norms[j + 1] <= 1e-10 * size)
+
+        let tied = answers |> List.filter (fun (r, _) -> r <= best + tie) |> List.map snd
+
+        [ norms.Length - 2 .. -1 .. 0 ] |> List.fold nearest tied |> List.head
+
+    /// The coefficients of a limited fit, an omitted one as the zero it stands for.
+    let internal limitedValues (fit: LimitedFit) : float[] =
+        fit.Coefficients |> List.map (Option.defaultValue 0.0) |> List.toArray
+
+    let private limitedOk (r: Result<LimitedFit, LimitedError>) : LimitedFit =
+        match r with
+        | Ok v -> v
+        | Error e -> failwithf "a limited solve refused drawn input of a fitting shape: %A" e
+
+    let private limitedSolve (lower: float[], upper: float[]) (x: Matrix) (y: Vector<float>) (w: Vector<float>) =
+        LimitedLeastSquares.solve (Vector.ofArray lower) (Vector.ofArray upper) x y w
+
+    /// Limits for `p` coefficients: all at least zero; all in `0 .. 1`; whole numbers in `−2 .. 2`; or, column
+    /// by column, one of: none, a lower one, an upper one, both, both equal.
+    let private limitsOf (d: Draw) (p: int) : float[] * float[] =
+        let kind = d.Int 0 3
+
+        Array.init p (fun _ ->
+            let a, b =
+                if kind = 2 then
+                    float (d.Int -2 2), float (d.Int -2 2)
+                else
+                    d.Unit(), d.Unit()
+
+            let low, high = (if a < b then a, b else b, a)
+
+            match kind with
+            | 0 -> 0.0, infinity
+            | 1 -> 0.0, 1.0
+            | 2 -> low, high
+            | _ ->
+                match d.Int 0 5 with
+                | 0 -> -infinity, infinity
+                | 1 -> low, infinity
+                | 2 -> -infinity, high
+                | 3 -> low, low
+                | _ -> low, high)
+        |> Array.unzip
+
+    /// Independent columns: a drawn design, with drawn weights.
+    let private limitedIndependent (d: Draw) =
+        let p = d.Int 1 4
+        let x, y, w = weightedRows d (2 * p + d.Int 0 6) p
+        x, y, w, limitsOf d p
+
+    /// Dependent columns: whole-number combinations of a few whole-number columns, so ties are exact; or one
+    /// column for each group of rows beside columns constant within the groups, before or after them.
+    let private limitedDependent (d: Draw) =
+        if d.Int 0 1 = 0 then
+            let p, r, n = d.Int 2 4, d.Int 1 2, d.Int 1 6
+            let a = Matrix.init n r (fun _ _ -> float (d.Int -2 2))
+            let c = Matrix.init r p (fun _ _ -> float (d.Int -1 1))
+            let y = Vector.init n (fun _ -> float (d.Int -4 4))
+            Blas.gemm a c |> ok, y, unitWeights n, limitsOf d p
+        else
+            let groups, shared, rows = d.Int 2 3, d.Int 1 2, d.Int 1 3
+            let whole = d.Int 0 1 = 0
+
+            let s =
+                Matrix.init shared groups (fun _ _ -> if whole then float (d.Int 0 3) else 0.5 + 0.5 * d.Unit())
+
+            let first = d.Int 0 1 * shared
+            let n, p = groups * rows, groups + shared
+
+            let x =
+                Matrix.init n p (fun i j ->
+                    let g = i / rows
+                    let own = j - first
+
+                    if own >= 0 && own < groups then
+                        (if own = g then 1.0 else 0.0)
+                    elif own < 0 then
+                        s[j, g]
+                    else
+                        s[own - groups, g])
+
+            let y =
+                Vector.init n (fun _ -> if whole then float (d.Int -3 6) else 1.0 + 3.0 * d.Unit())
+
+            x, y, unitWeights n, limitsOf d p
+
+    /// A column that is another plus a tenth to a thousandth of a third, among drawn columns: the dependence is
+    /// between columns two of which are nearly one, so what is left of the third is mostly rounding.
+    let private limitedThin (d: Draw) =
+        let p = d.Int 3 4
+        let x = matrix d (p + d.Int 0 6) p
+
+        let part =
+            List.fold (fun v _ -> v / 10.0) (0.75 + 0.25 * d.Unit()) [ 1 .. d.Int 1 3 ]
+
+        let to', a, b = (let t = d.Int 0 (p - 1) in t, (t + 1) % p, (t + 2) % p)
+
+        Matrix.init x.Rows p (fun i j -> if j = to' then x[i, a] + part * x[i, b] else x[i, j]),
+        Vector.init x.Rows (fun _ -> 2.0 * d.Unit()),
+        unitWeights x.Rows,
+        limitsOf d p
+
+    /// A column that is another plus a relative difference of `10⁻³` down to `10⁻¹²`.
+    let private limitedNearCopy (d: Draw) =
+        let p = d.Int 2 4
+        let x, y, w = weightedRows d (2 * p + 2 + d.Int 0 4) p
+        let to' = d.Int 1 (p - 1)
+        let from = d.Int 0 (to' - 1)
+        let part = List.fold (fun v _ -> v / 10.0) 1.0 [ 1 .. d.Int 3 12 ]
+        let near = Array.init x.Rows (fun i -> x[i, from] + part * d.Unit())
+        Matrix.init x.Rows p (fun i j -> if j = to' then near[i] else x[i, j]), y, w, limitsOf d p
+
+    let private limitedAny (d: Draw) =
+        match d.Int 0 2 with
+        | 0 -> limitedIndependent d
+        | 1 -> limitedDependent d
+        | _ -> limitedNearCopy d
+
+    let private showLimited (fit: LimitedFit) : string =
+        sprintf "%A %A" fit.Coefficients fit.States
+
+    /// Limits that hold the plain solution inside or at them, and zero at an aliased column, change no bit.
+    let private limitsNotReached (d: Draw) =
+        let x, y, w, _ = limitedAny d
+
+        let plain =
+            QRAccumulator.empty x.Cols
+            |> QRAccumulator.addRows x y w
+            |> Result.bind LeastSquares.ofAccumulator
+            |> ok
+
+        let limits =
+            plain.Coefficients
+            |> List.map (fun c ->
+                let v = Option.defaultValue 0.0 c
+
+                match d.Int 0 3 with
+                | 0 -> v, v + 1.0
+                | 1 -> v - abs v - 0.5, v
+                | 2 -> -infinity, infinity
+                | _ -> v, v)
+            |> List.toArray
+            |> Array.unzip
+
+        let fit = limitedSolve limits x y w |> limitedOk
+
+        check
+            (fit.Solves = 1
+             && fit.Count = plain.Count
+             && bits fit.Rss = bits plain.Rss
+             && List.map (Option.map bits) fit.Coefficients = List.map (Option.map bits) plain.Coefficients)
+            (fun () -> sprintf "limits %A: %s against %A" limits (showLimited fit) plain.Coefficients)
+
+    /// What each state says holds of its coefficient, and the conditions a best allowed answer meets: the fit's
+    /// slope in a coefficient is zero where it is inside its limits, and presses on the limit where it is held.
+    /// The slope is formed from the rows, so it is compared with the rounding of the terms it is formed from.
+    let private limitedConditions (d: Draw) =
+        let x, y, w, (lower, upper) = limitedAny d
+        let fit = limitedSolve (lower, upper) x y w |> limitedOk
+        let b = limitedValues fit
+        let norms, size = limitedSize x y w
+        let tau = float (max x.Rows x.Cols) * 2.0 * u
+
+        let slope (j: int) : float =
+            Seq.sum (
+                seq {
+                    for i in 0 .. x.Rows - 1 ->
+                        let e = Seq.fold (fun e k -> e - x[i, k] * b[k]) y[i] (seq { 0 .. x.Cols - 1 })
+                        w[i] * x[i, j] * e
+                }
+            )
+
+        fit.States
+        |> List.mapi (fun j s -> j, s)
+        |> List.tryPick (fun (j, s) ->
+            let rounding = 16.0 * tau * norms[j + 1] * size b
+            // Positive where raising the coefficient improves the fit.
+            let g = slope j
+            let inside = b[j] >= lower[j] && b[j] <= upper[j]
+            let level = abs g <= rounding
+
+            check
+                (match s with
+                 | LimitState.Free ->
+                     inside
+                     && (level || (b[j] = lower[j] && g < 0.0) || (b[j] = upper[j] && g > 0.0))
+                 | LimitState.Omitted ->
+                     inside
+                     && fit.Coefficients[j].IsNone
+                     && (level || (lower[j] = 0.0 && g < 0.0) || (upper[j] = 0.0 && g > 0.0))
+                 | LimitState.AtLower -> bits b[j] = bits lower[j] && g <= rounding
+                 | LimitState.AtUpper -> bits b[j] = bits upper[j] && g >= -rounding
+                 | LimitState.Fixed -> bits b[j] = bits lower[j] && lower[j] = upper[j])
+                (fun () -> sprintf "column %d, slope %.17g, rounding %.17g: %s" j g rounding (showLimited fit)))
+
+    /// The fit against the slow answer's, from the rows of each: worse by no more than the rounding with which
+    /// the better answer's own fitted values are formed (D1000019.1 item 5): four times `τ` times the size of
+    /// the terms, times the sizes of the response and of the residual.
+    let private noBetterThan (x: Matrix, y: Vector<float>, w: Vector<float>, (lower: float[], upper: float[])) =
+        let fit = limitedSolve (lower, upper) x y w |> limitedOk
+        let b = limitedValues fit
+        let norms, size = limitedSize x y w
+        let answers = limitedAnswers lower upper x y w
+        let best, at = List.minBy fst answers
+        let own = limitedAnswers b b x y w |> List.head |> fst
+        let tau = float (max x.Rows x.Cols) * 2.0 * u
+        let rounding = 4.0 * tau * max (size b) (size at)
+        let bound = rounding * (norms[0] + sqrt own + rounding)
+
+        check (own - best <= bound) (fun () ->
+            sprintf "%s leaves %.17g, %A leaves %.17g; the bound is %.17g" (showLimited fit) own at best bound)
+
+    let private limitedIsBest (d: Draw) =
+        noBetterThan (
+            if d.Int 0 1 = 0 then
+                limitedIndependent d
+            else
+                limitedDependent d
+        )
+
+    let private limitedNearCopies (d: Draw) = noBetterThan (limitedNearCopy d)
+
+    /// Among equally good answers, the one the rule names, by the slow answer's reading of the rule. Where no
+    /// limit binds the answer is the plain solve's, by the plain solve's own test of a dependent column.
+    let private limitedChoice (d: Draw) =
+        let thin = d.Int 0 1 = 0
+        let x, y, w, (lower, upper) = if thin then limitedThin d else limitedDependent d
+        let fit = limitedSolve (lower, upper) x y w |> limitedOk
+        let b = limitedValues fit
+        let norms, size = limitedSize x y w
+        let answers = limitedAnswers lower upper x y w
+        let s = max (size b) (size (snd (List.minBy fst answers)))
+        let named = limitedRule (1e-14 * s * s) norms s answers
+
+        check
+            ((thin && fit.Solves = 1)
+             || Array.forall (fun j -> norms[j + 1] * abs (b[j] - named[j]) <= 1e-9 * s) (Array.init x.Cols id))
+            (fun () -> sprintf "%A where the rule names %A" b named)
+
+    /// A power-of-two change of each column's unit and of the response's changes the coefficients' exponents and
+    /// nothing else; another positive factor leaves every decision where no two answers tie.
+    let private limitedUnits (d: Draw) =
+        let power () =
+            let k = d.Int -300 300
+            List.fold (fun v _ -> if k < 0 then v / 2.0 else v * 2.0) 1.0 [ 1 .. abs k ]
+
+        let scaled (by: float[]) (x: Matrix, y: Vector<float>, w, (lower: float[], upper: float[])) =
+            let p = x.Cols
+            let limits = Array.mapi (fun j v -> v * by[p] / by[j])
+
+            limitedSolve
+                (limits lower, limits upper)
+                (Matrix.init x.Rows p (fun i j -> x[i, j] * by[j]))
+                (Vector.init y.Length (fun i -> y[i] * by[p]))
+                w
+            |> limitedOk
+
+        let answered (x: Matrix, y, w, limits) = limitedSolve limits x y w |> limitedOk
+
+        let a = limitedAny d
+        let xa, _, _, _ = a
+        let twos = Array.init (xa.Cols + 1) (fun _ -> power ())
+        let plain, two = answered a, scaled twos a
+
+        let expected =
+            plain.Coefficients
+            |> List.mapi (fun j c -> c |> Option.map (fun v -> bits (v * twos[xa.Cols] / twos[j])))
+
+        let i = limitedIndependent d
+        let xi, _, _, _ = i
+        let any = Array.init (xi.Cols + 1) (fun _ -> 0.01 + 50.0 * (1.0 + d.Unit()))
+        let other = scaled any i
+
+        check
+            (two.States = plain.States
+             && two.Solves = plain.Solves
+             && List.map (Option.map bits) two.Coefficients = expected
+             && other.States = (answered i).States)
+            (fun () ->
+                sprintf
+                    "%s, by %A: %s; %s, by %A: %s"
+                    (showLimited plain)
+                    twos
+                    (showLimited two)
+                    (showLimited (answered i))
+                    any
+                    (showLimited other))
+
+    /// Columns, limits and a response taken towards either end of the doubles by powers of two: the answer is
+    /// the same with its exponents moved, or a refusal by name, never another answer.
+    let private limitedExtremes (d: Draw) =
+        let x, y, w, (lower, upper) = limitedIndependent d
+        let p = x.Cols
+
+        let shift (v: float) (k: int) =
+            let step = if k < 0 then 0.5 else 2.0
+            List.fold (fun v _ -> v * step) v [ 1 .. abs k ]
+
+        let by =
+            Array.init (p + 1) (fun _ ->
+                if d.Int 0 1 = 0 then
+                    d.Int -20 20
+                else
+                    (2 * d.Int 0 1 - 1) * d.Int 900 1000)
+
+        let limits = Array.mapi (fun j v -> shift v (by[p] - by[j]))
+        let x' = Matrix.init x.Rows p (fun i j -> shift x[i, j] by[j])
+        let y' = Vector.init y.Length (fun i -> shift y[i] by[p])
+        let low, high = limits lower, limits upper
+
+        let exact =
+            let same v v' k = bits (shift v' -k) = bits v
+
+            let limit (a: float[]) (a': float[]) =
+                Array.forall (fun j -> same a[j] a'[j] (by[p] - by[j])) (Array.init p id)
+
+            limit lower low
+            && limit upper high
+            && Array.forall
+                (fun i ->
+                    same y[i] y'[i] by[p]
+                    && Array.forall (fun j -> same x[i, j] x'[i, j] by[j]) (Array.init p id))
+                (Array.init x.Rows id)
+
+        // Rounded data are another problem, and with no limit the plain solve answers, by its own rule.
+        if not exact || Array.forall Double.IsInfinity (Array.append lower upper) then
+            None
+        else
+            match limitedSolve (low, high) x' y' w with
+            | Error(LimitedError.OutOfRange _)
+            | Error(LimitedError.SolutionOverflow _)
+            | Error(LimitedError.Refused(LinAlgError.NotFinite _)) -> None
+            | Error e -> Some(sprintf "%A" e)
+            | Ok fit ->
+                let plain = limitedSolve (lower, upper) x y w |> limitedOk
+                let moved = limitedValues plain |> Array.mapi (fun j v -> shift v (by[p] - by[j]))
+
+                check (fit.States = plain.States && sameBits (limitedValues fit) moved) (fun () ->
+                    sprintf "%s, by %A: %s" (showLimited plain) by (showLimited fit))
+
+    /// A penalty `k (β − m)²` is the row `1`, response `m`, weight `k`: with one column the limited answer is
+    /// the penalised one's closed form brought within the limits; and an accumulator, continued row by row,
+    /// answers as its rows do.
+    let private limitedPenalty (d: Draw) =
+        let x, y, w = weightedRows d (d.Int 1 8) 1
+        let k, m = 0.01 + 5.0 * (1.0 + d.Unit()), 2.0 * d.Unit()
+        let a, b = d.Unit(), d.Unit()
+        let low, high = (if a < b then a, b else b, a)
+        let sum f = Seq.sum (Seq.init x.Rows f)
+
+        let closed =
+            (sum (fun i -> w[i] * x[i, 0] * y[i]) + k * m)
+            / (sum (fun i -> w[i] * x[i, 0] * x[i, 0]) + k)
+
+        let expected =
+            if closed < low then low
+            elif closed > high then high
+            else closed
+
+        let acc =
+            QRAccumulator.empty 1
+            |> QRAccumulator.addRows x y w
+            |> Result.bind (QRAccumulator.addRow (Vector.ofList [ 1.0 ]) m k)
+            |> ok
+
+        let limits = Vector.ofList [ low ], Vector.ofList [ high ]
+
+        let fit =
+            acc |> LimitedLeastSquares.ofAccumulator (fst limits) (snd limits) |> limitedOk
+
+        let whole =
+            LimitedLeastSquares.solve
+                (fst limits)
+                (snd limits)
+                (Matrix.init (x.Rows + 1) 1 (fun i _ -> if i < x.Rows then x[i, 0] else 1.0))
+                (Vector.init (x.Rows + 1) (fun i -> if i < x.Rows then y[i] else m))
+                (Vector.init (x.Rows + 1) (fun i -> if i < x.Rows then w[i] else k))
+            |> limitedOk
+
+        let v = (limitedValues fit)[0]
+
+        check
+            (abs (v - expected) <= 64.0 * float (x.Rows + 1) * u * (1.0 + abs closed)
+             && sameBits (limitedValues whole) [| v |]
+             && whole.States = fit.States
+             && bits whole.Rss = bits fit.Rss)
+            (fun () -> sprintf "%s where the closed form in [%g, %g] is %.17g" (showLimited fit) low high expected)
+
+    /// Every refusal, with what it names.
+    let private limitedRefusals (d: Draw) =
+        let x = matrix d 4 2
+        let y = vector d 4
+        let ones = unitWeights 4
+
+        let solve lower upper x y w =
+            match LimitedLeastSquares.solve (Vector.ofList lower) (Vector.ofList upper) x y w with
+            | Ok fit -> sprintf "Ok %s" (showLimited fit)
+            | Error e -> sprintf "%A" e
+
+        let tiny = List.fold (fun v _ -> v / 2.0) 1.0 [ 1..1060 ]
+        let huge = Double.MaxValue
+
+        [ solve [ 0.0 ] [ 1.0; 1.0 ] x y ones, LimitedError.LimitLength(2, 1, 2)
+          solve [ 0.0; nan ] [ 1.0; 1.0 ] x y ones, LimitedError.LimitNotANumber 1
+          solve [ 0.0; 1.0 ] [ nan; 0.0 ] x y ones, LimitedError.LimitNotANumber 0
+          solve [ 0.0; 1.0 ] [ 1.0; 0.5 ] x y ones, LimitedError.NoValueAllowed 1
+          solve [ infinity; 0.0 ] [ infinity; 1.0 ] x y ones, LimitedError.NoValueAllowed 0
+          solve [ -infinity; 0.0 ] [ -infinity; 1.0 ] x y ones, LimitedError.NoValueAllowed 0
+          solve [ 0.0; 0.0 ] [ 1.0; 1.0 ] x y (Vector.ofList [ 1.0; -1.0; 1.0; 1.0 ]),
+          LimitedError.Refused(LinAlgError.InvalidWeight 1)
+          solve [ 0.0; 0.0 ] [ 1.0; 1.0 ] x (Vector.ofList [ 1.0; 1.0; nan; 1.0 ]) ones,
+          LimitedError.Refused(LinAlgError.NotFinite(2, 2))
+          // A column too small for its digits, one whose every number underflows under its weight, a response.
+          solve [ 0.0; 0.0 ] [ 1.0; 1.0 ] (Matrix.init 4 2 (fun i j -> if j = 1 then tiny else 1.0)) y ones,
+          LimitedError.OutOfRange 1
+          solve
+              [ 0.0; 0.0 ]
+              [ 1.0; 1.0 ]
+              (Matrix.init 4 2 (fun i j -> if j = 0 then tiny else 1.0))
+              y
+              (Vector.adopt (Array.create 4 tiny)),
+          LimitedError.OutOfRange 0
+          solve [ 0.0; 0.0 ] [ 1.0; 1.0 ] x (Vector.adopt (Array.create 4 tiny)) ones, LimitedError.OutOfRange 2
+          // The first is held at zero and the second is past the largest double.
+          solve
+              [ 0.0; 0.0 ]
+              [ infinity; infinity ]
+              (Matrix.init 2 2 (fun i j ->
+                  if i <> j then 0.0
+                  elif i = 0 then 1.0
+                  else 0.5))
+              (Vector.ofList [ -1e300; huge / 1.5 ])
+              (unitWeights 2),
+          LimitedError.SolutionOverflow 1 ]
+        |> List.tryPick (fun (answer, expected) ->
+            check (answer = sprintf "%A" expected) (fun () -> sprintf "%s where %A was expected" answer expected))
+
+    /// A limited fit through the codec is itself, bit for bit, and no malformed document is one.
+    let private limitedCodec (d: Draw) =
+        let x, y, w, limits = limitedAny d
+        let fit = limitedSolve limits x y w |> limitedOk
+        let text = RegressionWire.encodeLimitedFit fit
+
+        let back =
+            match RegressionWire.decodeLimitedFit text with
+            | Ok f ->
+                f.States = fit.States
+                && List.map (Option.map bits) f.Coefficients = List.map (Option.map bits) fit.Coefficients
+                && bits f.Rss = bits fit.Rss
+                && f.Count = fit.Count
+                && f.Solves = fit.Solves
+                && RegressionWire.encodeLimitedFit f = text
+            | Error _ -> false
+
+        let one, zero = "3ff0000000000000", "0000000000000000"
+
+        let doc coefficients cols count rss solves states =
+            sprintf
+                """{"$type":"limitedFit","coefficients":"%s","cols":%d,"count":%d,"rss":"%s","solves":%d,"states":[%s]}"""
+                coefficients
+                cols
+                count
+                rss
+                solves
+                states
+
+        let refused (text: string) =
+            match RegressionWire.decodeLimitedFit text with
+            | Error _ -> true
+            | Ok _ -> false
+
+        let good = doc (one + zero) 2 3 zero 1 "\"free\",\"omitted\""
+
+        let bad =
+            [ doc one 2 3 zero 1 "\"free\",\"omitted\""
+              doc (one + zero) 2 3 zero 1 "\"free\""
+              doc (one + zero) 2 3 zero 1 "\"free\",\"other\""
+              doc (one + one) 2 3 zero 1 "\"free\",\"omitted\""
+              doc ("7ff0000000000000" + zero) 2 3 zero 1 "\"free\",\"omitted\""
+              doc (one + zero) 2 -3 zero 1 "\"free\",\"omitted\""
+              doc (one + zero) 2 3 "bff0000000000000" 1 "\"free\",\"omitted\""
+              doc (one + zero) 2 3 "7ff8000000000000" 1 "\"free\",\"omitted\""
+              doc (one + zero) 2 3 zero 0 "\"free\",\"omitted\""
+              good.Replace("limitedFit", "qrAccumulator")
+              good.Replace("\"solves\":1", "\"solves\":1,\"more\":1") ]
+
+        check (back && not (refused good) && List.forall refused bad) (fun () ->
+            sprintf "%s; refused: %A" text (List.map refused (good :: bad)))
+
     /// The laws, by name, each run at `count` iterations drawn from `seed`.
     let laws (seed: int) (count: int) : (string * Result<unit, string>) list =
         [ "the accumulator is its spelling through Givens.make and Givens.apply, byte for byte", accumulatorIsSpelled
@@ -1357,5 +1939,15 @@ module RegressionLaws =
           countSumsArePinned
           "logit and probit coefficients keep their textbook ratio", logitProbitRatio
           "every general-GLM refusal is answered as stated", generalRefusals
-          "every link's g, inverse and derivative agree", linksInvert ]
+          "every link's g, inverse and derivative agree", linksInvert
+          "limits the plain solution keeps leave its fit, byte for byte", limitsNotReached
+          "a limited fit is within its limits and meets the conditions of a best allowed answer", limitedConditions
+          "a limited fit is as good as the best over every combination of its limits, within its bound", limitedIsBest
+          "a limited fit over near-copies of a column is as good as the best, within the same bound", limitedNearCopies
+          "of equally good limited fits the answer is the one the rule names", limitedChoice
+          "a unit's power of two moves only exponents, and another factor no decision", limitedUnits
+          "towards the ends of the doubles a limited fit is the same or refused by name", limitedExtremes
+          "a penalty is one more row, and a limited fit reads an accumulator as its rows", limitedPenalty
+          "every limited least-squares refusal is answered as stated", limitedRefusals
+          "a limited fit is itself through the codec, and a malformed document is refused", limitedCodec ]
         |> List.map (fun (name, body) -> name, law seed count body)

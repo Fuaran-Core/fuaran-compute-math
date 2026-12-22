@@ -40,10 +40,16 @@ module RegressionOperations =
           "LeastSquares.requireFullRank", Exactness.Pinned
           "LeastSquares.standardErrors", Exactness.Pinned
           "LeastSquares.robustStandardErrors", Exactness.Pinned
+          "LimitedLeastSquares.ofAccumulator", Exactness.Pinned
+          "LimitedLeastSquares.solve", Exactness.Pinned
           "RegressionWire.accumulatorToJson", Exactness.Pinned
           "RegressionWire.accumulatorOfJson", Exactness.Pinned
           "RegressionWire.encodeAccumulator", Exactness.Pinned
           "RegressionWire.decodeAccumulator", Exactness.Pinned
+          "RegressionWire.limitedFitToJson", Exactness.Pinned
+          "RegressionWire.limitedFitOfJson", Exactness.Pinned
+          "RegressionWire.encodeLimitedFit", Exactness.Pinned
+          "RegressionWire.decodeLimitedFit", Exactness.Pinned
           "GlmControl.create", Exactness.Pinned
           "Glm.admitted", Exactness.Pinned
           "Glm.defaultLink", Exactness.Pinned

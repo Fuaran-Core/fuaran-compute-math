@@ -101,3 +101,106 @@ module RegressionWire =
     /// The accumulator canonical text holds.
     let decodeAccumulator (text: string) : Result<QRAccumulator, DecodeError> =
         Canonical.read text |> Result.bind accumulatorOfJson
+
+    // ---- the limited fit (Phase 19) ------------------------------------------------------------
+
+    let private stateName (s: LimitState) : string =
+        match s with
+        | LimitState.Free -> "free"
+        | LimitState.AtLower -> "lower"
+        | LimitState.AtUpper -> "upper"
+        | LimitState.Fixed -> "fixed"
+        | LimitState.Omitted -> "omitted"
+
+    let private stateNamed (name: string) : Result<LimitState, RootDecodeCode * string * string> =
+        [ LimitState.Free
+          LimitState.AtLower
+          LimitState.AtUpper
+          LimitState.Fixed
+          LimitState.Omitted ]
+        |> List.tryFind (fun s -> stateName s = name)
+        |> Option.map Ok
+        |> Option.defaultValue (
+            Error(RootDecodeCode.OutOfRange, "one of free, lower, upper, fixed and omitted", sprintf "'%s'" name)
+        )
+
+    /// A limited fit as a wire value:
+    /// `{"$type":"limitedFit","coefficients":…,"cols":p,"count":n,"rss":…,"solves":s,"states":[…]}`, each
+    /// state one of `free`, `lower`, `upper`, `fixed` and `omitted`, an omitted coefficient written as the
+    /// `+0` it stands for.
+    let limitedFitToJson (fit: LimitedFit) : JVal =
+        let b = fit.Coefficients |> List.map (Option.defaultValue 0.0) |> List.toArray
+
+        Canonical.typed
+            "limitedFit"
+            [ "coefficients", JStr(LinAlgWire.bitsText b.Length (fun j -> b[j]))
+              "cols", JInt b.Length
+              "count", JInt fit.Count
+              "rss", JStr(LinAlgWire.bitsText 1 (fun _ -> fit.Rss))
+              "solves", JInt fit.Solves
+              "states", JArr [ for s in fit.States -> JStr(stateName s) ] ]
+
+    /// The limited fit a wire value holds, or the typed refusal: a wrong `$type`, a member beyond the closed
+    /// set, a negative count, `coefficients` or `states` not `cols` long, a state that is none of the five, a
+    /// coefficient that is not finite, an omitted one that is not `+0`, a residual sum of squares that is a
+    /// NaN or carries the sign bit, or no solve.
+    let limitedFitOfJson (value: JVal) : Result<LimitedFit, DecodeError> =
+        let outOfRange expected got =
+            Error(RootDecodeCode.OutOfRange, expected, got)
+
+        Decoder.closed
+            [ "$type"; "coefficients"; "cols"; "count"; "rss"; "solves"; "states" ]
+            (LinAlgWire.typeIs "limitedFit"
+             |> Decoder.bind (fun () ->
+                 Decoder.pair
+                     (LinAlgWire.nonNegativeInt "cols")
+                     (Decoder.pair (LinAlgWire.nonNegativeInt "count") (LinAlgWire.nonNegativeInt "solves") (fun n s ->
+                         n, s))
+                     (fun p ns -> p, ns)
+                 |> Decoder.andThen (fun (p, ns) -> LinAlgWire.bounded p 1L |> Result.map (fun () -> p, ns))
+                 |> Decoder.bind (fun (p, (count, solves)) ->
+                     Decoder.pair
+                         (LinAlgWire.bitsField "coefficients" p)
+                         (Decoder.pair
+                             (LinAlgWire.bitsField "rss" 1)
+                             (Decoder.field "states" (Decoder.list (Decoder.str |> Decoder.andThen stateNamed)))
+                             (fun rss states -> rss[0], states))
+                         (fun b rest -> b, rest)
+                     |> Decoder.andThen (fun (b, (rss, states)) ->
+                         let finite (v: float) =
+                             not (System.Double.IsNaN v || System.Double.IsInfinity v)
+
+                         if states.Length <> p then
+                             outOfRange (sprintf "%d states" p) (sprintf "%d states" states.Length)
+                         elif solves < 1 then
+                             outOfRange "at least one solve" "0 solves"
+                         elif System.Double.IsNaN rss || signBit rss then
+                             outOfRange
+                                 "a residual sum of squares, not a NaN, without the sign bit"
+                                 "one that is not"
+                         elif not (Array.forall finite b) then
+                             outOfRange "finite coefficients" "one that is not"
+                         elif
+                             List.exists2
+                                 (fun s v -> s = LimitState.Omitted && (v <> 0.0 || signBit v))
+                                 states
+                                 (List.ofArray b)
+                         then
+                             outOfRange "an omitted coefficient written as +0" "another number"
+                         else
+                             let coefficients =
+                                 List.map2
+                                     (fun s v -> if s = LimitState.Omitted then None else Some v)
+                                     states
+                                     (List.ofArray b)
+
+                             Ok(LimitedFit(coefficients, states, rss, count, solves))))))
+            value
+
+    /// The canonical text of a limited fit: the same bytes on every host.
+    let encodeLimitedFit (fit: LimitedFit) : string =
+        Canonical.write Rendering.CrossHost (limitedFitToJson fit)
+
+    /// The limited fit canonical text holds.
+    let decodeLimitedFit (text: string) : Result<LimitedFit, DecodeError> =
+        Canonical.read text |> Result.bind limitedFitOfJson

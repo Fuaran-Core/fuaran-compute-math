@@ -38,7 +38,13 @@ let private lineOf (id: string) : string =
 /// `RegressionOperations.exactness` is held to.
 let private publishedOperations () : Set<string> =
     let modules =
-        set [ "QRAccumulator"; "LeastSquares"; "RegressionWire"; "GlmControl"; "Glm" ]
+        set
+            [ "QRAccumulator"
+              "LeastSquares"
+              "LimitedLeastSquares"
+              "RegressionWire"
+              "GlmControl"
+              "Glm" ]
 
     typeof<QRAccumulator>.Assembly.GetExportedTypes()
     |> Array.filter (fun t -> t.IsAbstract && t.IsSealed && t.Namespace = "Fuaran.Compute.Regression")
@@ -107,6 +113,135 @@ let tests =
               has "qr-refuses-negative-weight" "{ \"case\": \"invalidWeight\", \"row\": 1 }"
               has "qr-refuses-nan-cell" "{ \"case\": \"notFinite\", \"row\": 1, \"col\": 1 }"
               has "qr-refuses-infinite-response" "{ \"case\": \"notFinite\", \"row\": 0, \"col\": 1 }"
+
+          testCase "every limited vector is the best of every combination of its limits, and the one the rule names"
+          <| fun () ->
+              // Up to nine columns, by the slow answer, which shares only the plain solve with the search
+              // (D1000019.1 item 7). The bound is that of `RegressionLaws`' laws.
+              let compared =
+                  RegressionVectors.cases
+                  |> List.filter (fun c -> c.Op = "limitedLeastSquares")
+                  |> List.choose (fun c ->
+                      match RegressionVectors.limited c with
+                      | Error _ -> None
+                      | Ok fit ->
+                          // A response near the largest double is brought down with its limits and its
+                          // coefficients, so that its squares are doubles.
+                          let b = RegressionLaws.limitedValues fit
+
+                          let part name =
+                              LinearAlgebraVectors.vec c name |> Vector.toArray
+
+                          let down =
+                              if part "y" |> Array.exists (fun v -> abs v > 1e150) then
+                                  1e-300
+                              else
+                                  1.0
+
+                          let lowered = Array.map (fun v -> v * down)
+
+                          let x, y, w =
+                              LinearAlgebraVectors.mat c "x",
+                              Vector.ofArray (lowered (part "y")),
+                              Vector.ofArray (part "w")
+
+                          let lower, upper, b = lowered (part "lower"), lowered (part "upper"), lowered b
+                          let norms, size = RegressionLaws.limitedSize x y w
+                          let answers = RegressionLaws.limitedAnswers lower upper x y w
+                          let best, at = List.minBy fst answers
+                          let own = RegressionLaws.limitedAnswers b b x y w |> List.head |> fst
+                          let s = max (size b) (size at)
+                          let r = 4.0 * float (max x.Rows x.Cols) * 2.220446049250313e-16 * s
+                          Expect.isLessThanOrEqual (own - best) (r * (norms[0] + sqrt own + r)) (c.Id + ": the fit")
+
+                          Array.iteri
+                              (fun j v ->
+                                  Expect.isTrue
+                                      (v >= lower[j] && v <= upper[j])
+                                      (sprintf "%s: column %d is allowed" c.Id j))
+                              b
+
+                          // Over a near-copy, equal fits are too close to tell which coefficients tie.
+                          if not (c.Id.Contains "near-copy") then
+                              let named = RegressionLaws.limitedRule (1e-12 * s * s) norms s answers
+
+                              Array.iteri
+                                  (fun j v ->
+                                      Expect.isLessThanOrEqual
+                                          (norms[j + 1] * abs (v - named[j]))
+                                          (1e-12 * s)
+                                          (sprintf "%s: column %d is the rule's, %.17g" c.Id j named[j]))
+                                  b
+
+                          Some c.Id)
+
+              Expect.isGreaterThan compared.Length 20 "the limited vectors were compared"
+
+          testCase "the limited vectors answer what was worked by hand"
+          <| fun () ->
+              let has (id: string) (fragment: string) =
+                  Expect.stringContains (lineOf id) fragment (sprintf "%s answers %s" id fragment)
+
+              has "limited-not-reached" "\"solves\": 1"
+
+              has
+                  "limited-one-column-held-low"
+                  (sprintf "\"coefficients\": [\"%s\"], \"states\": [\"lower\"]" (LinearAlgebraVectors.hex 2.5))
+              // Three copies share 2.5 with a limit of 1 each: the last takes what the others cannot.
+              has "limited-copies-share" "\"states\": [\"upper\", \"upper\", \"free\"]"
+              has "limited-copy-left-out" "\"omitted\""
+              // 1 and 1 at their limits, so the sum of the two columns is needed, and is found.
+              has "limited-dependent-column-determined" "\"states\": [\"upper\", \"upper\", \"free\"]"
+              // Raising the second as far as it goes brings the last a little nearer to zero.
+              has "limited-thinner-dependence" "\"states\": [\"free\", \"upper\", \"free\"]"
+              has "limited-copy-not-allowed-zero" "\"states\": [\"free\", \"lower\"]"
+              has "limited-refuses-a-faint-column" "{ \"case\": \"outOfRange\", \"column\": 1 }"
+              has "limited-refuses-a-faint-response" "{ \"case\": \"outOfRange\", \"column\": 1 }"
+              has "limited-refuses-a-vanished-column" "{ \"case\": \"outOfRange\", \"column\": 1 }"
+              has "limited-refuses-an-overflow" "{ \"case\": \"solutionOverflow\", \"column\": 1 }"
+              has "limited-refuses-a-nan-limit" "{ \"case\": \"limitNotANumber\", \"column\": 0 }"
+              has "limited-refuses-crossed-limits" "{ \"case\": \"noValueAllowed\", \"column\": 1 }"
+
+          testCase "a column for each group beside shared columns is answered, not refused"
+          <| fun () ->
+              // Three to ten groups, one to four shared columns constant within them, coefficients at least
+              // zero, whole-number data (whose ties are exact) and not (D1000019.1 item 4).
+              let mutable s = 19.0
+
+              let next (n: int) =
+                  s <- (s * 48271.0) % 2147483647.0
+                  int (s % float n)
+
+              let mutable refused = []
+
+              for k in 1..4000 do
+                  let whole = k % 2 = 0
+                  let groups, shared, rows = 3 + next 8, 1 + next 4, 1 + next 3
+
+                  let level () =
+                      if whole then
+                          float (next 4)
+                      else
+                          float (1 + next 100000) / 100000.0
+
+                  let levels = Array2D.init shared groups (fun _ _ -> level ())
+
+                  let x =
+                      Matrix.init (groups * rows) (groups + shared) (fun i j ->
+                          let g = i / rows
+
+                          if j >= groups then levels[j - groups, g]
+                          elif j = g then 1.0
+                          else 0.0)
+
+                  let y = Vector.init x.Rows (fun _ -> 4.0 * level () - 1.0)
+                  let all v = Vector.init x.Cols (fun _ -> v)
+
+                  match LimitedLeastSquares.solve (all 0.0) (all infinity) x y (Vector.init x.Rows (fun _ -> 1.0)) with
+                  | Ok _ -> ()
+                  | Error e -> refused <- sprintf "%d: %A" k e :: refused
+
+              Expect.isEmpty refused "every one of 4,000 designs is answered"
 
           testCase "the committed law vectors are the package's answers"
           <| fun () ->

@@ -140,7 +140,16 @@ let internal roots: WireRoot list =
                 "regression / qrAccumulator (empty)",
                 Fuaran.Compute.Regression.RegressionWire.encodeAccumulator (
                     Fuaran.Compute.Regression.QRAccumulator.empty 0
-                ) ] }
+                )
+                // Phase 19 — the limited fit's codec: every member and each of the five states.
+                "regression / limitedFit",
+                (match
+                    RegressionVectors.cases
+                    |> List.find (fun c -> c.Id = "limited-fit-wire")
+                    |> RegressionVectors.limited
+                 with
+                 | Ok fit -> Fuaran.Compute.Regression.RegressionWire.encodeLimitedFit fit
+                 | Error e -> failwithf "%A" e) ] }
       // compute#1 — the method card encoder. A card is a closed record, so its documents are a
       // specimen reaching every member the encoder writes (`DescribeTests.specimen`) and one card of
       // the published set; the whole set is pinned byte for byte by its own emission test.

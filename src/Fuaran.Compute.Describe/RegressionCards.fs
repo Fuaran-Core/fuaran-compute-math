@@ -1,9 +1,9 @@
 namespace Fuaran.Compute.Describe
 
 /// The cards of `Fuaran.Compute.Regression`, one per row of `RegressionOperations.exactness`. Read against
-/// the decisions that govern the package (D49, D53, D57 and D58 of the repository it was cut from): a fit
-/// streams its rows through a QR accumulator in row order, an aliased column is reported and not guessed
-/// at, a generalised linear model is fitted by iteratively reweighted least squares under a stated control,
+/// the decisions that govern the package (D49, D53, D57 and D58 of the repository it was cut from, and
+/// D1000019.1): a fit streams its rows through a QR accumulator in row order, an aliased column is reported
+/// and not guessed at, a limited fit is the best its limits allow and says which coefficients they hold, a generalised linear model is fitted by iteratively reweighted least squares under a stated control,
 /// and every refusal is a named case. Designs, responses, weights, fits and accumulators are values of the
 /// host program: a call cannot carry them, so each is a host-supplied input.
 module internal RegressionCards =
@@ -51,6 +51,66 @@ module internal RegressionCards =
             "DecodeError"
             "the wire value holds an accumulator"
             "repair the wire value; the refusal names the member at fault"
+
+    let private fitDecodeError =
+        refusal
+            "DecodeError"
+            "the wire value holds a limited fit"
+            "repair the wire value; the refusal names the member at fault"
+
+    let private lower =
+        host "lower" "each coefficient's lower limit, negative infinity for none"
+
+    let private upper =
+        host "upper" "each coefficient's upper limit, positive infinity for none; equal to the lower to fix it"
+
+    let private limitedFitted = host "fit" "the limited least-squares fit"
+
+    let private limitedFit =
+        result
+            "The fit."
+            [ "coefficients", "One coefficient per design column, none at an omitted column, which stands for zero."
+              "states",
+              "What was done with each: solved for, held at its lower or its upper limit, fixed by equal limits, or omitted."
+              "rss", "The residual sum of squares."
+              "solves", "The least-squares solves the search ran, one when no limit binds." ]
+
+    let private limitedRules =
+        [ "No other coefficients within the limits leave a smaller residual sum of squares."
+          "When the plain fit is within the limits it is the answer, bit for bit."
+          "Of equally good answers this is the one whose last coefficient is nearest zero, then the last but one, and so on; a column left out by that rule is omitted and stands for zero." ]
+
+    let private limitedRefusals =
+        [ refusal
+              "LimitLength"
+              "there is one lower and one upper limit per design column"
+              "supply one of each per column; the refusal names the lengths"
+          refusal "LimitNotANumber" "every limit is a number or an infinity" "repair the limit the refusal names"
+          refusal
+              "NoValueAllowed"
+              "every column's limits allow some number"
+              "the lower limit is above the upper, or infinite on the wrong side; repair the column's limits"
+          refusal
+              "OutOfRange"
+              "no decision rests on a number that overflowed or underflowed"
+              "change the unit of the column the refusal names, the response being the column after the last"
+          refusal
+              "SolutionOverflow"
+              "every free coefficient is a finite number"
+              "change the unit of the column the refusal names"
+          refusal
+              "Dependent"
+              "rounding does not bring back a choice among dependent columns already tried"
+              "remove or combine the dependent columns the refusal names"
+          refusal
+              "NotSettled"
+              "rounding does not bring back a set of held coefficients already settled"
+              "remove or combine columns that are nearly dependent" ]
+
+    let private limitedNever =
+        [ causal
+          "that a coefficient held at a limit was estimated: the limit set it, and the data ask for one beyond it"
+          "that standard errors of the plain fit apply when a limit holds a coefficient" ]
 
     let private family =
         host
@@ -279,6 +339,36 @@ module internal RegressionCards =
               [ "The robust standard errors of variant {variant} are in {result}." ]
               []
           op
+              "LimitedLeastSquares.ofAccumulator"
+              "The least-squares fit an accumulator's rows determine with each coefficient within a lower and an upper limit, by an active-set search over the accumulator's triangle."
+              "What fit do these rows determine when each coefficient must stay within its limits?"
+              [ lower; upper; acc ]
+              (refusal
+                  "Refused"
+                  "the accumulator's factor is finite"
+                  "an overflowing input left an infinity; rescale the design"
+               :: limitedRefusals)
+              limitedFit
+              (limitedRules
+               @ [ "The cost after the rows are folded does not depend on how many there are, so changed limits need no new fold." ])
+              [ "The limited fit, saying which coefficients a limit holds, is in {result}." ]
+              limitedNever
+          op
+              "LimitedLeastSquares.solve"
+              "The weighted least-squares fit of a response on the columns of a design with each coefficient within a lower and an upper limit."
+              "What linear combination of these columns, each coefficient within its limits, best fits this response?"
+              [ lower; upper; x; y; weights ]
+              (refusal
+                  "Refused"
+                  "the rows fold: their shapes fit, every number is finite and every weight is finite and not negative"
+                  "repair what the reason inside the refusal names"
+               :: limitedRefusals)
+              limitedFit
+              (limitedRules
+               @ [ "A penalty on a coefficient's distance from a stated value is one more row: one in its column, zero elsewhere, that value as the response and the penalty as the weight." ])
+              [ "The limited fit, saying which coefficients a limit holds, is in {result}." ]
+              limitedNever
+          op
               "RegressionWire.accumulatorToJson"
               "An accumulator as a wire value."
               "What wire value carries this accumulator?"
@@ -317,6 +407,46 @@ module internal RegressionCards =
               accumulator
               []
               [ "The accumulator is in {result}." ]
+              []
+          op
+              "RegressionWire.limitedFitToJson"
+              "A limited least-squares fit as a wire value."
+              "What wire value carries this limited fit?"
+              [ limitedFitted ]
+              []
+              (one "value" "The wire value.")
+              []
+              [ "The wire value is in {result}." ]
+              []
+          op
+              "RegressionWire.limitedFitOfJson"
+              "The limited least-squares fit a wire value holds, or a typed refusal."
+              "What limited fit does this wire value hold?"
+              [ host "value" "the wire value" ]
+              [ fitDecodeError ]
+              limitedFit
+              [ "The document is checked for its form, not refitted: nothing in it shows the fit is the best allowed." ]
+              [ "The limited fit is in {result}." ]
+              []
+          op
+              "RegressionWire.encodeLimitedFit"
+              "The canonical text of a limited least-squares fit: the same bytes on every host."
+              "What is this limited fit's canonical text?"
+              [ limitedFitted ]
+              []
+              (one "text" "The canonical text.")
+              []
+              [ "The canonical text is in {result}." ]
+              []
+          op
+              "RegressionWire.decodeLimitedFit"
+              "The limited least-squares fit canonical text holds, or a typed refusal."
+              "What limited fit does this text hold?"
+              [ call "text" "The canonical text." ]
+              [ fitDecodeError ]
+              limitedFit
+              [ "The text is checked for its form, not refitted: nothing in it shows the fit is the best allowed." ]
+              [ "The limited fit is in {result}." ]
               []
           op
               "GlmControl.create"

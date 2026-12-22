@@ -149,7 +149,7 @@ module LinearAlgebraVectors =
         CorpusCell.Row [ "verdict", CorpusFile.str "ok"; "value", value ]
 
     /// An answer or its refusal, the refusal written by `errorOf`.
-    let private answerBy (errorOf: 'E -> CorpusCell) (toCell: 'T -> CorpusCell) (r: Result<'T, 'E>) : CorpusCell =
+    let internal answerBy (errorOf: 'E -> CorpusCell) (toCell: 'T -> CorpusCell) (r: Result<'T, 'E>) : CorpusCell =
         match r with
         | Ok v -> okCell (toCell v)
         | Error e -> CorpusCell.Row [ "verdict", CorpusFile.str "error"; "error", errorOf e ]

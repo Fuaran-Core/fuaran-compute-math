@@ -191,6 +191,19 @@ let main argv =
             printfn "%s %.1f" name nanoseconds
 
         0
+    // Phase 19: milliseconds a call of a limited least-squares solve and of the plain one on .NET, at 150 rows by
+    // 10 and by 40 columns (D1000019.1 item 8). The node figures are `node LinearAlgebraNode.js --limited-cost`
+    // over the Fable build of the node leg.
+    | "--limited-cost" :: _ ->
+        let clock = System.Diagnostics.Stopwatch.StartNew()
+        let now () = clock.Elapsed.TotalMilliseconds
+        // Once unmeasured, so the figures are of compiled code.
+        RegressionVectors.limitedCost now [ 10; 40 ] 101 |> ignore
+
+        for name, milliseconds in RegressionVectors.limitedCost now [ 10; 40 ] 101 do
+            printfn "%s %.3f" name milliseconds
+
+        0
     // The negative binomial's count sums, ψ(θ+y) − ψ(θ), ψ′(θ) − ψ′(θ+y) and ln Γ(θ+y) − ln Γ(θ), at
     // `<draws>` points (10000 where none is given): `closed` over θ's bracket and the counts from the closed
     // form's threshold to the largest float, a grid and then drawn pairs; `drawn` at drawn pairs only, with full
