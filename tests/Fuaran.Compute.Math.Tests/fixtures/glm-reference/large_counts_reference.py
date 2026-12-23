@@ -4,6 +4,7 @@ Standard library only: `decimal`, and the digamma and trigamma functions of `cou
 file. Run under CPython 3.
 
     python large_counts_reference.py fits > large-counts.json          # the fits the suite holds `Glm.fit` to
+    python large_counts_reference.py zeros > zero-counts.json          # and those with many zero counts
     dotnet run --project tests/Fuaran.Compute.Math.Tests -- --half-deviance-cases 200000 > drawn.txt
     python large_counts_reference.py deviance < drawn.txt              # scores the half deviance
     python large_counts_reference.py points < cases.txt                # reads `<theta> <y> <mu>`, adds reference and size
@@ -16,8 +17,13 @@ method on the second derivatives themselves with the step halved until the sum f
 them by weighted least squares on the expected ones, so the two share neither steps nor stopping. An estimated theta is
 the root of its score at the means, alternated with the coefficients until neither moves by 1e-35. The deviance is the
 textbook `2 sum w (y ln(y/mu) - (y + theta) ln((y + theta)/(mu + theta)))`, evaluated with digits to spare over what it
-cancels, and the standard errors are the roots of the diagonal of the inverse expected information. The null deviance is given where
-theta is and there is no offset: the model of an intercept alone is then the weighted mean.
+cancels, and the standard errors are the roots of the diagonal of the inverse expected information. The null deviance is
+given where theta is and there is no offset: the model of an intercept alone is then the weighted mean.
+
+The panels of `zeros` have about 15 or 30 zero counts in a hundred, at four scales. They are ten of 1122 drawn the same
+way. Eight are there because an earlier form of the change, with a start of 2^-23 of the largest count and ten halvings,
+refused most of their fits, some of which 0.58.0 answered; two, 598 and 1101, because halving the scoring step up to
+sixty times answers them tens to a thousand standard errors from the estimate.
 
 **The half deviance.** Each input line is `<theta> <y> <mu> <h>` as IEEE-754 bit patterns in hex. The reference is the
 textbook form at 450 digits, which cancels at most about 380 of them over the drawn range. The distance is in units of
@@ -190,6 +196,22 @@ def drawn():
             yield f"{kind} at {scale}", thetas, x, y, w, o
 
 
+def zeros():
+    for seed in [203, 396, 598, 650, 701, 906, 1033, 1101, 1123, 1157]:
+        g = random.Random(seed)
+        n, p = g.randint(8, 24), g.randint(2, 4)
+        x = [[1.0] + [round(g.gauss(0, 1), 3) for _ in range(p - 1)] for _ in range(n)]
+        b = [g.gauss(0, 0.6) for _ in range(p)]
+        rate = [math.exp(sum(p * q for p, q in zip(r, b)) + g.gauss(0, 0.7)) for r in x]
+        share = g.choice([0.15, 0.3])
+        rate = [0.0 if g.random() < share else v for v in rate]
+        w = [round(g.uniform(0.2, 3), 2) if seed % 2 else 1.0 for _ in range(n)]
+        o = [round(g.gauss(0, 0.5), 2) if seed % 4 > 1 else 0.0 for _ in range(n)]
+        for scale in ["1e7", "1e9", "1e12", "1e30"]:
+            y = [float(round(v * float(scale))) for v in rate]
+            yield f"zeros {seed} at {scale}", [0.1, 2.0, 300.0, None], x, y, w, o
+
+
 def one(case):
     name, thetas, x, y, w, o = case
     # What the textbook deviance cancels: the size of the counts, and twice the relative residual's digits.
@@ -211,14 +233,14 @@ def one(case):
     return {"name": name, "x": x, "y": y, "weights": w, "offset": o, "fits": out}
 
 
-def fits():
+def fits(cases):
     from multiprocessing import Pool
 
     with Pool() as pool:
-        cases = pool.map(one, list(eight_rows()) + list(drawn()), chunksize=1)
+        done = pool.map(one, cases, chunksize=1)
     sys.stdout.reconfigure(newline="\n")
     print('{"cases": [')
-    print(",\n".join(json.dumps(c) for c in cases))
+    print(",\n".join(json.dumps(c) for c in done))
     print("]}")
 
 
@@ -273,4 +295,9 @@ def points():
 
 
 if __name__ == "__main__":  # the guard multiprocessing needs
-    {"fits": fits, "deviance": deviance, "points": points}[sys.argv[1]]()
+    {
+        "fits": lambda: fits([*eight_rows(), *drawn()]),
+        "zeros": lambda: fits([*zeros()]),
+        "deviance": deviance,
+        "points": points,
+    }[sys.argv[1]]()

@@ -201,7 +201,7 @@ let private rendered () : string list =
           for label, control in controls -> render c label control ]
 
 /// The negative binomial with θ estimated over `counts` at `x_i = i / 10`.
-let private negbin (counts: float list) =
+let private negbinUnder (control: GlmControl) (counts: float list) =
     let y = List.toArray counts
     let n = y.Length
     let x = Matrix.init n 2 (fun i j -> if j = 0 then 1.0 else float i / 10.0)
@@ -209,11 +209,13 @@ let private negbin (counts: float list) =
     Glm.fit
         (GlmFamily.NegativeBinomial None)
         GlmLink.Log
-        GlmControl.defaults
+        control
         x
         (Vector.adopt y)
         (Vector.adopt (Array.create n 1.0))
         (Vector.adopt (Array.zeroCreate n))
+
+let private negbin = negbinUnder GlmControl.defaults
 
 [<Tests>]
 let tests =
@@ -315,15 +317,21 @@ let relativeRuleTests =
               | Error e -> failtestf "the fit was refused: %A" e
 
           testCase
-              "a moment start below the bracket's floor is moved into it: the refusal is the coefficients' (sweep-3200)"
+              "a moment start below the bracket's floor is moved into it, and the fit answers given the iterations (sweep-3200)"
           <| fun () ->
-              // The start Σw/Σw(y/μ − 1)² is 9.6e-10, below 2⁻²⁰, where θ at the Poisson means is 3.6e-5;
-              // the coefficients then run off (no finite estimate), so the fit is refused for them.
+              // The start Σw/Σw(y/μ − 1)² is 9.6e-10, below 2⁻²⁰, where θ at the Poisson means is 3.6e-5. The
+              // first fit at that θ then needs more than the default 25 iterations. The estimate is
+              // 0.087224239397370244 (`large_counts_reference.py`'s method at 140 digits); to 0.58.0 the first
+              // step, thrown far off and never halved, refused this fit `Separation`.
               let counts = List.replicate 9 0.0 @ [ 1.0; 10.0; 0.0; 0.0; 0.0; 0.0; 0.0; 829.0 ]
 
               match negbin counts with
-              | Error(LinAlgError.Separation _) -> ()
-              | other -> failtestf "expected Separation, got %A" (other |> Result.map (fun g -> g.Theta)) ]
+              | Error(LinAlgError.NotConverged 25) -> ()
+              | other -> failtestf "expected NotConverged 25, got %A" (other |> Result.map (fun g -> g.Theta))
+
+              match negbinUnder (GlmControl.create 200 1e-12).Value counts with
+              | Ok g -> near 0.087224239397370244 1e-9 g
+              | Error e -> failtestf "the fit was refused: %A" e ]
 
 // ============================================================================
 //  The negative binomial at large counts. θ's score, information and log-likelihood read
@@ -644,10 +652,10 @@ type private LargeCase =
       Offset: float[]
       Fits: LargeFit list }
 
-/// The panels and fits of `fixtures/glm-reference/large_counts_reference.py`: standard library `decimal` at 110
-/// digits and more, Newton's method on the likelihood itself, nothing of `Glm`'s.
-let private largeCases () : LargeCase list =
-    use doc = JsonDocument.Parse(File.ReadAllText(glmReference "large-counts.json"))
+/// The panels and fits of a file of `fixtures/glm-reference/large_counts_reference.py`: standard library `decimal`
+/// at 110 digits and more, Newton's method on the likelihood itself, nothing of `Glm`'s.
+let private largeCases (file: string) : LargeCase list =
+    use doc = JsonDocument.Parse(File.ReadAllText(glmReference file))
 
     let floats (e: JsonElement) =
         [| for v in e.EnumerateArray() -> v.GetDouble() |]
@@ -712,14 +720,17 @@ let private thetas = [ Some 0.5; Some 2.0; Some 50.0; None ]
 
 [<Tests>]
 let largeCountReferenceTests =
-    let cases = lazy (largeCases ())
+    let cases = lazy (largeCases "large-counts.json")
+    let zeros = lazy (largeCases "zero-counts.json")
     let tight = (GlmControl.create 400 1e-12).Value
 
-    // Every fit of the reference under a control, each distance within its tolerance: about twice the largest
-    // measured, 4.6e-3, 1.8e-8, 4.0e-6 and 4.0e-9 under the default rule, 5.9e-5, 1.5e-12, 4.1e-8 and 2.0e-12
+    // Every fit of a reference file under a control, each distance within its tolerance. On `cases` that is about
+    // twice the largest measured, 4.6e-3, 1.8e-8, 4.0e-6 and 4.0e-9 under the default rule, 5.9e-5, 1.5e-12, 4.1e-8 and 2.0e-12
     // under the tight one. The rule stops on the deviance, which is flat at its minimum, so a coefficient is
-    // good to the root of what the deviance is.
-    let hold (control: GlmControl) (tolerance: float[]) =
+    // good to the root of what the deviance is. On `zeros` the largest are 0.13, 9.0e-8, 3.1e-7 and 4.8e-8, and
+    // 1.8e-3, 4.6e-11, 2.7e-9 and 1.4e-12: a zero count's share of the deviance grows as θ·ln μ, to 5e5 here,
+    // and the rule is relative to it.
+    let hold (cases: Lazy<LargeCase list>) (count: int) (control: GlmControl) (tolerance: float[]) =
         let mutable fits = 0
 
         for c in cases.Force() do
@@ -733,7 +744,7 @@ let largeCountReferenceTests =
                     |> Array.iteri (fun i d ->
                         Expect.isLessThanOrEqual d tolerance[i] (sprintf "%s, θ %A: distance %d" c.Panel f.Given i))
 
-        Expect.equal fits 298 "every fit of the reference is compared"
+        Expect.equal fits count "every fit of the reference is compared"
 
     testList
         "Phase 18 - the negative binomial answers at large counts"
@@ -778,10 +789,76 @@ let largeCountReferenceTests =
               Expect.isGreaterThan textbook 1e6 "the textbook form is far outside the bound"
 
           testCase "under the default rule every fit answers, and is the maximum-likelihood fit"
-          <| fun () -> hold (GlmControl.create 50 1e-8).Value [| 1e-2; 5e-8; 1e-5; 1e-8 |]
+          <| fun () -> hold cases 298 (GlmControl.create 50 1e-8).Value [| 1e-2; 5e-8; 1e-5; 1e-8 |]
 
           testCase "under a rule of 1e-12 every fit is the maximum-likelihood fit more closely still"
-          <| fun () -> hold tight [| 1e-4; 1e-11; 1e-7; 1e-10 |]
+          <| fun () -> hold cases 298 tight [| 1e-4; 1e-11; 1e-7; 1e-10 |]
+
+          testCase "panels with many zero counts answer at every scale, and near the maximum-likelihood fit"
+          <| fun () -> hold zeros 160 (GlmControl.create 50 1e-8).Value [| 0.25; 2e-7; 1e-6; 1e-7 |]
+
+          testCase "panels with many zero counts are the maximum-likelihood fit under a rule of 1e-12"
+          <| fun () -> hold zeros 160 tight [| 4e-3; 1e-10; 1e-8; 1e-11 |]
+
+          testCase "a small θ is not refused for its zero counts"
+          <| fun () ->
+              // The ceiling on a zero count's mean was once a multiple of θ alone, which a fitted mean passes here.
+              let counts = [| 200.0; 0.0; 500.0; 400.0; 0.0; 800.0; 800.0; 1100.0 |]
+
+              for theta in [ 1e-3; 1e-6; 1e-9; 1e-12; 1e-14 ] do
+                  for scale in [ 1.0; 1e3; 1e6; 1e12; 1e30 ] do
+                      let panel =
+                          { eightRows 1.0 with
+                              Counts = counts |> Array.map ((*) scale) }
+
+                      match fitLarge GlmLink.Log (GlmControl.create 200 1e-8).Value panel (Some theta) with
+                      | Ok _ -> ()
+                      | Error e -> failtestf "θ %g at %g: refused %A" theta scale e
+
+          testCase "a zero count whose fitted mean is far above every count is NotConverged, and short of it answers"
+          <| fun () ->
+              // Seven counts `scale·e^x` at x = 0 to 6, and a zero of weight 1e-6 at a far x, whose fitted `ln μ` is
+              // then x − 6 above the largest count's. The ceiling is 2²⁰ times that count, 13.9 above it, or 2⁵⁴·θ,
+              // up to 19.2 above it here.
+              for scale in [ 1e7; 1e12; 1e30 ] do
+                  for theta in [ 0.5; 2.0; 50.0 ] do
+                      let fit far =
+                          let x = [| 0.0; 1.0; 2.0; 3.0; 4.0; 5.0; 6.0; far |]
+
+                          fitLarge
+                              GlmLink.Log
+                              GlmControl.defaults
+                              { eightRows 1.0 with
+                                  Design = Matrix.init 8 2 (fun i j -> if j = 0 then 1.0 else x[i])
+                                  Counts = Array.init 8 (fun i -> if i = 7 then 0.0 else Math.Round(scale * exp x[i]))
+                                  Weights = Array.init 8 (fun i -> if i = 7 then 1e-6 else 1.0) }
+                              (Some theta)
+
+                      match fit 18.0 with
+                      | Ok g ->
+                          let above = (Vector.toArray g.LinearPredictor)[7] - log scale - 6.0
+                          Expect.isLessThan (abs (above - 12.0)) 0.01 (sprintf "%g, θ %g" scale theta)
+                      | Error e -> failtestf "%g, θ %g: refused %A" scale theta e
+
+                      match fit 26.0 with
+                      | Error(LinAlgError.NotConverged _) -> ()
+                      | other -> failtestf "%g, θ %g: %A" scale theta (other |> Result.map (fun g -> g.Deviance))
+
+          testCase "a null deviance whose means are the offset's is not refused for a zero count"
+          <| fun () ->
+              // The first mean is e^60, past the ceiling on a step's; its share is 2θ·ln(1 + μ/θ).
+              match
+                  Glm.nullDeviance
+                      (GlmFamily.NegativeBinomial(Some 2.0))
+                      GlmLink.Log
+                      GlmControl.defaults
+                      false
+                      (Vector.adopt [| 0.0; 5.0 |])
+                      (Vector.adopt [| 1.0; 1.0 |])
+                      (Vector.adopt [| 60.0; log 5.0 |])
+              with
+              | Ok d -> Expect.isLessThan (abs (d - 4.0 * (60.0 - log 2.0))) 1e-9 "the deviance"
+              | Error e -> failtestf "refused %A" e
 
           testCase "the null deviance is the reference's"
           <| fun () ->
@@ -856,17 +933,26 @@ let largeCountReferenceTests =
                   | Error(LinAlgError.Separation 7) -> ()
                   | other -> failtestf "θ %A past the end: %A" theta (other |> Result.map (fun g -> g.Deviance))
 
-          testCase "coefficients that run off are refused at every scale, and zeros with a finite estimate answer"
+          testCase "with θ estimated, zeros whose first step is thrown off are not refused Separation at any scale"
           <| fun () ->
-              // The first is sweep-3200, whose coefficients have no finite estimate; the second has seven zeros in fifteen.
-              let runsOff = List.replicate 9 0.0 @ [ 1.0; 10.0; 0.0; 0.0; 0.0; 0.0; 0.0; 829.0 ]
+              // The first is sweep-3200, whose θ the reference puts at the values beside its scales; the second has
+              // seven zeros in fifteen, and answers under the default rule.
+              let slow = List.replicate 9 0.0 @ [ 1.0; 10.0; 0.0; 0.0; 0.0; 0.0; 0.0; 829.0 ]
+
+              for scale, theta in
+                  [ 1.0, 0.08722423939737024
+                    1e3, 0.027969860581978208
+                    1e6, 0.015895238079626964 ] do
+                  match negbinUnder tight (slow |> List.map ((*) scale)) with
+                  | Ok g -> Expect.isLessThan (abs (g.Theta.Value / theta - 1.0)) 1e-6 (sprintf "θ at %g" scale)
+                  | Error e -> failtestf "at %g: refused %A" scale e
 
               let settles =
                   [ 0.0; 8.0; 0.0; 6.0; 16.0; 4.0; 0.0; 7.0; 9.0; 0.0; 0.0; 0.0; 0.0; 5.0; 2.0 ]
 
-              for scale in [ 1.0; 1e3; 1e6; 1e10; 1e100; 1e300 ] do
-                  match negbin (runsOff |> List.map ((*) scale)) with
-                  | Error(LinAlgError.Separation _) -> ()
+              for scale in [ 1.0; 1e3; 1e6; 1e10; 1e100; 1e200 ] do
+                  match negbin (slow |> List.map ((*) scale)) with
+                  | Error(LinAlgError.NotConverged _) -> ()
                   | other -> failtestf "at %g: %A" scale (other |> Result.map (fun g -> g.Theta))
 
                   match negbin (settles |> List.map ((*) scale)) with

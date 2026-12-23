@@ -533,32 +533,37 @@ module Glm =
         | GlmFamily.NegativeBinomial(Some theta) -> 2.0 * negativeBinomialHalfDeviance theta y mu
         | GlmFamily.NegativeBinomial None -> nan
 
-    /// The mean a zero count starts at under the negative binomial: `1/6`, or `2⁻²³` of the largest count
-    /// of positive weight where that is more, from a count of about `1.4·10⁶` (D1000018.1). At a fixed `1/6`
-    /// the start's `ln μ` falls ever further below the other rows' as the counts grow, and the first solve,
-    /// which weighs that row about as much as any other, throws the coefficients far off.
-    let private zeroCountStart (y: float[]) (w: float[]) : float =
+    /// The largest count of positive weight; zero where there is none.
+    let private largestCount (y: float[]) (w: float[]) : float =
         let mutable largest = 0.0
 
         for i in 0 .. y.Length - 1 do
             if w[i] > 0.0 && y[i] > largest then
                 largest <- y[i]
 
-        max (1.0 / 6.0) (largest * 1.1920928955078125e-07)
+        largest
 
-    /// The mean from which a negative binomial's zero count is out of range: `2⁵⁴·θ`, times
-    /// `6·zeroCountStart` where the counts are large; infinite for every other family. No estimate is near it:
-    /// a mean there is a step that overshot, and the iteration would come back from it by one in `ln μ` a
-    /// step. The deviance's earlier form was infinite there by its rounding, and so halved such a step; the
-    /// rule is now stated (D1000018.1).
+    /// The mean a zero count starts at under the negative binomial: `1/6`, or `2⁻⁴⁰` of the largest count
+    /// where that is more, from a count of about `1.8·10¹¹` (D1000018.1). At a fixed `1/6` the start's
+    /// `ln μ` falls ever further below the other rows' as the counts grow, and the first solve, which weighs
+    /// that row about as much as any other, throws the coefficients so far off that no step brings them back.
+    let private zeroCountStart (y: float[]) (w: float[]) : float =
+        max (1.0 / 6.0) (largestCount y w * 9.094947017729282e-13)
+
+    /// The mean from which a step has overshot at a negative binomial's zero count: `2⁵⁴·θ` or `2²⁰` times
+    /// the largest count, whichever is more; infinite for every other family. The likelihood hardly tells
+    /// such means apart, and the iteration comes back from one by one in `ln μ` a step, so the step is halved
+    /// instead. The deviance's earlier form was infinite from `2⁵⁴·θ`, by its rounding, and so halved it
+    /// too; the rule is now stated, and at a small θ or large counts leaves room for a mean the data can
+    /// have. An estimate past it is not ruled out, so what no halving brings below it is `NotConverged` and
+    /// never `Separation` (D1000018.1).
     let private zeroCountCeiling (family: GlmFamily) (y: float[]) (w: float[]) : float =
         match family with
-        | GlmFamily.NegativeBinomial(Some theta) -> 18014398509481984.0 * theta * (6.0 * zeroCountStart y w)
+        | GlmFamily.NegativeBinomial(Some theta) -> max (18014398509481984.0 * theta) (1048576.0 * largestCount y w)
         | _ -> infinity
 
     /// The first row whose mean leaves the pair's range (`validPredictor`, and not positive under the
-    /// log link) or, at a row of positive weight, whose unit deviance is not finite or whose zero count
-    /// has a mean at `zeroCountCeiling` or above.
+    /// log link) or, at a row of positive weight, whose unit deviance is not finite.
     let private firstBad
         (family: GlmFamily)
         (link: GlmLink)
@@ -567,7 +572,6 @@ module Glm =
         (eta: float[])
         (mu: float[])
         : int option =
-        let ceiling = zeroCountCeiling family y w
         let mutable bad = None
         let mutable i = 0
 
@@ -581,8 +585,7 @@ module Glm =
                 || ((family = GlmFamily.Binomial || family = GlmFamily.QuasiBinomial)
                     && not (m > 0.0 && m < 1.0))
                 || ((link = GlmLink.InverseSquare || link = GlmLink.Sqrt) && not (eta[i] > 0.0))
-                || (w[i] > 0.0
-                    && (not (finite (unitDeviance family y[i] m)) || (y[i] = 0.0 && m >= ceiling)))
+                || (w[i] > 0.0 && not (finite (unitDeviance family y[i] m)))
 
             if outside then
                 bad <- Some i
@@ -749,19 +752,19 @@ module Glm =
         mu0 |> Array.map (linkFunction link), mu0
 
     /// What an IRLS iteration stands on: the coefficients (none at the seed), the linear predictor and
-    /// means they give, the first row whose mean is out of range, and the working weights and solve that
+    /// means they give, why they are inadmissible where they are, and the working weights and solve that
     /// proposed them (none at the seed).
     type private IrlsState =
         { Beta: float option[]
           Eta: float[]
           Mu: float[]
-          Bad: int option
+          Bad: LinAlgError option
           Ww: float[]
           Ls: LeastSquaresFit option }
 
     /// IRLS from `(η₀, μ₀)` under a family whose variance is known (every family but an estimated
     /// negative binomial), with `observe iteration workingWeights` called once per iteration before its
-    /// solve.
+    /// solve. `beta0` holds the coefficients that give `(η₀, μ₀)`, and is empty where none do.
     let private irls
         (observe: int -> float[] -> unit)
         (family: GlmFamily)
@@ -771,6 +774,7 @@ module Glm =
         (ya: float[])
         (w: float[])
         (o: float[])
+        (beta0: float option[])
         (eta0: float[])
         (mu0: float[])
         : Result<GlmFit, LinAlgError> =
@@ -859,23 +863,35 @@ module Glm =
                 finish beta eta mu (deviance family ya w mu) 1 w ls)
         | _ ->
             // D77 item 7 and D80: the iteration is `Damped.iterate`'s. The step is the weighted solve;
-            // a state is inadmissible where a mean leaves the pair's range (`firstBad`); the objective is
-            // the deviance, never read at an inadmissible state; a failing candidate is halved towards
-            // the coefficients the iteration stands on, at most ten times (D49 item 16); the start is a
-            // seed, `μ₀` not being a point of the model, so the first proposal is neither halved nor held
-            // to its deviance. The rule is D49 item 17's: `|dev − dev_prev| / (|dev| + 0.1) < Tol`,
-            // strict, read before the cap `MaxIter`; a rise is that test over the signed change.
+            // a state is inadmissible where a mean leaves the pair's range (`firstBad`) or a zero count's
+            // has overshot (`zeroCountCeiling`); the objective is the deviance, never read at an
+            // inadmissible state; a failing candidate is halved towards the coefficients the iteration
+            // stands on, at most ten times (D49 item 16), and under the negative binomial with the log link
+            // at most twenty, the eleventh being a step of its own (`observedStep`); a start
+            // without coefficients is a seed, `μ₀` not being a point of the model, so the first proposal is
+            // neither halved nor held to its deviance. The rule is D49 item 17's: `|dev − dev_prev| / (|dev| + 0.1) < Tol`, strict, read
+            // before the cap `MaxIter`; a rise is that test over the signed change.
+            let ceiling = zeroCountCeiling family ya w
+            let mutable iteration = 0
+            let mutable halvings = 0
+
             let evaluate (beta: float option[]) (from: IrlsState) : IrlsState =
                 let eta = predictor xs n beta o
                 let mu = eta |> Array.map (inverseLink link)
+
+                let overshot () =
+                    ceiling < infinity
+                    && Seq.exists (fun i -> w[i] > 0.0 && ya[i] = 0.0 && mu[i] >= ceiling) (seq { 0 .. n - 1 })
 
                 { from with
                     Beta = beta
                     Eta = eta
                     Mu = mu
-                    Bad = firstBad family link ya w eta mu }
-
-            let mutable iteration = 0
+                    Bad =
+                        match firstBad family link ya w eta mu with
+                        | Some row -> Some(outOfRange family link row)
+                        | None when overshot () -> Some(LinAlgError.NotConverged iteration)
+                        | None -> None }
 
             // The working response `z = (η − offset) + (y − μ)/(dμ/dη)` and weight `w·(dμ/dη)²/V(μ)`.
             // Under the log link `dμ/dη` is the mean itself, so `z` divides by `μ`, and the weight keeps
@@ -883,6 +899,7 @@ module Glm =
             // under Gamma, `w·μ^(2−p)` under Tweedie.
             let step (s: IrlsState) : Result<IrlsState, LinAlgError> =
                 iteration <- iteration + 1
+                halvings <- 0
 
                 let dmu =
                     match link with
@@ -906,8 +923,40 @@ module Glm =
                 solve x z ww
                 |> Result.map (fun ls -> evaluate (List.toArray ls.Coefficients) { s with Ww = ww; Ls = Some ls })
 
+            // The negative binomial's step where ten halvings of the scoring step have failed. A row far
+            // below its count asks for `(y − μ)/μ` in `η`, which no small number of halvings undoes, and
+            // a larger number stops the iteration where it stands: the change of deviance falls below the
+            // tolerance because the step is short, not because the estimate is near. With the observed
+            // information of such a row, the scoring weight times `(y + θ)/(μ + θ)`, in place of the
+            // expected, the gradient is the same and the row asks for `(1 + θ/μ)·(y − μ)/(y + θ)`. Rows
+            // above their counts keep the scoring weight, the larger of the two there (D1000018.1).
+            let observedStep (theta: float) (standing: IrlsState) (scoring: IrlsState) : IrlsState option =
+                let mu = standing.Mu
+                let below i = ya[i] > mu[i]
+
+                let z =
+                    Array.init n (fun i ->
+                        let eta = standing.Eta[i] - o[i]
+
+                        if below i then
+                            eta
+                            + (1.0 + theta / mu[i]) * ((0.5 * (ya[i] - mu[i])) / (0.5 * ya[i] + 0.5 * theta))
+                        else
+                            eta + (ya[i] - mu[i]) / mu[i])
+
+                let ww =
+                    Array.init n (fun i ->
+                        if below i then
+                            scoring.Ww[i] * ((0.5 * ya[i] + 0.5 * theta) / (0.5 * mu[i] + 0.5 * theta))
+                        else
+                            scoring.Ww[i])
+
+                match solve x z ww with
+                | Ok ls -> Some(evaluate (List.toArray ls.Coefficients) scoring)
+                | Error _ -> None
+
             // A column the new solve aliased stays aliased.
-            let midpoint (standing: IrlsState) (candidate: IrlsState) : IrlsState =
+            let halved (standing: IrlsState) (candidate: IrlsState) : IrlsState =
                 let half =
                     Array.init p (fun j ->
                         match candidate.Beta[j] with
@@ -918,19 +967,31 @@ module Glm =
 
                 evaluate half candidate
 
+            let midpoint (standing: IrlsState) (candidate: IrlsState) : IrlsState =
+                halvings <- halvings + 1
+
+                match family, link with
+                | GlmFamily.NegativeBinomial(Some theta), GlmLink.Log when halvings = 11 ->
+                    observedStep theta standing candidate
+                    |> Option.defaultWith (fun () -> halved standing candidate)
+                | _ -> halved standing candidate
+
             let problem: DampedProblem<IrlsState, LinAlgError> =
                 { Step = step
-                  Inadmissible = fun s -> s.Bad |> Option.map (outOfRange family link)
+                  Inadmissible = fun s -> s.Bad
                   Objective = fun s -> deviance family ya w s.Mu
                   Midpoint = midpoint
-                  Halvings = 10
-                  Seeded = true }
+                  Halvings =
+                    match family, link with
+                    | GlmFamily.NegativeBinomial _, GlmLink.Log -> 20
+                    | _ -> 10
+                  Seeded = Array.isEmpty beta0 }
 
             let rule =
                 StoppingRule.create control.MaxIter (StoppingTest.RelativeChange(control.Tol, 0.1))
 
             let seed =
-                { Beta = Array.empty
+                { Beta = beta0
                   Eta = eta0
                   Mu = mu0
                   Bad = None
@@ -975,8 +1036,9 @@ module Glm =
     /// is within 18 and 20 units of `2⁻⁵³` of the two sums (ψ, ψ′), a first-order worst case over its
     /// roundings; the largest measured, over 2400000 drawn points, are 9.9 and 9.8. `gammaLnRemainder`,
     /// which stands for the third from the threshold, is within 20, measured 6.0 over 300000. The finite
-    /// sum's rounding grows with the count (measured at counts in `[2¹⁰, 2¹¹)`: up to 59 and 265 units), so the threshold is as low as it can be while every count an answer was recorded at, 829
-    /// the largest, stays below it.
+    /// sum's rounding grows with the count (measured at counts in `[2¹⁰, 2¹¹)`: up to 59 and 265 units), so
+    /// the threshold is as low as it can be while every count an answer was recorded at, 829 the largest,
+    /// stays below it.
     let internal countSumClosedFrom = 1024.0
 
     /// The terms summed before the closed form takes over: it reads its argument at `θ + 16` and above,
@@ -1230,7 +1292,7 @@ module Glm =
         : Result<GlmFit, LinAlgError> =
         let eta0, mu0 = start GlmFamily.Poisson link ya w
 
-        irls observe GlmFamily.Poisson link control x ya w o eta0 mu0
+        irls observe GlmFamily.Poisson link control x ya w o Array.empty eta0 mu0
         |> Result.bind (fun poisson ->
             let mu = Vector.toArray poisson.Fitted
 
@@ -1282,10 +1344,11 @@ module Glm =
                         Error(LinAlgError.ThetaNotConverged k)
                     else
                         let family = GlmFamily.NegativeBinomial(Some theta)
+                        let beta = List.toArray fit.Coefficients
                         let eta = Vector.toArray fit.LinearPredictor
                         let mu = Vector.toArray fit.Fitted
 
-                        irls observe family link control x ya w o eta mu
+                        irls observe family link control x ya w o beta eta mu
                         |> Result.bind (fun next ->
                             let muN = Vector.toArray next.Fitted
 
@@ -1324,7 +1387,7 @@ module Glm =
             | GlmFamily.NegativeBinomial None -> fitNegativeBinomial observe link control x ya w o
             | _ ->
                 let eta0, mu0 = start family link ya w
-                irls observe family link control x ya w o eta0 mu0)
+                irls observe family link control x ya w o Array.empty eta0 mu0)
 
     /// The generalised linear model of `y` on the columns of `x` under `family` and `link`, with prior
     /// `weights` and an `offset` added to the linear predictor (Phase 595, D49 items 14 to 19; Phase
@@ -1334,11 +1397,14 @@ module Glm =
     /// `QRAccumulator.addRows` into an empty accumulator and `LeastSquares.ofAccumulator`, byte for byte
     /// — and reports one iteration. Every other admitted pair (`admitted`) iterates from `η₀ = g(μ₀)`
     /// (`μ₀` per family: `y + 0.1` for Poisson, `(w·y + 0.5)/(w + 1)` for the binomials, `y` with `1/6`
-    /// for a zero under the negative binomial, or `2⁻²³` of the largest count where that is more, `y` with
-    /// `0.1` for a zero under Tweedie, `y` otherwise), solving for `z = (η − offset) + (y − μ)/(dμ/dη)` under working weights `w·(dμ/dη)²/V(μ)`. Each
-    /// halves a step at most ten times on a mean out of range or a deviance rise the stopping rule
-    /// would see (`(dev − dev_prev) / (|dev| + 0.1) ≥ tol`, from the second iteration), and stops when
-    /// `|dev − dev_prev| / (|dev| + 0.1) < tol`. `NegativeBinomial None` alternates with θ (D58 item 8).
+    /// for a zero under the negative binomial, or `2⁻⁴⁰` of the largest count where that is more, `y` with
+    /// `0.1` for a zero under Tweedie, `y` otherwise), solving for `z = (η − offset) + (y − μ)/(dμ/dη)`
+    /// under working weights `w·(dμ/dη)²/V(μ)`. Each halves a step at most ten times on a mean out of range
+    /// or a deviance rise the stopping rule would see (`(dev − dev_prev) / (|dev| + 0.1) ≥ tol`, from the
+    /// second iteration), and stops when `|dev − dev_prev| / (|dev| + 0.1) < tol`. The negative binomial
+    /// under the log link then solves once more, with the observed information of the rows below their
+    /// counts, and halves that step at most nine times. `NegativeBinomial None` alternates with θ (D58
+    /// item 8).
     ///
     /// Refused before any iteration, each naming the first offending row: a shape mismatch, a pairing
     /// not admitted (`UnsupportedModel`), a Tweedie power strictly between zero and one or not finite
@@ -1347,8 +1413,9 @@ module Glm =
     /// (`NotFinite (row, column)`) or offset (`NotFinite (row, cols x)`). Refused while iterating: a
     /// mean no halving brings into range (`Separation` under the log link, its overflow; `MeanOutOfRange`
     /// otherwise), a binomial fitted probability within `2⁻²⁰` of zero or one where the iteration ends
-    /// (`Separation`), a deviance no halving brings down, or no convergence by `MaxIter` (`NotConverged`,
-    /// naming the iteration), and a θ that does not converge (`ThetaNotConverged`).
+    /// (`Separation`), a deviance no halving brings down, a negative binomial's zero count whose mean no
+    /// halving brings back from an overshoot, or no convergence by `MaxIter` (`NotConverged`, naming the
+    /// iteration), and a θ that does not converge (`ThetaNotConverged`).
     let fit
         (family: GlmFamily)
         (link: GlmLink)
