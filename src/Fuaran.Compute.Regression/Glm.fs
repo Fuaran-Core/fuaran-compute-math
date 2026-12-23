@@ -479,7 +479,8 @@ module Glm =
 
     /// `a·ln(a/b) − d` for `a ≥ 0`, `b > 0` and `d = a − b`, the caller's own difference (D1000022.1): `b` at
     /// `a = 0`. Near `a = b` the two terms are of the size of `d` and what they leave is `d²/2b`, so there it
-    /// is `v·(d + 2a·Σ v²ᵏ/(2k + 1))`, `v = d/(a + b)`, from `ln(a/b) = 2·atanh v`: two terms of one sign.
+    /// is `v·(d + 2a·Σ v²ᵏ/(2k + 1))`, `v = d/(a + b)`, from `ln(a/b) = 2·atanh v`. The second term is at most a
+    /// thirtieth of the first, so nothing cancels.
     /// The sum is halved, and `a` doubled last, so that neither passes the float range.
     let private logDivergence (a: float) (b: float) (d: float) : float =
         if a = 0.0 then
