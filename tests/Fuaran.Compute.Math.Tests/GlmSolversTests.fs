@@ -24,6 +24,13 @@ module Fuaran.Compute.Tests.GlmSolversTests
 //  counts-negbin-log-fixed and counts-negbin-sqrt, defaults and tight, whose unit deviance is now
 //  a difference of two terms of its own size.
 //
+//  Phase 22 (D1000022.1) moved twenty-two. Twenty-one in the deviance alone, by at most 2.0e-14 of it: the binomials
+//  and the clotting Gamma fits under every control, and the Dobson counts under the identity and square-root links.
+//  Each is as near to the deviance at its own means as before or nearer, but for clotting-gamma-identity's defaults,
+//  1.4e-16 of it away before and 4.1e-16 now. One is a refusal: under three iterations
+//  authored-negative-binomial-underdispersed is NotConverged 3, its Poisson start not having settled in them, where it
+//  was ThetaNotConverged 0; under the other controls it is still that.
+//
 //  The record is regenerated only with a decision that moves those bits:
 //    CORE_APPROVE_GLM_BITS=1 dotnet run --project tests/Fuaran.Compute.Math.Tests -- --filter "Phase 634 - Glm calls the solvers"
 // ============================================================================
@@ -891,16 +898,13 @@ let largeCountReferenceTests =
           testCase "whether a fit answers does not turn on the scale of its counts"
           <| fun () ->
               // Three scales a decade from 1 to 10³⁰⁷: the refusals of 0.58.0 came and went from one to the next.
-              // Below 10² the estimated θ runs past the bracket (the counts are hardly dispersed); and from 5·10³⁰⁶
-              // its start, Poisson's fit, passes the float range in its own weight under the square root.
+              // Below 10² the estimated θ runs past the bracket (the counts are hardly dispersed).
               for link in [ GlmLink.Log; GlmLink.Sqrt ] do
                   for k in 0..921 do
                       let scale = Math.Round(Math.Pow(10.0, float k / 3.0))
 
                       for theta in thetas do
-                          let poisson = link = GlmLink.Log || scale < 4e306
-
-                          if theta.IsSome || (scale >= 1e2 && poisson) then
+                          if theta.IsSome || scale >= 1e2 then
                               match fitLarge link GlmControl.defaults (eightRows scale) theta with
                               | Ok _ -> ()
                               | Error e -> failtestf "%A at %g, θ %A: refused %A" link scale theta e
@@ -983,3 +987,325 @@ let largeCountReferenceTests =
                   match fit 0.00095 with
                   | Error(LinAlgError.ThetaNotConverged _) -> ()
                   | other -> failtestf "at %g: %A" scale (other |> Result.map (fun g -> g.Theta)) ]
+
+// ============================================================================
+//  Phase 22 (D1000022.1): a fit stops only near its estimate, and the unit
+//  deviances it reads keep their difference near the mean.
+// ============================================================================
+
+let private devianceFamilies = [| "poisson"; "gamma"; "tweedie"; "binomial" |]
+
+let private devianceFamily (name: string) (p: float) : GlmFamily =
+    match name with
+    | "poisson" -> GlmFamily.Poisson
+    | "gamma" -> GlmFamily.Gamma
+    | "tweedie" -> GlmFamily.Tweedie p
+    | "binomial" -> GlmFamily.Binomial
+    | other -> failtestf "no unit deviance %s" other
+
+/// `draws` lines `<family> <p> <y> <μ> <half the unit deviance>`, the last four bit patterns, a quarter of them
+/// each family's. The mean is next to the response (`y(1 ± 2^−s)`, `s` to 52), up to `2⁶⁰` times off it, or drawn
+/// apart from it. A Poisson response is zero for one draw in sixteen and otherwise `⌊2^v⌋`, `v` over `[0, 1024)`
+/// or `[0, 64)`, with no mean below `y/10³⁰⁰`; a Gamma one is `2^v`, `v` over `[−500, 500)`; a Tweedie one is over
+/// `[2⁻⁶⁰, 2⁶⁰)`, or zero, at nine powers; a binomial one is a share of up to `2⁴⁰` trials, the mean inside `(0, 1)`.
+let unitDevianceCases (draws: int) : seq<string> =
+    let g = Fuaran.Compute.Elementary.Rng.ofSeed 1000022L 0
+
+    let between (lo: float) (hi: float) =
+        lo + (hi - lo) * Fuaran.Compute.Elementary.Rng.uniform53 g
+
+    let power (e: float) = min Double.MaxValue (Math.Pow(2.0, e))
+
+    let powers = [| -2.0; 0.0; 1.05; 1.2; 1.5; 1.8; 2.5; 3.0; 5.0 |]
+
+    seq {
+        for i in 0 .. draws - 1 do
+            let family = devianceFamilies[i % 4]
+            let k = i / 4
+            let p = if family = "tweedie" then powers[k % 9] else 0.0
+            let zero = k % 16 = 0
+
+            let y =
+                match family with
+                | "poisson" ->
+                    if zero then
+                        0.0
+                    else
+                        Math.Floor(power (between 0.0 (if k % 2 = 0 then 1024.0 else 64.0)))
+                | "gamma" -> power (between -500.0 500.0)
+                | "tweedie" ->
+                    if zero && p < 2.0 && p > 0.0 then
+                        0.0
+                    else
+                        power (between -60.0 60.0)
+                | _ ->
+                    let trials = Math.Floor(power (between 0.0 40.0))
+                    Math.Floor(between 0.0 (trials + 1.0)) / trials
+
+            let sign = if between 0.0 1.0 < 0.5 then -1.0 else 1.0
+            let next = 1.0 + sign * power (between -52.0 -1.0)
+
+            let mu =
+                match family, (k / 16) % 4 with
+                | "binomial", (0 | 1) when y > 0.0 && y < 1.0 ->
+                    // Next to the share, on the nearer side's scale.
+                    if y < 0.5 then y * next else 1.0 - (1.0 - y) * next
+                | "binomial", _ ->
+                    let tail = power (between -30.0 -1.0)
+                    if sign < 0.0 then tail else 1.0 - tail
+                | "gamma", (0 | 1) -> y * next
+                | "gamma", 2 -> y * power (between -60.0 60.0)
+                | "gamma", _ -> power (between -500.0 500.0)
+                | "tweedie", (0 | 1) when y > 0.0 -> y * next
+                | "tweedie", _ -> power (between -60.0 60.0)
+                | _, _ when y = 0.0 -> power (between -40.0 1023.0)
+                | _, (0 | 1) -> min Double.MaxValue (y * next)
+                | _, 2 -> min Double.MaxValue (y * power (between -60.0 60.0))
+                | _ -> max (y / 1e300) (power (between -40.0 1024.0))
+
+            let h = 0.5 * Glm.unitDeviance (devianceFamily family p) y mu
+            yield String.Join(" ", [ family; hex p; hex y; hex mu; hex h ])
+    }
+
+type private StoppingCase =
+    { Panel: string
+      Family: GlmFamily
+      Link: GlmLink
+      Scale: string
+      Design: Matrix
+      Response: float[]
+      Weights: float[]
+      Offset: float[]
+      Coefficients: float[]
+      StandardErrors: float[]
+      Deviance: float }
+
+/// The fits of `fixtures/glm-reference/stopping_reference.py`: standard library `decimal` at 200 digits, Newton's
+/// method on the deviance itself, nothing of `Glm`'s.
+let private stoppingCases () : StoppingCase list =
+    use doc = JsonDocument.Parse(File.ReadAllText(glmReference "stopping.json"))
+
+    let floats (e: JsonElement) =
+        [| for v in e.EnumerateArray() -> v.GetDouble() |]
+
+    [ for c in doc.RootElement.GetProperty("cases").EnumerateArray() ->
+          let text (name: string) = c.GetProperty(name).GetString()
+          let rows = [| for r in c.GetProperty("x").EnumerateArray() -> floats r |]
+
+          { Panel = text "name"
+            Family =
+              match text "family" with
+              | "tweedie" -> GlmFamily.Tweedie(c.GetProperty("power").GetDouble())
+              | "negativeBinomial" as name -> family name (Some(c.GetProperty("power").GetDouble()))
+              | name -> family name None
+            Link = link (text "link")
+            Scale = text "scale"
+            Design = Matrix.init rows.Length rows[0].Length (fun i j -> rows[i][j])
+            Response = floats (c.GetProperty "y")
+            Weights = floats (c.GetProperty "weights")
+            Offset = floats (c.GetProperty "offset")
+            Coefficients = floats (c.GetProperty "coefficients")
+            StandardErrors = floats (c.GetProperty "standardErrors")
+            Deviance = c.GetProperty("deviance").GetDouble() } ]
+
+let private fitStopping (control: GlmControl) (c: StoppingCase) =
+    Glm.fit c.Family c.Link control c.Design (Vector.adopt c.Response) (Vector.adopt c.Weights) (Vector.adopt c.Offset)
+
+/// The largest distance of a coefficient from its reference, in its own standard errors.
+let private standardErrorsAway (g: GlmFit) (c: StoppingCase) : float =
+    Seq.zip3 g.Coefficients c.Coefficients c.StandardErrors
+    |> Seq.map (fun (a, b, s) -> abs (a.Value - b) / s)
+    |> Seq.max
+
+/// The derived bounds of Poisson's half deviance, in units of `2⁻⁵³` of itself, where the mean is within a fifth of
+/// the count and elsewhere (D1000022.1 gives the accounting), and the largest measured over 60000 drawn points
+/// (`--unit-deviance-cases 60000`), of which a quarter are each family's.
+let private poissonBounds = 5.0, 96.0
+
+let private unitDevianceMeasured =
+    Map [ "poisson", 33.8; "gamma", 35.0; "binomial", 33.9; "tweedie", 5055.0 ]
+
+[<Tests>]
+let stoppingReferenceTests =
+    let cases = lazy (stoppingCases ())
+    let fifty = (GlmControl.create 50 1e-8).Value
+    let flat, drawn = "rows", "drawn"
+
+    let panels (name: string) =
+        cases.Force() |> List.filter (fun c -> c.Panel.Contains name)
+
+    testList
+        "Phase 22 - a fit stops only near its estimate"
+        [ testCase "half a unit deviance is within its bound of the reference, and reaches its measured worst"
+          <| fun () ->
+              let mutable worst = Map.empty<string, float>
+              let mutable points = 0
+
+              for l in File.ReadAllLines(glmReference "unit-deviance.txt") do
+                  if l.Length > 0 && not (l.StartsWith "#") then
+                      let family = (l.Split ' ')[0]
+                      let r = (l.Split ' ')[1..] |> Array.map fromHex
+                      let p, y, mu, reference = r[0], r[1], r[2], r[3]
+                      let h = 0.5 * Glm.unitDeviance (devianceFamily family p) y mu
+
+                      let d =
+                          if reference = 0.0 then
+                              (if h = 0.0 then 0.0 else infinity)
+                          elif reference > 0.5 * Double.MaxValue then
+                              (if h = infinity then 0.0 else infinity)
+                          else
+                              abs (h - reference) / reference / unit53
+
+                      let near = abs (y - mu) < 0.2 * (0.5 * y + 0.5 * mu)
+
+                      let bound =
+                          match family with
+                          | "poisson" -> (if near then fst poissonBounds else snd poissonBounds)
+                          | _ -> unitDevianceMeasured[family] + 1.0
+
+                      Expect.isLessThanOrEqual d bound (sprintf "%s %g, y %.17g, μ %.17g" family p y mu)
+                      worst <- worst.Add(family, max d (worst.TryFind family |> Option.defaultValue 0.0))
+                      points <- points + 1
+
+              Expect.equal points 281 "the recorded points are read"
+
+              for KeyValue(family, measured) in unitDevianceMeasured do
+                  Expect.isGreaterThan
+                      worst[family]
+                      (0.97 * measured)
+                      (sprintf "%s: the measured worst is reached" family)
+
+          testCase "every answered fit of the drawn panels is within a tenth of a standard error of its estimate"
+          <| fun () ->
+              // The largest is 0.0615, Poisson under the square root at 10⁹. The largest of 0.58.1 was 181, Poisson under
+              // the identity at 10¹², and it refused 47 where 27 are.
+              let mutable refused = 0
+
+              for c in panels drawn do
+                  match fitStopping fifty c with
+                  | Ok g ->
+                      Expect.isLessThanOrEqual
+                          (standardErrorsAway g c)
+                          0.1
+                          (sprintf "%s, %A under %A at %s" c.Panel c.Family c.Link c.Scale)
+                  | Error _ -> refused <- refused + 1
+
+              Expect.equal (panels drawn).Length 405 "every fit of the reference is compared"
+              Expect.equal refused 27 "the refused"
+
+          testCase "a fit along a flat direction is refused at fifty iterations, and answered once it is near"
+          <| fun () ->
+              // Four of these twelve 0.58.1 refused; the other eight it answered 0.8 to 13800 standard errors away.
+              for c in panels flat do
+                  match fitStopping fifty c with
+                  | Error(LinAlgError.NotConverged 50) -> ()
+                  | other -> failtestf "%s, %A: %A" c.Panel c.Family (other |> Result.map (fun g -> g.Iterations))
+
+              for c in panels "thirteen rows" do
+                  match fitStopping (GlmControl.create 1000 1e-8).Value c with
+                  | Ok g -> Expect.isLessThanOrEqual (standardErrorsAway g c) 0.2 (sprintf "%A at %s" c.Family c.Scale)
+                  | Error e -> failtestf "%A at %s: refused %A" c.Family c.Scale e
+
+          testCase "whether a fit answers, and how near, does not turn on the units of its response"
+          <| fun () ->
+              // The deviance of these carries the units, and 0.1 was more than the whole of it at one end of the scales.
+              for c in panels drawn do
+                  match c.Family, c.Scale with
+                  | (GlmFamily.Gaussian | GlmFamily.InverseGaussian | GlmFamily.Tweedie _), "1e-6" ->
+                      let same =
+                          cases.Force()
+                          |> List.find (fun d ->
+                              d.Panel = c.Panel && d.Family = c.Family && d.Link = c.Link && d.Scale = "1e9")
+
+                      match fitStopping fifty c, fitStopping fifty same with
+                      | Ok a, Ok b ->
+                          Expect.isLessThan (standardErrorsAway a c) 0.1 (sprintf "%s, %A" c.Panel c.Family)
+                          Expect.isLessThan (standardErrorsAway b same) 0.1 (sprintf "%s, %A" c.Panel c.Family)
+                      | Error _, Error _ -> ()
+                      | a, b ->
+                          failtestf "%s, %A: %b at 1e-6, %b at 1e9" c.Panel c.Family (Result.isOk a) (Result.isOk b)
+                  | _ -> ()
+
+          testCase "counts with no finite estimate are refused, however many iterations are given"
+          <| fun () ->
+              // The last group's counts are all zero, so its mean falls towards zero by a factor of e a step.
+              for family in
+                  [ GlmFamily.Poisson
+                    GlmFamily.QuasiPoisson
+                    GlmFamily.NegativeBinomial(Some 2.0) ] do
+                  for cap in [ 25; 50; 200 ] do
+                      let y = [| 3e9; 4e9; 6e9; 5e9; 0.0; 0.0; 0.0 |]
+
+                      match
+                          Glm.fit
+                              family
+                              GlmLink.Log
+                              (GlmControl.create cap 1e-8).Value
+                              (Matrix.init 7 2 (fun i j -> if j = 0 || i > 3 then 1.0 else 0.0))
+                              (Vector.adopt y)
+                              (Vector.init 7 (fun _ -> 1.0))
+                              (Vector.init 7 (fun _ -> 0.0))
+                      with
+                      | Error(LinAlgError.NotConverged k) when k <= cap -> ()
+                      | other -> failtestf "%A at %d: %A" family cap (other |> Result.map (fun g -> g.Iterations))
+
+          testCase "counts their means nearly reproduce are answered, and with θ estimated refused for θ"
+          <| fun () ->
+              // Poisson's own deviance lost its difference here, and the fit was refused NotConverged by chance.
+              let g = Fuaran.Compute.Elementary.Rng.ofSeed 1000022L 1
+
+              for scale in [ 1e8; 1e10; 1e12; 1e15 ] do
+                  for spread in [ 1e-5; 1e-6; 1e-7 ] do
+                      for _ in 1..10 do
+                          let uniform () =
+                              Fuaran.Compute.Elementary.Rng.uniform53 g
+
+                          let x = Array.init 20 (fun _ -> 4.0 * uniform () - 2.0)
+
+                          let y =
+                              x
+                              |> Array.map (fun v ->
+                                  Math.Round(scale * exp (0.5 * v) * (1.0 + spread * (2.0 * uniform () - 1.0))))
+
+                          let fit family =
+                              Glm.fit
+                                  family
+                                  GlmLink.Log
+                                  GlmControl.defaults
+                                  (Matrix.init 20 2 (fun i j -> if j = 0 then 1.0 else x[i]))
+                                  (Vector.adopt y)
+                                  (Vector.init 20 (fun _ -> 1.0))
+                                  (Vector.init 20 (fun _ -> 0.0))
+
+                          match fit GlmFamily.Poisson with
+                          | Ok g ->
+                              let b = g.Coefficients |> List.map Option.get
+                              Expect.isLessThan (abs (b[0] - log scale)) 1e-4 "the intercept"
+                              Expect.isLessThan (abs (b[1] - 0.5)) 1e-4 "the slope"
+                          | Error e -> failtestf "Poisson at %g, %g: refused %A" scale spread e
+
+                          match fit (GlmFamily.NegativeBinomial None) with
+                          | Error(LinAlgError.ThetaNotConverged _) -> ()
+                          | other -> failtestf "θ at %g, %g: %A" scale spread (other |> Result.map (fun g -> g.Theta))
+
+          testCase "Poisson under the square root answers wherever its counts are finite"
+          <| fun () ->
+              // Its working weight is 4 at every mean, and was a quotient of overflows from 5·10³⁰⁷.
+              for family in [ GlmFamily.Poisson; GlmFamily.QuasiPoisson; GlmFamily.NegativeBinomial None ] do
+                  for scale in [ 1e300; 4e306; 1e307; 1.5e307 ] do
+                      let c = eightRows scale
+
+                      match
+                          Glm.fit
+                              family
+                              GlmLink.Sqrt
+                              GlmControl.defaults
+                              c.Design
+                              (Vector.adopt c.Counts)
+                              (Vector.adopt c.Weights)
+                              (Vector.adopt c.Offset)
+                      with
+                      | Ok g ->
+                          let at = (g.Coefficients |> List.map Option.get |> List.head) / sqrt scale
+                          Expect.isLessThan (abs (at - 1.3)) 0.2 (sprintf "%A at %g: %g" family scale at)
+                      | Error e -> failtestf "%A at %g: refused %A" family scale e ]

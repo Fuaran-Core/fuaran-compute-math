@@ -789,7 +789,10 @@ module RegressionLaws =
 
     /// Quasi-Poisson iterates exactly as Poisson (Phase 598, D57): its coefficients, means, deviance and
     /// iteration count are Poisson's, byte for byte; its dispersion is Pearson's `Σ w·(y − μ)²/μ` over the
-    /// residual degrees of freedom, and its standard errors are the classical ones under it.
+    /// residual degrees of freedom, and its standard errors are the classical ones under it. That holds at
+    /// counts like these. Each stops within a share of its own standard errors, so where the deviance is so large
+    /// that the tolerance alone would stop them early (in the millions, D1000022.1) quasi-Poisson, whose
+    /// standard errors are the wider, may stop an iteration or more before Poisson does.
     let private quasiPoissonIsPoisson (d: Draw) =
         let x, w, o, k = glmDesign d
         let n = x.Rows

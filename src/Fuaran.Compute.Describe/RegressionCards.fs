@@ -162,8 +162,8 @@ module internal RegressionCards =
               "start nearer a solution or choose another link"
           refusal
               "NotConverged"
-              "the iteration settles within the control's cap"
-              "raise the cap or loosen the tolerance"
+              "the iteration comes within a fifth of a standard error of an estimate inside the control's cap"
+              "raise the cap; a fit still refused under a much larger one may have no finite estimate"
           refusal "ThetaNotConverged" "the estimate of theta settles" "state theta rather than estimating it" ]
 
     let private glmFit =
@@ -450,14 +450,15 @@ module internal RegressionCards =
               []
           op
               "GlmControl.create"
-              "The control of a generalised linear model's fit: an iteration cap and a tolerance on the relative change in deviance."
-              "How long may a model fit iterate, and when has it settled?"
+              "The control of a generalised linear model's fit: an iteration cap and a tolerance on the relative change in deviance, below which the fit may stop."
+              "How long may a model fit iterate, and when may it stop?"
               [ bounded "maxIter" "The iteration cap." (Some 1.0) None
                 bounded "tol" "The tolerance on the relative change in deviance, above zero." (Some 0.0) None ]
               []
               (one "control" "The control, or none when the cap or the tolerance is not valid.")
-              [ "None unless the cap is at least one and the tolerance finite and above zero." ]
-              [ "A fit may iterate {maxIter} times and settles at tolerance {tol}." ]
+              [ "None unless the cap is at least one and the tolerance finite and above zero."
+                "The tolerance is not a distance from the estimate: below it a fit stops only once it is also within a fifth of a standard error of the estimate, or its step is down to rounding." ]
+              [ "A fit may iterate {maxIter} times and may stop once the deviance changes by less than {tol} of itself and the estimate is near." ]
               []
           op
               "Glm.admitted"
@@ -550,7 +551,8 @@ module internal RegressionCards =
                     Warnings = [ "A fit that stopped near the control's cap may be close to not converging." ] }
                 [ "Gaussian under the identity link is one weighted least-squares solve; every other pair iterates under the control."
                   "An aliased column is reported, never given a coefficient."
-                  "A coefficient is on the linear predictor's scale: its effect on the mean goes through the inverse link." ]
+                  "A coefficient is on the linear predictor's scale: its effect on the mean goes through the inverse link."
+                  "Each coefficient is within about a fifth of its standard error of the estimate, by the likelihood's own curvature where the fit stopped, or is as near as the rounding of the linear predictor allows." ]
                 [ "Under link {link}, the fitted coefficients are in {result}, after {iterations} iterations." ]
                 [ causal
                   "that a coefficient is an effect on the mean's scale under a link that is not the identity" ] with

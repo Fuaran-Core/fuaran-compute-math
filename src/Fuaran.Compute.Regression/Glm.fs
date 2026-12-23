@@ -480,13 +480,13 @@ module Glm =
     /// `a·ln(a/b) − d` for `a ≥ 0`, `b > 0` and `d = a − b`, the caller's own difference (D1000022.1): `b` at
     /// `a = 0`. Near `a = b` the two terms are of the size of `d` and what they leave is `d²/2b`, so there it
     /// is `v·(d + 2a·Σ v²ᵏ/(2k + 1))`, `v = d/(a + b)`, from `ln(a/b) = 2·atanh v`: two terms of one sign.
-    /// The sum is halved so that it does not pass the float range.
+    /// The sum is halved, and `a` doubled last, so that neither passes the float range.
     let private logDivergence (a: float) (b: float) (d: float) : float =
         if a = 0.0 then
             b
         elif close a b d then
             let v = 0.5 * d / (0.5 * a + 0.5 * b)
-            v * (d + 2.0 * a * atanhTail (v * v))
+            v * (d + 2.0 * (a * atanhTail (v * v)))
         else
             a * Elementary.ln (a / b) - d
 
@@ -915,62 +915,59 @@ module Glm =
         (ls: LeastSquaresFit)
         (step: IrlsStep)
         : bool =
-        if canonicalLink family link then
-            step.Length <= bound
-        else
-            let n = y.Length
-            let kept = List.toArray ls.Kept
-            let p = kept.Length
-            let inverse = Matrix.toColumnMajor ls.RInverse
-            let h = Array.init (p * p) (fun k -> if k / p = k % p then 1.0 else 0.0)
-            let c = Array.zeroCreate<float> p
-            let q = Array.zeroCreate<float> p
+        let n = y.Length
+        let kept = List.toArray ls.Kept
+        let p = kept.Length
+        let inverse = Matrix.toColumnMajor ls.RInverse
+        let h = Array.init (p * p) (fun k -> if k / p = k % p then 1.0 else 0.0)
+        let c = Array.zeroCreate<float> p
+        let q = Array.zeroCreate<float> p
 
-            for i in 0 .. n - 1 do
-                if ww[i] > 0.0 then
-                    let root = sqrt ww[i]
-                    let eta, mu = step.FromEta[i], step.FromMu[i]
-                    let dmu = meanDerivative link eta
+        for i in 0 .. n - 1 do
+            if ww[i] > 0.0 then
+                let root = sqrt ww[i]
+                let eta, mu = step.FromEta[i], step.FromMu[i]
+                let dmu = meanDerivative link eta
 
-                    let t =
-                        if y[i] = 0.0 && w[i] * unitDeviance family 0.0 mu <= bound * bound then
-                            0.0
-                        else
-                            (y[i] - mu) / dmu * scoreCurvature family link eta mu dmu
+                let t =
+                    if y[i] = 0.0 && w[i] * unitDeviance family 0.0 mu <= bound * bound then
+                        0.0
+                    else
+                        (y[i] - mu) / dmu * scoreCurvature family link eta mu dmu
 
-                    for j in 0 .. p - 1 do
-                        let mutable acc = 0.0
+                for j in 0 .. p - 1 do
+                    let mutable acc = 0.0
 
-                        for k in 0..j do
-                            acc <- acc + xs[kept[k] * n + i] * inverse[j * p + k]
+                    for k in 0..j do
+                        acc <- acc + xs[kept[k] * n + i] * inverse[j * p + k]
 
-                        q[j] <- root * acc
-                        c[j] <- c[j] + q[j] * (root * step.Move[i])
+                    q[j] <- root * acc
+                    c[j] <- c[j] + q[j] * (root * step.Move[i])
 
-                        for k in 0..j do
-                            h[j * p + k] <- h[j * p + k] - q[k] * (t * q[j])
+                    for k in 0..j do
+                        h[j * p + k] <- h[j * p + k] - q[k] * (t * q[j])
 
-            for j in 0 .. p - 1 do
-                for k in 0 .. j - 1 do
-                    h[k * p + j] <- h[j * p + k]
+        for j in 0 .. p - 1 do
+            for k in 0 .. j - 1 do
+                h[k * p + j] <- h[j * p + k]
 
-            match
-                Cholesky.factor (Matrix(p, p, Kernels.adopt h))
-                |> Result.bind (fun f -> Cholesky.solve f (Vector.adopt c))
-            with
-            | Ok newton -> Kernels.norm2 (Vector.toArray newton) 0 p <= bound
-            | Error _ -> false
+        match
+            Cholesky.factor (Matrix(p, p, Kernels.adopt h))
+            |> Result.bind (fun f -> Cholesky.solve f (Vector.adopt c))
+        with
+        | Ok newton -> Kernels.norm2 (Vector.toArray newton) 0 p <= bound
+        | Error _ -> false
 
     /// The most standard errors the last step may have begun from the estimate, as `newtonWithin` has it
     /// (D1000022.1).
     let private settledWithin = 0.2
 
-    /// The floor `c` of the deviance test `|dev − dev_prev| / (|dev| + c) < tol` (D1000022.1): `0.1`, R's, or
-    /// two hundred times `Σ w·y²/V(y)` where that is less. The deviance of every family but Poisson, the
-    /// binomials and the negative binomial carries the units of its response, and at a response small enough
-    /// (large, under inverse Gaussian) `0.1` is more than the whole of it and passes any step. The sum is the
-    /// deviance's own scale in the same units; `1` stands for each binomial row's.
-    let private devianceFloor (family: GlmFamily) (y: float[]) (w: float[]) : float =
+    /// The floor `c` a rise of deviance is read against, `dev − dev_prev ≥ tol·(|dev| + c)` (D1000022.1): `0.1`,
+    /// the stopping test's, or two hundred times `Σ w·y²/V(y)` where that is less. The deviance of every family
+    /// but Poisson, the binomials and the negative binomial carries the units of its response, and at a response
+    /// small enough (large, under inverse Gaussian) `0.1` is more than the whole of it and hides any rise. The sum
+    /// is the deviance's own scale in the same units; `1` stands for each binomial row's.
+    let private riseFloor (family: GlmFamily) (y: float[]) (w: float[]) : float =
         let scale (v: float) =
             match family with
             | GlmFamily.Gaussian -> v * v
@@ -1101,9 +1098,9 @@ module Glm =
             // at most twenty, the eleventh being a step of its own (`observedStep`); a start without
             // coefficients is a seed, `μ₀` not being a point of the model, so the first proposal is neither
             // halved nor held to its deviance. The rule is D49 item 17's,
-            // `|dev − dev_prev| / (|dev| + c) < Tol`, strict, read before the cap `MaxIter`, with
-            // `devianceFloor`'s `c`; a rise is that test over the signed change. Where it holds, `settled` must
-            // hold as well, or the iteration goes on (D1000022.1).
+            // `|dev − dev_prev| / (|dev| + 0.1) < Tol`, strict, read before the cap `MaxIter`; a rise is that
+            // test over the signed change, or `hiddenRise`. Where the test holds, `settled` must hold as well, or
+            // the iteration goes on (D1000022.1).
             let ceiling = zeroCountCeiling family ya w
             let sizes = Array.map abs xs
             let seeded = Array.isEmpty beta0
@@ -1160,14 +1157,18 @@ module Glm =
                     let next = evaluate (List.toArray ls.Coefficients) { s with Ww = ww; Ls = Some ls }
                     let move = Array.init n (fun i -> next.Eta[i] - s.Eta[i])
 
-                    // A coefficient, and so `η`, is known to a rounding of the terms its row adds up, and `z`
-                    // to one of `μ` over `dμ/dη`.
-                    let size =
-                        predictor sizes n (Array.map (Option.map abs) next.Beta) (Array.map abs o)
+                    // Sixteen roundings: a coefficient, and so `η`, is known to a rounding of the terms its row
+                    // adds up, and `z` to one of `μ` over `dμ/dη`. The terms are quartered, so that their sum
+                    // stays in the float range where a mean is near its end.
+                    let quarter (v: float) = 0.25 * abs v
 
-                    let rounding =
-                        eps
-                        * weightedLength ww (Array.init n (fun i -> size[i] + abs (s.Mu[i] / dmu[i])))
+                    let size =
+                        predictor sizes n (Array.map (Option.map quarter) next.Beta) (Array.map quarter o)
+
+                    let sixteen =
+                        64.0
+                        * eps
+                        * weightedLength ww (Array.init n (fun i -> size[i] + quarter (s.Mu[i] / dmu[i])))
 
                     let length = weightedLength ww move
 
@@ -1178,7 +1179,7 @@ module Glm =
                                   FromMu = s.Mu
                                   Move = move
                                   Length = length
-                                  AtRounding = length <= 16.0 * rounding && (iteration > 1 || not seeded)
+                                  AtRounding = length <= sixteen && (iteration > 1 || not seeded)
                                   Widest = largestAt w move } })
 
             // The negative binomial's step where ten halvings of the scoring step have failed. A row far
@@ -1234,9 +1235,24 @@ module Glm =
                     |> Option.defaultWith (fun () -> halved standing candidate)
                 | _ -> halved standing candidate
 
+            // A rise that the stopping test's `0.1` hides, read against `riseFloor`'s `c` instead, and refused as
+            // one it does not hide is.
+            let floor = riseFloor family ya w
+
+            let hiddenRise (s: IrlsState) : LinAlgError option =
+                match s.Step with
+                | Some step when floor < 0.1 && not step.AtRounding && (iteration > 1 || not seeded) ->
+                    let before, now = deviance family ya w step.FromMu, deviance family ya w s.Mu
+
+                    if now - before >= control.Tol * (abs now + floor) then
+                        Some(LinAlgError.NotConverged iteration)
+                    else
+                        None
+                | _ -> None
+
             let problem: DampedProblem<IrlsState, LinAlgError> =
                 { Step = step
-                  Inadmissible = fun s -> s.Bad
+                  Inadmissible = fun s -> s.Bad |> Option.orElseWith (fun () -> hiddenRise s)
                   // A step at the rounding of `η` leaves the deviance where it was: what a sum over the rows
                   // would show of it is that sum's own rounding, which is no rise.
                   Objective =
@@ -1252,13 +1268,11 @@ module Glm =
                   Seeded = seeded }
 
             let rule =
-                StoppingRule.create
-                    control.MaxIter
-                    (StoppingTest.RelativeChange(control.Tol, devianceFloor family ya w))
+                StoppingRule.create control.MaxIter (StoppingTest.RelativeChange(control.Tol, 0.1))
 
             // Whether the iteration may stop where the deviance test holds (D1000022.1): the last step is at the
-            // rounding of `η`, or it began within `settledWithin` standard errors of the estimate, as Newton's
-            // step has the distance. Under the log link no row's `η` may still be moving by one half or more: at
+            // rounding of `η`, or it was within `settledWithin` standard errors and began within as many of the
+            // estimate, as Newton's step has the distance. Under the log link no row's `η` may still be moving by one half or more: at
             // counts with no finite maximum it falls by about one a step for ever, while the standard error grows
             // and the step shortens against it. The first step from a seed begins at no point of the model and
             // says nothing. With no residual degrees of freedom an estimated dispersion gives no standard error,
@@ -1272,7 +1286,11 @@ module Glm =
                     || (match phi with
                         | None -> true
                         | Some _ when seeded && iteration = 1 -> false
-                        | Some phi -> newtonWithin (settledWithin * sqrt phi) family link xs ya w s.Ww ls step)
+                        | Some phi ->
+                            let bound = settledWithin * sqrt phi
+
+                            step.Length <= bound
+                            && (canonicalLink family link || newtonWithin bound family link xs ya w s.Ww ls step))
                 | _ -> false
 
             let seed =
@@ -1706,13 +1724,13 @@ module Glm =
     /// for a zero under the negative binomial, or `2⁻⁴⁰` of the largest count where that is more, `y` with
     /// `0.1` for a zero under Tweedie, `y` otherwise), solving for `z = (η − offset) + (y − μ)/(dμ/dη)`
     /// under working weights `w·(dμ/dη)²/V(μ)`. Each halves a step at most ten times on a mean out of range
-    /// or a deviance rise the stopping rule would see (`(dev − dev_prev) / (|dev| + c) ≥ tol`, from the
-    /// second iteration), with `c = 0.1`, or `200·Σ w·y²/V(y)` where that is less.
+    /// or a deviance rise (`(dev − dev_prev) / (|dev| + c) ≥ tol`, from the second iteration, with `c = 0.1`,
+    /// or `200·Σ w·y²/V(y)` where that is less).
     ///
-    /// It stops when `|dev − dev_prev| / (|dev| + c) < tol` and the last step began near the estimate
-    /// (D1000022.1): within 0.2 of a standard error, every combination of the coefficients counted, by the
-    /// Newton step from there; or, whatever the standard error, with a step of at most sixteen roundings of
-    /// the linear predictor. Under the log link no fitted `η` may still move by one half or more. A small
+    /// It stops when `|dev − dev_prev| / (|dev| + 0.1) < tol` and the last step was short and began near the
+    /// estimate (D1000022.1): both it and the Newton step from where it began within 0.2 of a standard error,
+    /// every combination of the coefficients counted; or, whatever the standard error, a step of at most
+    /// sixteen roundings of the linear predictor. Under the log link no fitted `η` may still move by one half or more. A small
     /// change of deviance alone does not stop it: at large counts, and along a direction in which the
     /// likelihood is nearly flat, it comes long before the estimate. The negative binomial
     /// under the log link then solves once more, with the observed information of the rows below their

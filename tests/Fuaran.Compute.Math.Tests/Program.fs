@@ -234,4 +234,18 @@ let main argv =
             printfn "%s" line
 
         0
+    // Half the unit deviances of Poisson, Gamma, Tweedie and the binomial at `<draws>` points (D1000022.1), for
+    // their reference:
+    //   dotnet run --project tests/Fuaran.Compute.Math.Tests -- --unit-deviance-cases 60000 > drawn.txt
+    //   python tests/Fuaran.Compute.Math.Tests/fixtures/glm-reference/stopping_reference.py deviance < drawn.txt
+    | "--unit-deviance-cases" :: rest ->
+        let draws =
+            match rest with
+            | n :: _ -> int n
+            | [] -> 10000
+
+        for line in GlmSolversTests.unitDevianceCases draws do
+            printfn "%s" line
+
+        0
     | _ -> runTestsInAssemblyWithCLIArgs [] argv
