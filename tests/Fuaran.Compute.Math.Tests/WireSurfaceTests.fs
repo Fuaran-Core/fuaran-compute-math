@@ -40,6 +40,9 @@ module Fuaran.Compute.Tests.WireSurfaceTests
 //     vocabulary, and an op stream embeds the domain's own op encoding verbatim: those member
 //     names are the domain's, and so is pinning them. What is pinned here is what THIS
 //     repository names.
+//   * NOT a published card's sentences (D1000024.1). The card in the set is pinned by its SHAPE: each
+//     value of a free-text member (`freeText`) is read as one placeholder, and everything else as it is.
+//     The specimen beside it is pinned by its bytes, so the encoder's layout and escaping stay held.
 //
 // ---- the classes -----------------------------------------------------------------------
 //
@@ -73,6 +76,14 @@ type internal WireRoot =
     { Package: string
       Label: string
       Docs: unit -> (string * string) list }
+
+/// The document that is a published card, pinned by its shape (D1000024.1).
+[<Literal>]
+let internal publishedCard = "describe / compute.regression.glm.fit"
+
+let private glmCard () =
+    Fuaran.Compute.Describe.MathCards.card "compute.regression.glm.fit"
+    |> Option.defaultWith (fun () -> failwith "the GLM card is missing")
 
 /// Every root of the wire surface, per package. Adding a wire-bearing package means adding its
 /// roots here; the roster test below refuses a packable package that is neither here nor in
@@ -151,17 +162,15 @@ let internal roots: WireRoot list =
                  | Ok fit -> Fuaran.Compute.Regression.RegressionWire.encodeLimitedFit fit
                  | Error e -> failwithf "%A" e) ] }
       // compute#1 — the method card encoder. A card is a closed record, so its documents are a
-      // specimen reaching every member the encoder writes (`DescribeTests.specimen`) and one card of
-      // the published set; the whole set is pinned byte for byte by its own emission test.
+      // specimen reaching every member but `exactness` (`DescribeTests.specimen`) and one card of the
+      // published set, which reaches that and the spellings the specimen does not write; the card is
+      // pinned by its shape (`pinned`), and the whole set byte for byte by its own emission test.
       { Package = "Fuaran.Compute.Describe"
         Label = "describe"
         Docs =
           fun () ->
               [ "describe / specimen", Fuaran.Compute.Describe.MethodCard.toWire DescribeTests.specimen
-                "describe / compute.regression.glm.fit",
-                Fuaran.Compute.Describe.MathCards.card "compute.regression.glm.fit"
-                |> Option.map Fuaran.Compute.Describe.MethodCard.toWire
-                |> Option.defaultWith (fun () -> failwith "the GLM card is missing") ] } ]
+                publishedCard, Fuaran.Compute.Describe.MethodCard.toWire (glmCard ()) ] } ]
 
 /// Packable packages that emit no wire document of their own, each with the reason. A package
 /// here that stops being packable, or that gains a root above, fails the roster test.
@@ -205,13 +214,73 @@ let private sha256 (s: string) =
        |> Array.map (fun b -> b.ToString "x2")
        |> String.concat "")
 
+/// A card's free-text members: sentences for a reader, which no host matches on. This list is the only
+/// thing that takes a value out of the baseline, so a member that is not on it, a new one included,
+/// keeps its value pinned until someone places it here.
+let internal freeText: Set<string> =
+    set
+        [ "$.meaning.summary"
+          "$.meaning.answers"
+          "$.meaning.assumes[]"
+          "$.applicability.preconditions[].statement"
+          "$.applicability.preconditions[].remedy"
+          "$.applicability.doesNotApply[]"
+          "$.applicability.alternatives[].preferWhen"
+          "$.applicability.choice.statement"
+          "$.applicability.choice.remedy"
+          "$.signature.parameters[].meaning"
+          "$.signature.roles[].meaning"
+          "$.signature.refusals[].statement"
+          "$.signature.refusals[].remedy"
+          "$.outputs.tables[].meaning"
+          "$.outputs.tables[].columns[].meaning"
+          "$.outputs.diagnostics[].meaning"
+          "$.outputs.diagnostics[].healthy"
+          "$.outputs.diagnostics[].bands[].reads"
+          "$.outputs.warnings[]"
+          "$.interpretation.rules[]"
+          "$.interpretation.say[]"
+          "$.interpretation.neverSay[]"
+          "$.presentation.blocks[]"
+          "$.examples[].title"
+          "$.examples[].explanation" ]
+
+[<Literal>]
+let private placeholder = "<text>"
+
+/// A card with each free-text value replaced by the placeholder. A list of free text is one placeholder
+/// however many sentences it holds, none included: how many there are is prose too.
+let internal shapeOf (card: JVal) : JVal =
+    let rec walk (path: string) (v: JVal) =
+        match v with
+        | JStr _ when freeText.Contains path -> JStr placeholder
+        | JArr items when freeText.Contains(path + "[]") && items |> List.forall _.IsJStr -> JArr [ JStr placeholder ]
+        | JArr items -> JArr(items |> List.map (walk (path + "[]")))
+        | JObj members -> JObj(members |> List.map (fun (k, child) -> k, walk (path + "." + k) child))
+        | scalar -> scalar
+
+    walk "$" card
+
+/// A document as the baseline holds it: the published card by its shape, every other one as it is. It
+/// reads a baseline written before the card was held so into the same form, and leaves its own answer alone.
+let internal pinned (doc: WireDoc) : WireDoc =
+    match doc.Name, Json.parse doc.Canonical with
+    | name, Ok card when name = publishedCard ->
+        let shape = Canonical.write Rendering.CrossHost (shapeOf card)
+
+        { doc with
+            Hash = sha256 shape
+            Canonical = shape }
+    | _ -> doc
+
 let internal toDoc (name: string, emitted: string) : WireDoc =
-    { Name = name
-      Hash = sha256 emitted
-      Canonical =
-        match Json.parse emitted with
-        | Ok v -> Canonical.write Rendering.CrossHost v
-        | Error _ -> "!unparsed" }
+    pinned
+        { Name = name
+          Hash = sha256 emitted
+          Canonical =
+            match Json.parse emitted with
+            | Ok v -> Canonical.write Rendering.CrossHost v
+            | Error _ -> "!unparsed" }
 
 /// Render one package's documents, in the ordinal order of their names.
 let internal renderPackage (package: string) : WireDoc list =
@@ -245,6 +314,11 @@ let internal renderBaseline (package: string) (stated: string) (docs: WireDoc li
           "# one line per document — name, sha256 of the emitted bytes, the document rendered canonically."
           "# Regenerate with:"
           "#   CORE_APPROVE_WIRE=1 dotnet run --project tests/Fuaran.Compute.Math.Tests"
+          if docs |> List.exists (fun d -> d.Name = publishedCard) then
+              sprintf
+                  "# `%s` is pinned by its shape: its free text reads `%s`, and the sha256 is of that form."
+                  publishedCard
+                  placeholder
           statedPrefix + stated ]
 
     let lines =
@@ -484,7 +558,7 @@ let internal statedClassAt (tag: string) (package: string) (docs: WireDoc list) 
         match PublicSurfaceTests.baselineAtTag (fun at -> git ("show " + at)) tag "api/wire" package with
         | Error _ -> "first snapshot"
         | Ok text ->
-            match headline (classifyPackage (parseDocs text) docs) with
+            match headline (classifyPackage (parseDocs text |> List.map pinned) docs) with
             | None -> "unchanged"
             | Some c -> wireClassName c
 
@@ -509,6 +583,71 @@ let internal approvedBaseline
     | None -> renderBaseline package (newest + ": " + classAt newest) docs
 
 // ---- the suite ------------------------------------------------------------
+
+/// Every value `change` makes of `v` by one change in one place, with the path of the place.
+let rec private changedOnce (change: JVal -> JVal list) (path: string) (v: JVal) : (string * JVal) list =
+    [ for changed in change v do
+          yield path, changed
+
+      match v with
+      | JObj members ->
+          for i, (k, child) in List.indexed members do
+              for at, changed in changedOnce change (path + "." + k) child do
+                  yield at, JObj(List.updateAt i (k, changed) members)
+      | JArr items ->
+          for i, item in List.indexed items do
+              for at, changed in changedOnce change (path + "[]") item do
+                  yield at, JArr(List.updateAt i changed items)
+      | _ -> () ]
+
+let rec private memberPaths (path: string) (v: JVal) : Set<string> =
+    match v with
+    | JObj members ->
+        members
+        |> List.map (fun (k, child) -> let at = path + "." + k in Set.add at (memberPaths at child))
+        |> Set.unionMany
+    | JArr items -> items |> List.map (memberPaths (path + "[]")) |> Set.unionMany
+    | _ -> Set.empty
+
+/// `v` with the member at `at` changed wherever that path stands, as a changed encoder would write it.
+let rec private changedMember (change: string * JVal -> (string * JVal) list) (at: string) (path: string) (v: JVal) =
+    match v with
+    | JObj members ->
+        JObj(
+            members
+            |> List.collect (fun (k, child) ->
+                let here = path + "." + k
+
+                if here = at then
+                    change (k, child)
+                else
+                    [ k, changedMember change at here child ])
+        )
+    | JArr items -> JArr(items |> List.map (changedMember change at (path + "[]")))
+    | scalar -> scalar
+
+/// Another value of a scalar's kind.
+let private anotherValue (v: JVal) : JVal list =
+    match v with
+    | JStr s -> [ JStr(s + " x") ]
+    | JInt n -> [ JInt(n + 1) ]
+    | JFloat x -> [ JFloat(x + 0.125) ]
+    | JBool b -> [ JBool(not b) ]
+    | _ -> []
+
+/// What the gate says of `card` emitted in the published card's place, against the committed baseline.
+let private gateOn (card: JVal) : WireClass option =
+    let package = "Fuaran.Compute.Describe"
+
+    let docs =
+        renderPackage package
+        |> List.map (fun d ->
+            if d.Name = publishedCard then
+                toDoc (publishedCard, Fuaran.Compute.Describe.MethodCard.canonical card)
+            else
+                d)
+
+    headline (classifyPackage (parseDocs (File.ReadAllText(wirePath package))) docs)
 
 [<Tests>]
 let tests =
@@ -887,4 +1026,117 @@ let tests =
                                         Canonical = after }
 
                               Expect.isNonEmpty moves (sprintf "%s to %s" before after)
+          }
+
+          // ---- the published card, pinned by its shape (D1000024.1) ----
+
+          test "go-red: a member of the published card renamed, removed or added fails the gate" {
+              let card = Fuaran.Compute.Describe.MethodCard.encode (glmCard ())
+              let members = memberPaths "$" card
+              Expect.contains members "$.signature.refusals[].remedy" "the card's members were read"
+
+              for what, change, expected in
+                  [ "renamed", (fun (name, v) -> [ name + "2", v ]), Breaking
+                    "removed", (fun _ -> []), Breaking
+                    "added", (fun m -> [ m; "added", JStr "x" ]), Additive ] do
+                  let wrong =
+                      members
+                      |> Set.filter (fun at -> gateOn (changedMember change at "$" card) <> Some expected)
+
+                  Expect.isEmpty wrong (sprintf "a member %s here is not refused as it should be" what)
+          }
+
+          test "a changed value of the published card fails the gate, unless its member is on the free-text list" {
+              let changes =
+                  changedOnce anotherValue "$" (Fuaran.Compute.Describe.MethodCard.encode (glmCard ()))
+
+              let prose, kept = changes |> List.partition (fun (at, _) -> freeText.Contains at)
+
+              let reached = kept |> List.map fst
+
+              for at in
+                  [ "$.applicability.choice.kind"
+                    "$.identity.binding"
+                    "$.identity.exactness"
+                    "$.signature.parameters[].type"
+                    "$.signature.refusals[].name" ] do
+                  Expect.contains reached at "the card reaches this discriminator, spelling or name"
+
+              Expect.isNonEmpty prose "the card has free text"
+
+              Expect.isEmpty
+                  (prose |> List.filter (fun (_, card) -> gateOn card <> None) |> List.map fst)
+                  "these sentences are pinned"
+
+              Expect.isEmpty
+                  (kept
+                   |> List.filter (fun (_, card) -> gateOn card <> Some Breaking)
+                   |> List.map fst)
+                  "these values are not pinned"
+          }
+
+          test "a sentence added to or taken from the published card does not fail the gate; a refusal does" {
+              let resized (at: string) (item: JVal) =
+                  Fuaran.Compute.Describe.MethodCard.encode (glmCard ())
+                  |> changedOnce
+                      (function
+                      | JArr items -> [ JArr(items @ [ item ]); JArr [] ]
+                      | _ -> [])
+                      "$"
+                  |> List.filter (fun (path, _) -> path = at)
+                  |> List.map (snd >> gateOn)
+
+              for at in [ "$.meaning.assumes"; "$.applicability.doesNotApply"; "$.interpretation.say" ] do
+                  Expect.equal (resized at (JStr "x")) [ None; None ] at
+
+              let refusal = JObj [ "name", JStr "New"; "statement", JStr "x"; "remedy", JStr "x" ]
+
+              Expect.equal
+                  (resized "$.signature.refusals" refusal)
+                  [ Some Breaking; Some Breaking ]
+                  "the refusals a card names"
+          }
+
+          test "a string member that is not on the free-text list keeps its value" {
+              let shape text =
+                  toDoc (publishedCard, sprintf """{"meaning":{"note":"%s","summary":"%s"}}""" text text)
+
+              let moves = classifyDoc (shape "a") (shape "b")
+
+              Expect.equal
+                  (moves |> List.map _.What)
+                  [ "a value renders differently: - $.meaning.note \"a\"; + $.meaning.note \"b\"" ]
+                  "the unplaced member is named, and the free text beside it is not"
+          }
+
+          test "every free-text member is a string the specimen writes" {
+              let strings =
+                  Fuaran.Compute.Describe.MethodCard.encode DescribeTests.specimen
+                  |> changedOnce
+                      (function
+                      | JStr s -> [ JStr s ]
+                      | _ -> [])
+                      "$"
+                  |> List.map fst
+                  |> Set.ofList
+
+              Expect.isEmpty (Set.difference freeText strings) "these name no string member of a card"
+          }
+
+          test "only the published card is pinned by its shape, and its full text in an older baseline reads as it" {
+              let text = Fuaran.Compute.Describe.MethodCard.toWire (glmCard ())
+
+              let card =
+                  { Name = publishedCard
+                    Hash = sha256 text
+                    Canonical = text }
+
+              Expect.notEqual (pinned card) card "the card's text is not held"
+              Expect.equal (pinned card) (toDoc (publishedCard, text)) "the full text reads as the shape"
+              Expect.equal (pinned (pinned card)) (pinned card) "and the shape as itself"
+
+              for package in wirePackages () do
+                  for name, emitted in roots |> List.filter (fun r -> r.Package = package) |> List.collect _.Docs() do
+                      if name <> publishedCard then
+                          Expect.equal (toDoc (name, emitted)).Hash (sha256 emitted) (name + " is held by its bytes")
           } ]
