@@ -17,9 +17,10 @@ halved too.
 
 **How good it is.** Half the unit deviance is within 17 units of `2⁻⁵³` of the size of its two terms, derived; 4.86 is
 the largest measured over 60000 points against 450 digits. 458 fits at scales from `10³` to `10³⁰⁰`, 160 of them on
-panels with many zero counts, are held to a reference of 110 digits and more. Under the default tolerance the deviance is within `2·10⁻⁷`, a standard
-error within `10⁻⁵` and θ within `10⁻⁷`; a coefficient is within 0.01 of its standard error, and within 0.25 of it on the
-panels with many zero counts, where the deviance the tolerance is relative to is large. `0.58.0` refuses 264 of them.
+panels with many zero counts, are held to a reference of 110 digits and more. Under the default tolerance the deviance
+is within `2·10⁻⁷`, a standard error within `10⁻⁵` and θ within `10⁻⁷`; a coefficient is within 0.01 of its standard
+error, and within 0.25 of it on the panels with many zero counts, where the deviance the tolerance is relative to is
+large. `0.58.0` refuses 264 of them.
 
 **What moves.** Four recorded fits, each in its deviance alone and by at most `4.5·10⁻¹⁶` of it: `counts-negbin-log-fixed`
 and `counts-negbin-sqrt`, under the default and the tight control. No law vector and no card. The recorded third count sum

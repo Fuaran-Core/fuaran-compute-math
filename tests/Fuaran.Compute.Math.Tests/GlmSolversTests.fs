@@ -725,11 +725,11 @@ let largeCountReferenceTests =
     let tight = (GlmControl.create 400 1e-12).Value
 
     // Every fit of a reference file under a control, each distance within its tolerance. On `cases` that is about
-    // twice the largest measured, 4.6e-3, 1.8e-8, 4.0e-6 and 4.0e-9 under the default rule, 5.9e-5, 1.5e-12, 4.1e-8 and 2.0e-12
-    // under the tight one. The rule stops on the deviance, which is flat at its minimum, so a coefficient is
-    // good to the root of what the deviance is. On `zeros` the largest are 0.13, 9.0e-8, 3.1e-7 and 4.8e-8, and
-    // 1.8e-3, 4.6e-11, 2.7e-9 and 1.4e-12: a zero count's share of the deviance grows as θ·ln μ, to 5e5 here,
-    // and the rule is relative to it.
+    // twice the largest measured, 4.6e-3, 1.8e-8, 4.0e-6 and 4.0e-9 under the default rule, 5.9e-5, 1.5e-12, 4.1e-8
+    // and 2.0e-12 under the tight one. The rule stops on the deviance, which is flat at its minimum, so a
+    // coefficient is good to the root of what the deviance is. On `zeros` the largest are 0.13, 9.0e-8, 3.1e-7 and
+    // 4.8e-8, and 1.8e-3, 4.6e-11, 2.7e-9 and 1.4e-12: a zero count's share of the deviance grows as θ·ln μ, to 5e5
+    // here, and the rule is relative to it.
     let hold (cases: Lazy<LargeCase list>) (count: int) (control: GlmControl) (tolerance: float[]) =
         let mutable fits = 0
 

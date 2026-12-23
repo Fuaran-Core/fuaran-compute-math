@@ -867,10 +867,11 @@ module Glm =
             // has overshot (`zeroCountCeiling`); the objective is the deviance, never read at an
             // inadmissible state; a failing candidate is halved towards the coefficients the iteration
             // stands on, at most ten times (D49 item 16), and under the negative binomial with the log link
-            // at most twenty, the eleventh being a step of its own (`observedStep`); a start
-            // without coefficients is a seed, `μ₀` not being a point of the model, so the first proposal is
-            // neither halved nor held to its deviance. The rule is D49 item 17's: `|dev − dev_prev| / (|dev| + 0.1) < Tol`, strict, read
-            // before the cap `MaxIter`; a rise is that test over the signed change.
+            // at most twenty, the eleventh being a step of its own (`observedStep`); a start without
+            // coefficients is a seed, `μ₀` not being a point of the model, so the first proposal is neither
+            // halved nor held to its deviance. The rule is D49 item 17's:
+            // `|dev − dev_prev| / (|dev| + 0.1) < Tol`, strict, read before the cap `MaxIter`; a rise is that
+            // test over the signed change.
             let ceiling = zeroCountCeiling family ya w
             let mutable iteration = 0
             let mutable halvings = 0
