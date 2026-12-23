@@ -20,6 +20,10 @@ module Fuaran.Compute.Tests.GlmSolversTests
 //  max(1, θ), so counts-negbin-sqrt (defaults, tight) and counts-negbin-log (tight)
 //  stop sooner.
 //
+//  Phase 18 (D1000018.1) moved four, each in its deviance alone and by no more than 4.5e-16 of it:
+//  counts-negbin-log-fixed and counts-negbin-sqrt, defaults and tight, whose unit deviance is now
+//  a difference of two terms of its own size.
+//
 //  The record is regenerated only with a decision that moves those bits:
 //    CORE_APPROVE_GLM_BITS=1 dotnet run --project tests/Fuaran.Compute.Math.Tests -- --filter "Phase 634 - Glm calls the solvers"
 // ============================================================================
@@ -325,7 +329,9 @@ let relativeRuleTests =
 //  The negative binomial at large counts. θ's score, information and log-likelihood read
 //  ψ(θ + y) − ψ(θ), ψ′(θ) − ψ′(θ + y) and ln Γ(θ + y) − ln Γ(θ) for every count. Summed one
 //  term per unit of the count, a fit at counts near 10⁶ took seconds, at 10¹⁰ did not finish,
-//  and above 2⁵³ could never finish: `k + 1` no longer moves `k`.
+//  and above 2⁵³ could never finish: `k + 1` no longer moves `k`. From about 10⁷ the deviance and
+//  the log-likelihood were then lost in their own rounding, and fits were refused by chance; they
+//  now keep their differences (D1000018.1), and a fit answers at every count.
 // ============================================================================
 
 /// `run` on a worker, and its answer if it came within `seconds`.
@@ -351,7 +357,7 @@ let largeCountTests =
 
     testList
         "negative binomial at large counts"
-        [ for scale in [ 1e6; 1e8 ] ->
+        [ for scale in [ 1e6; 1e8; 1e10; 1e15; 1e20; 1e100; 1e300; 1.4e307 ] ->
               testCase (sprintf "θ at counts near %g is estimated in bounded time" scale)
               <| fun () ->
                   match answered scale with
@@ -360,25 +366,7 @@ let largeCountTests =
                       let theta = g.Theta.Value
                       Expect.isTrue (abs (theta - 3.178) < 0.01) (sprintf "θ %.17g near 3.178" theta)
                       Expect.isTrue (g.ThetaStdError.Value > 0.0) "θ has a standard error"
-                  | Error e -> failtestf "the fit at counts near %g was refused: %A" scale e
-
-          for scale in [ 1e10; 1e15; 1e20; 1e100; 1e300 ] ->
-              testCase (sprintf "a fit at counts near %g is refused by name in bounded time" scale)
-              <| fun () ->
-                  // From about 10⁹ the deviance the coefficients' iteration reads is below its own
-                  // rounding, so that iteration does not settle; it is refused, and in bounded time.
-                  match answered scale with
-                  | Ok g -> failtestf "the fit at counts near %g answered θ %A" scale g.Theta
-                  | Error _ -> ()
-
-          yield
-              testCase "a log-likelihood past the float range is refused, not read as settled"
-              <| fun () ->
-                  // The change the alternation reads is ∞ − ∞ here; compared as a number, NaN read as settled
-                  // and the Poisson coefficients came back as the fit.
-                  match answered 1.4e307 with
-                  | Error(LinAlgError.ThetaNotConverged 0) -> ()
-                  | other -> failtestf "expected ThetaNotConverged 0, got %A" (other |> Result.map (fun g -> g.Theta)) ]
+                  | Error e -> failtestf "the fit at counts near %g was refused: %A" scale e ]
 
 /// The θ of the measurement: `2^(k/4)`, `k` from −80 to 80, the bracket's ends among them.
 let private thetaGrid = [ for k in -80 .. 80 -> Math.Pow(2.0, float k / 4.0) ]
@@ -394,7 +382,20 @@ let private countGrid =
     |> List.filter (fun y -> y >= t)
     |> List.distinct
 
-/// One line per (θ, count): `<θ> <y> <ψ(θ+y) − ψ(θ)> <ψ′(θ) − ψ′(θ+y)> <ln Γ(θ+y) − ln Γ(θ)>`, each a bit
+/// `Glm.gammaLnRemainder` in the terms it is defined by, `Σ_{k<y} ln(θ + k) + θ·ln θ − (θ + y)·ln(θ + y) + y − 16`,
+/// whose rounding is that of `y·ln y`.
+let private termwiseRemainder (theta: float) (y: float) : float =
+    let ln = Fuaran.Compute.Elementary.Elementary.ln
+    let mutable acc = 0.0
+    let mutable k = 0.0
+
+    while k < y do
+        acc <- acc + ln (theta + k)
+        k <- k + 1.0
+
+    acc + theta * ln theta - (theta + y) * ln (theta + y) + y - 16.0
+
+/// One line per (θ, count): `<θ> <y> <ψ(θ+y) − ψ(θ)> <ψ′(θ) − ψ′(θ+y)> <the log-gamma remainder>`, each a bit
 /// pattern. `closed`: the grid, then `draws` pairs drawn log-uniformly over the bracket and the counts.
 /// `drawn`: `draws` pairs with full random mantissas, a quarter from each of four strata — θ over the
 /// whole bracket or over `[2⁻²⁰, 2⁻⁶]`, where the error is largest, crossed with counts over `[2¹⁰, 2¹⁰²⁴)` or
@@ -409,11 +410,11 @@ let countSumCases (mode: string) (draws: int) : seq<string> =
     let finite = (mode = "finite")
 
     let line (theta: float) (y: float) =
-        let s1, s2, l =
+        let (s1, s2), l =
             if finite then
-                Glm.finiteCountSums theta y
+                Glm.finiteCountSums theta y, termwiseRemainder theta y
             else
-                Glm.digammaCountSum theta y, Glm.trigammaCountSum theta y, Glm.gammaLnCountSum theta y
+                (Glm.digammaCountSum theta y, Glm.trigammaCountSum theta y), Glm.gammaLnRemainder theta y
 
         String.Join(" ", [ hex theta; hex y; hex s1; hex s2; hex l ])
 
@@ -456,21 +457,22 @@ let countSumCases (mode: string) (draws: int) : seq<string> =
                 line theta (if Double.IsInfinity y then Double.MaxValue else y)
         }
 
-/// The derived bound of each sum (ψ, ψ′, ln Γ), in units of `2⁻⁵³` relative to the sum: a first-order worst
-/// case over every rounding the sixteen summed terms and the closed form make, `Elementary.ln` within one unit
-/// in the last place (the release entry gives the accounting).
-let private countSumBound = [| 18.0; 20.0; 14.0 |]
+/// The derived bound of each sum (ψ, ψ′, the log-gamma remainder), in units of `2⁻⁵³` relative to the sum: a
+/// first-order worst case over every rounding the sixteen summed terms and the closed form make, `Elementary.ln`
+/// within one unit in the last place (0.57.1's release entry gives the accounting of the first two, D1000018.1
+/// the third's).
+let private countSumBound = [| 18.0; 20.0; 20.0 |]
 
-/// The measured worst of each sum: over 2400000 pairs drawn with full random mantissas
-/// (`--count-sums-cases drawn 2400000`), 9.868, 9.818 and 5.183 units of `2⁻⁵³`.
-let private countSumMeasured = [| 9.868; 9.818; 5.183 |]
+/// The measured worst of each sum, in units of `2⁻⁵³`: ψ's and ψ′'s over 2400000 pairs drawn with full random
+/// mantissas (`--count-sums-cases drawn 2400000`), the remainder's over 300000.
+let private countSumMeasured = [| 9.868; 9.818; 5.972 |]
 
 let private unit53 = 1.0 / 9007199254740992.0
 
 let private fromHex (h: string) =
     BitConverter.Int64BitsToDouble(Convert.ToInt64(h, 16))
 
-/// The recorded reference: `<θ> <y> <ψ> <ψ′> <ln Γ>` a line.
+/// The recorded reference: `<θ> <y> <ψ> <ψ′> <the log-gamma remainder>` a line.
 let private countSumReference () =
     File.ReadAllLines(
         Snapshots.repoFile (
@@ -481,10 +483,10 @@ let private countSumReference () =
     |> Array.map (fun l -> l.Split ' ' |> Array.map fromHex)
 
 /// The distance of `answer` from `reference` in units of `2⁻⁵³` relative to the reference; infinite
-/// where one is infinite and the other not.
+/// where the answer is.
 let private distance (answer: float) (reference: float) =
-    if Double.IsInfinity reference || Double.IsInfinity answer then
-        (if answer = reference then 0.0 else infinity)
+    if Double.IsInfinity answer then
+        infinity
     else
         abs (answer - reference) / abs reference / unit53
 
@@ -492,17 +494,15 @@ let private distance (answer: float) (reference: float) =
 let countSumTests =
     testList
         "negative binomial count sums"
-        [ testCase "below the threshold each sum is the finite sum, bit for bit"
+        [ testCase "below the threshold ψ's and ψ′'s sums are the finite sums, bit for bit"
           <| fun () ->
               for theta in thetaGrid do
                   for y in [ 0.0; 1.0; 2.0; 17.0; 255.0; 829.0; Glm.countSumClosedFrom - 1.0 ] do
-                      let s1, s2, l = Glm.finiteCountSums theta y
+                      let s1, s2 = Glm.finiteCountSums theta y
 
                       Expect.equal
-                          (hex (Glm.digammaCountSum theta y),
-                           hex (Glm.trigammaCountSum theta y),
-                           hex (Glm.gammaLnCountSum theta y))
-                          (hex s1, hex s2, hex l)
+                          (hex (Glm.digammaCountSum theta y), hex (Glm.trigammaCountSum theta y))
+                          (hex s1, hex s2)
                           (sprintf "θ %.17g, y %g" theta y)
 
           testCase "from the threshold each sum is within its derived bound, and reaches its measured worst"
@@ -517,7 +517,7 @@ let countSumTests =
                   let answers =
                       [| Glm.digammaCountSum theta y
                          Glm.trigammaCountSum theta y
-                         Glm.gammaLnCountSum theta y |]
+                         Glm.gammaLnRemainder theta y |]
 
                   for i in 0..2 do
                       let d = distance answers[i] r[2 + i]
@@ -538,12 +538,6 @@ let countSumTests =
                       (countSumMeasured[i] - 1.0)
                       (sprintf "sum %d reaches its measured worst, %.3f: %.3f" i countSumMeasured[i] worst[i])
 
-              // Past the float range the log-gamma difference is infinite, and answered so.
-              Expect.isGreaterThan
-                  (rows |> Array.filter (fun r -> Double.IsPositiveInfinity r[4]) |> Array.length)
-                  10
-                  "points past the float range are recorded"
-
           testCase "the finite sum the closed form replaces is outside the bound just above the threshold"
           <| fun () ->
               // The comparison can fail: at the recorded points with counts below 2¹², the finite sum,
@@ -552,18 +546,354 @@ let countSumTests =
                   countSumReference ()
                   |> Array.filter (fun r -> r[1] < 4096.0)
                   |> Array.exists (fun r ->
-                      let s1, s2, l = Glm.finiteCountSums r[0] r[1]
+                      let s1, s2 = Glm.finiteCountSums r[0] r[1]
 
                       distance s1 r[2] > countSumBound[0]
                       || distance s2 r[3] > countSumBound[1]
-                      || distance l r[4] > countSumBound[2])
+                      || distance (termwiseRemainder r[0] r[1]) r[4] > countSumBound[2])
 
               Expect.isTrue outside "the bound tells the closed form from the finite sum"
 
           testCase "the closed form's work does not grow with the count"
           <| fun () ->
               match
-                  within 5.0 (fun () -> [ for y in countGrid -> Glm.gammaLnCountSum 0.5 y + Glm.digammaCountSum 0.5 y ])
+                  within 5.0 (fun () ->
+                      [ for y in countGrid -> Glm.gammaLnRemainder 0.5 y + Glm.digammaCountSum 0.5 y ])
               with
               | Some sums -> Expect.equal sums.Length countGrid.Length "every count answered"
               | None -> failtest "the sums over every count did not answer within five seconds" ]
+
+// ============================================================================
+//  D1000018.1: the negative binomial's deviance keeps its difference at any count. Its half is
+//  `y·ln q − θ·ln r`, `q = y(μ + θ)/(μ(y + θ))` and `r = (y + θ)/(μ + θ)`, whose terms are of the size
+//  of `min(y, θ)` times the relative residual, where the textbook form's are of the size of `y − μ`.
+// ============================================================================
+
+/// `draws` lines `<θ> <y> <μ> <half the unit deviance>`, each a bit pattern: θ over its bracket, or for every
+/// other draw over `[10⁻³⁰, 10¹⁰⁰]`; the count zero for one draw in sixteen, and otherwise `⌊2^v⌋` with `v` over
+/// `[0, 1024)` or `[0, 64)`; the mean next to the count (`y(1 ± 2^−s)`, `s` to 52), up to `2⁶⁰` times off it, or
+/// drawn apart from it, above `y/10³⁰⁰` (below `10³⁰⁰·θ` at a zero count), so that no ratio passes the float range.
+let halfDevianceCases (draws: int) : seq<string> =
+    let g = Fuaran.Compute.Elementary.Rng.ofSeed 1000018L 0
+
+    let between (lo: float) (hi: float) =
+        lo + (hi - lo) * Fuaran.Compute.Elementary.Rng.uniform53 g
+
+    let power (b: float) (e: float) = min Double.MaxValue (Math.Pow(b, e))
+
+    seq {
+        for i in 0 .. draws - 1 do
+            let theta =
+                if i % 2 = 0 then
+                    power 2.0 (between -20.0 20.0)
+                else
+                    power 10.0 (between -30.0 100.0)
+
+            let y =
+                if (i / 2) % 16 = 0 then
+                    0.0
+                elif (i / 2) % 2 = 0 then
+                    Math.Floor(power 2.0 (between 0.0 1024.0))
+                else
+                    Math.Floor(power 2.0 (between 0.0 64.0))
+
+            let sign = if between 0.0 1.0 < 0.5 then -1.0 else 1.0
+
+            let mu =
+                match (i / 32) % 4 with
+                | _ when y = 0.0 -> min (1e300 * min theta 1e8) (power 2.0 (between -40.0 1024.0))
+                | 0
+                | 1 -> min Double.MaxValue (y * (1.0 + sign * power 2.0 (between -52.0 -1.0)))
+                | 2 -> min Double.MaxValue (y * power 2.0 (between -60.0 60.0))
+                | _ -> max (y / 1e300) (power 2.0 (between -40.0 1024.0))
+
+            let h = 0.5 * Glm.unitDeviance (GlmFamily.NegativeBinomial(Some theta)) y mu
+            yield String.Join(" ", [ hex theta; hex y; hex mu; hex h ])
+    }
+
+/// The derived bound of the half deviance, in units of `2⁻⁵³` of `y·|ln q| + θ·|ln r|` (D1000018.1 gives the
+/// accounting), and the largest measured over 60000 drawn points (`--half-deviance-cases 60000`).
+let private halfDevianceBound = 17.0
+
+let private halfDevianceMeasured = 4.860
+
+let private glmReference (file: string) =
+    Snapshots.repoFile (Path.Combine("tests", "Fuaran.Compute.Math.Tests", "fixtures", "glm-reference", file))
+
+/// The textbook form the deviance had to 0.58.0, halved.
+let private textbookHalfDeviance (theta: float) (y: float) (mu: float) =
+    let ln = Fuaran.Compute.Elementary.Elementary.ln
+    let v = (y - mu) / (mu + theta)
+    let w = 1.0 + v
+    let l = if w = 1.0 then v else ln w * v / (w - 1.0)
+    (if y = 0.0 then 0.0 else y * ln (y / mu)) - (y + theta) * l
+
+type private LargeFit =
+    { Given: float option
+      Theta: float
+      Coefficients: float[]
+      Deviance: float
+      StandardErrors: float[]
+      NullDeviance: float option }
+
+type private LargeCase =
+    { Panel: string
+      Design: Matrix
+      Counts: float[]
+      Weights: float[]
+      Offset: float[]
+      Fits: LargeFit list }
+
+/// The panels and fits of `fixtures/glm-reference/large_counts_reference.py`: standard library `decimal` at 110
+/// digits and more, Newton's method on the likelihood itself, nothing of `Glm`'s.
+let private largeCases () : LargeCase list =
+    use doc = JsonDocument.Parse(File.ReadAllText(glmReference "large-counts.json"))
+
+    let floats (e: JsonElement) =
+        [| for v in e.EnumerateArray() -> v.GetDouble() |]
+
+    let optional (e: JsonElement) =
+        if e.ValueKind = JsonValueKind.Null then
+            None
+        else
+            Some(e.GetDouble())
+
+    [ for c in doc.RootElement.GetProperty("cases").EnumerateArray() ->
+          let rows = [| for r in c.GetProperty("x").EnumerateArray() -> floats r |]
+
+          { Panel = c.GetProperty("name").GetString()
+            Design = Matrix.init rows.Length rows[0].Length (fun i j -> rows[i][j])
+            Counts = floats (c.GetProperty "y")
+            Weights = floats (c.GetProperty "weights")
+            Offset = floats (c.GetProperty "offset")
+            Fits =
+              [ for f in c.GetProperty("fits").EnumerateArray() ->
+                    { Given = optional (f.GetProperty "given")
+                      Theta = f.GetProperty("theta").GetDouble()
+                      Coefficients = floats (f.GetProperty "coefficients")
+                      Deviance = f.GetProperty("deviance").GetDouble()
+                      StandardErrors = floats (f.GetProperty "standardErrors")
+                      NullDeviance = optional (f.GetProperty "nullDeviance") } ] } ]
+
+let private fitLarge (link: GlmLink) (control: GlmControl) (c: LargeCase) (theta: float option) =
+    Glm.fit
+        (GlmFamily.NegativeBinomial theta)
+        link
+        control
+        c.Design
+        (Vector.adopt c.Counts)
+        (Vector.adopt c.Weights)
+        (Vector.adopt c.Offset)
+
+/// The largest distance of a fit from its reference, `[| coefficient; deviance; standard error; θ |]`: a
+/// coefficient's in its own standard errors, the deviance's relative to `|deviance| + 0.1` as the stopping rule
+/// reads it, the other two relative.
+let private distances (g: GlmFit) (f: LargeFit) : float[] =
+    let relative (a: float) (b: float) = abs (a - b) / b
+
+    [| Seq.zip3 g.Coefficients f.Coefficients f.StandardErrors
+       |> Seq.map (fun (a, b, s) -> abs (a.Value - b) / s)
+       |> Seq.max
+       abs (g.Deviance - f.Deviance) / (f.Deviance + 0.1)
+       Seq.map2 (fun (a: float option) b -> relative a.Value b) g.StdErrors f.StandardErrors
+       |> Seq.max
+       relative g.Theta.Value f.Theta |]
+
+/// The eight rows `x` = 1 to 8 with counts 2, 3, 5, 4, 7, 8, 8, 11 times `scale`.
+let private eightRows (scale: float) =
+    { Panel = sprintf "eight rows at %g" scale
+      Design = Matrix.init 8 2 (fun i j -> if j = 0 then 1.0 else float (i + 1))
+      Counts = [| 2.0; 3.0; 5.0; 4.0; 7.0; 8.0; 8.0; 11.0 |] |> Array.map ((*) scale)
+      Weights = Array.create 8 1.0
+      Offset = Array.zeroCreate 8
+      Fits = [] }
+
+let private thetas = [ Some 0.5; Some 2.0; Some 50.0; None ]
+
+[<Tests>]
+let largeCountReferenceTests =
+    let cases = lazy (largeCases ())
+    let tight = (GlmControl.create 400 1e-12).Value
+
+    // Every fit of the reference under a control, each distance within its tolerance: about twice the largest
+    // measured, 4.6e-3, 1.8e-8, 4.0e-6 and 4.0e-9 under the default rule, 5.9e-5, 1.5e-12, 4.1e-8 and 2.0e-12
+    // under the tight one. The rule stops on the deviance, which is flat at its minimum, so a coefficient is
+    // good to the root of what the deviance is.
+    let hold (control: GlmControl) (tolerance: float[]) =
+        let mutable fits = 0
+
+        for c in cases.Force() do
+            for f in c.Fits do
+                match fitLarge GlmLink.Log control c f.Given with
+                | Error e -> failtestf "%s, θ %A: refused %A" c.Panel f.Given e
+                | Ok g ->
+                    fits <- fits + 1
+
+                    distances g f
+                    |> Array.iteri (fun i d ->
+                        Expect.isLessThanOrEqual d tolerance[i] (sprintf "%s, θ %A: distance %d" c.Panel f.Given i))
+
+        Expect.equal fits 298 "every fit of the reference is compared"
+
+    testList
+        "Phase 18 - the negative binomial answers at large counts"
+        [ testCase "half the unit deviance is within its derived bound of the reference, and reaches its measured worst"
+          <| fun () ->
+              let mutable worst = 0.0
+              let mutable textbook = 0.0
+              let mutable points = 0
+
+              for l in File.ReadAllLines(glmReference "half-deviance.txt") do
+                  if l.Length > 0 && not (l.StartsWith "#") then
+                      let r = l.Split ' ' |> Array.map fromHex
+                      let theta, y, mu, reference, size = r[0], r[1], r[2], r[3], r[4]
+
+                      let units (h: float) =
+                          if reference = infinity then
+                              (if h = infinity then 0.0 else infinity)
+                          elif size = 0.0 then
+                              (if h = 0.0 then 0.0 else infinity)
+                          else
+                              abs (h - reference) / size / unit53
+
+                      let d = units (0.5 * Glm.unitDeviance (GlmFamily.NegativeBinomial(Some theta)) y mu)
+
+                      Expect.isLessThanOrEqual d halfDevianceBound (sprintf "θ %.17g, y %.17g, μ %.17g" theta y mu)
+                      worst <- max worst d
+
+                      let old = units (textbookHalfDeviance theta y mu)
+
+                      if Double.IsFinite old then
+                          textbook <- max textbook old
+
+                      points <- points + 1
+
+              Expect.equal points 324 "the recorded points are read"
+
+              Expect.isGreaterThan
+                  worst
+                  (halfDevianceMeasured - 1.0)
+                  (sprintf "the measured worst is reached: %g" worst)
+
+              Expect.isGreaterThan textbook 1e6 "the textbook form is far outside the bound"
+
+          testCase "under the default rule every fit answers, and is the maximum-likelihood fit"
+          <| fun () -> hold (GlmControl.create 50 1e-8).Value [| 1e-2; 5e-8; 1e-5; 1e-8 |]
+
+          testCase "under a rule of 1e-12 every fit is the maximum-likelihood fit more closely still"
+          <| fun () -> hold tight [| 1e-4; 1e-11; 1e-7; 1e-10 |]
+
+          testCase "the null deviance is the reference's"
+          <| fun () ->
+              let mutable compared = 0
+
+              for c in cases.Force() do
+                  for f in c.Fits do
+                      match f.NullDeviance with
+                      | None -> ()
+                      | Some reference ->
+                          let answer =
+                              Glm.nullDeviance
+                                  (GlmFamily.NegativeBinomial f.Given)
+                                  GlmLink.Log
+                                  GlmControl.defaults
+                                  true
+                                  (Vector.adopt c.Counts)
+                                  (Vector.adopt c.Weights)
+                                  (Vector.adopt c.Offset)
+
+                          match answer with
+                          | Ok d ->
+                              let distance = abs (d - reference) / (reference + 0.1)
+                              Expect.isLessThanOrEqual distance 1e-13 c.Panel
+                              compared <- compared + 1
+                          | Error e -> failtestf "%s, θ %A: refused %A" c.Panel f.Given e
+
+              Expect.equal compared 192 "the panels without an offset are compared"
+
+          testCase "whether a fit answers does not turn on the scale of its counts"
+          <| fun () ->
+              // Three scales a decade from 1 to 10³⁰⁷: the refusals of 0.58.0 came and went from one to the next.
+              // Below 10² the estimated θ runs past the bracket (the counts are hardly dispersed); and from 5·10³⁰⁶
+              // its start, Poisson's fit, passes the float range in its own weight under the square root.
+              for link in [ GlmLink.Log; GlmLink.Sqrt ] do
+                  for k in 0..921 do
+                      let scale = Math.Round(Math.Pow(10.0, float k / 3.0))
+
+                      for theta in thetas do
+                          let poisson = link = GlmLink.Log || scale < 4e306
+
+                          if theta.IsSome || (scale >= 1e2 && poisson) then
+                              match fitLarge link GlmControl.defaults (eightRows scale) theta with
+                              | Ok _ -> ()
+                              | Error e -> failtestf "%A at %g, θ %A: refused %A" link scale theta e
+
+          testCase "under the square-root and identity links one shape of counts has one deviance at every scale"
+          <| fun () ->
+              for link in [ GlmLink.Sqrt; GlmLink.Identity ] do
+                  for theta in thetas do
+                      let deviance scale =
+                          match fitLarge link GlmControl.defaults (eightRows scale) theta with
+                          | Ok g -> g.Deviance
+                          | Error e -> failtestf "%A at %g, θ %A: refused %A" link scale theta e
+
+                      let limit = deviance 1e16
+
+                      for scale in [ 1e9; 1e10; 1e12; 1e15; 1e30; 1e60 ] do
+                          let d = abs (deviance scale - limit) / limit
+                          Expect.isLessThan d 1e-6 (sprintf "%A at %g, θ %A" link scale theta)
+
+          testCase "a fit is refused for its means only where one passes the largest float"
+          <| fun () ->
+              // The eighth fitted mean is e^709.775 at the first scale and e^709.788 at the second, either side of the
+              // largest float, e^709.783; every count is finite at both.
+              for theta in thetas do
+                  match fitLarge GlmLink.Log GlmControl.defaults (eightRows 1.54e307) theta with
+                  | Ok _ -> ()
+                  | Error e -> failtestf "θ %A below the end: refused %A" theta e
+
+                  match fitLarge GlmLink.Log GlmControl.defaults (eightRows 1.56e307) theta with
+                  | Error(LinAlgError.Separation 7) -> ()
+                  | other -> failtestf "θ %A past the end: %A" theta (other |> Result.map (fun g -> g.Deviance))
+
+          testCase "coefficients that run off are refused at every scale, and zeros with a finite estimate answer"
+          <| fun () ->
+              // The first is sweep-3200, whose coefficients have no finite estimate; the second has seven zeros in fifteen.
+              let runsOff = List.replicate 9 0.0 @ [ 1.0; 10.0; 0.0; 0.0; 0.0; 0.0; 0.0; 829.0 ]
+
+              let settles =
+                  [ 0.0; 8.0; 0.0; 6.0; 16.0; 4.0; 0.0; 7.0; 9.0; 0.0; 0.0; 0.0; 0.0; 5.0; 2.0 ]
+
+              for scale in [ 1.0; 1e3; 1e6; 1e10; 1e100; 1e300 ] do
+                  match negbin (runsOff |> List.map ((*) scale)) with
+                  | Error(LinAlgError.Separation _) -> ()
+                  | other -> failtestf "at %g: %A" scale (other |> Result.map (fun g -> g.Theta))
+
+                  match negbin (settles |> List.map ((*) scale)) with
+                  | Ok _ -> ()
+                  | Error e -> failtestf "at %g: refused %A" scale e
+
+          testCase
+              "counts that agree too well for a θ inside the bracket are refused for θ, and just short of it answer"
+          <| fun () ->
+              // Counts `scale·(1 ± d)` under an intercept have θ near 1/d²: 907000 and 1.11·10⁶, either side of 2²⁰.
+              for scale in [ 1e10; 1e12; 1e15 ] do
+                  let fit d =
+                      Glm.fit
+                          (GlmFamily.NegativeBinomial None)
+                          GlmLink.Log
+                          GlmControl.defaults
+                          (Matrix.init 8 1 (fun _ _ -> 1.0))
+                          (Vector.init 8 (fun i -> Math.Round(scale * (if i % 2 = 0 then 1.0 + d else 1.0 - d))))
+                          (Vector.init 8 (fun _ -> 1.0))
+                          (Vector.init 8 (fun _ -> 0.0))
+
+                  match fit 0.00105 with
+                  | Ok g ->
+                      let theta = g.Theta.Value
+                      Expect.isLessThan (abs (theta / 907029.0 - 1.0)) 1e-3 (sprintf "θ %g at %g" theta scale)
+                  | Error e -> failtestf "at %g: refused %A" scale e
+
+                  match fit 0.00095 with
+                  | Error(LinAlgError.ThetaNotConverged _) -> ()
+                  | other -> failtestf "at %g: %A" scale (other |> Result.map (fun g -> g.Theta)) ]

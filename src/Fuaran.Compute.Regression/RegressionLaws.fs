@@ -1155,21 +1155,21 @@ module RegressionLaws =
         | a, b -> Some(sprintf "refused: %A, %A" a b)
 
     /// The negative binomial's count sums at recorded θ and counts from the closed form's threshold to the
-    /// largest float (`θ`, `y`, then `ψ(θ + y) − ψ(θ)`, `ψ′(θ) − ψ′(θ + y)` and `ln Γ(θ + y) − ln Γ(θ)`), as
+    /// largest float (`θ`, `y`, then `ψ(θ + y) − ψ(θ)`, `ψ′(θ) − ψ′(θ + y)` and `Glm.gammaLnRemainder`), as
     /// bit patterns: the closed form is `+ − × ÷` and `Elementary.ln` in one written order, so every host
     /// answers these bits.
     let private recordedCountSums: (int64 * int64 * int64 * int64 * int64) list =
-        [ 0x3eb0000000000000L, 0x4090000000000000L, 0x4130000782193befL, 0x4270000000001a4eL, 0x40b7a96adfbd4efbL
-          0x3eb0000000000000L, 0x7fefffffffffffffL, 0x413002c65c242cd9L, 0x4270000000001a52L, 0x7ff0000000000000L
-          0x3fd8000000000000L, 0x40b0010000000000L, 0x402624da685f9bdaL, 0x402052b48653c8e0L, 0x40dd4739de9c7ac5L
-          0x400a000000000000L, 0x412e848000000000L, 0x402998d7ed778d6aL, 0x3fd706eb36c52d0dL, 0x4168719791148d05L
-          0x408f440000000000L, 0x4340000000000000L, 0x403dd43c4f377b32L, 0x3f50624dbc0998a2L, 0x4391de4f7b2739dcL
-          0x4130000000000000L, 0x4090000000000000L, 0x3f4ffc01aa4ac660L, 0x3e0ff803fec06fdbL, 0x40cbba13a9661d27L
-          0x4130000000000000L, 0x7e37e43c8800759cL, 0x4085274cf93d9c95L, 0x3eb00000800002aaL, 0x7ed017f38e7a1ab5L
-          0x4031000000000000L, 0x419d6f3454000000L, 0x402fa7e102c69173L, 0x3faf0553ff722bbaL, 0x41e037c1dda920b1L ]
+        [ 0x3eb0000000000000L, 0x4090000000000000L, 0x4130000782193befL, 0x4270000000001a4eL, 0xc04034702c17ae97L
+          0x3eb0000000000000L, 0x7fefffffffffffffL, 0x413002c65c242cd9L, 0x4270000000001a52L, 0xc077fd5db254f358L
+          0x3fd8000000000000L, 0x40b0010000000000L, 0x402624da685f9bdaL, 0x402052b48653c8e0L, 0xc034d891f29168d6L
+          0x400a000000000000L, 0x412e848000000000L, 0x402998d7ed778d6aL, 0x3fd706eb36c52d0dL, 0xc036580fd35e97cfL
+          0x408f440000000000L, 0x4340000000000000L, 0x403dd43c4f377b32L, 0x3f50624dbc0998a2L, 0xc03eea133c1acd8fL
+          0x4130000000000000L, 0x4090000000000000L, 0x3f4ffc01aa4ac660L, 0x3e0ff803fec06fdbL, 0xc030001ffc00ffccL
+          0x4130000000000000L, 0x7e37e43c8800759cL, 0x4085274cf93d9c95L, 0x3eb00000800002aaL, 0xc076274cf912f1e9L
+          0x4031000000000000L, 0x419d6f3454000000L, 0x402fa7e102c69173L, 0x3faf0553ff722bbaL, 0xc037e76c42b49ee5L ]
 
     /// The negative binomial's count sums: below the closed form's threshold, at a θ drawn over
-    /// `[2⁻²⁰, 2²⁰)` and a drawn count, each is the finite sum a term per unit, byte for byte; from it, at
+    /// `[2⁻²⁰, 2²⁰)` and a drawn count, ψ's and ψ′'s are the finite sum a term per unit, byte for byte; from it, at
     /// the recorded θ and counts, each answers its recorded bits.
     let private countSumsArePinned (d: Draw) =
         let mutable theta = 1.5 + 0.5 * d.Unit()
@@ -1179,21 +1179,20 @@ module RegressionLaws =
             theta <- if e < 0 then theta * 0.5 else theta * 2.0
 
         let y = float (d.Int 0 (int Glm.countSumClosedFrom - 1))
-        let s1, s2, l = Glm.finiteCountSums theta y
+        let s1, s2 = Glm.finiteCountSums theta y
 
         let sums t y =
-            [| Glm.digammaCountSum t y; Glm.trigammaCountSum t y; Glm.gammaLnCountSum t y |]
+            [| Glm.digammaCountSum t y; Glm.trigammaCountSum t y |]
 
         match
-            check (sameBits (sums theta y) [| s1; s2; l |]) (fun () ->
-                sprintf "θ %.17g, y %g: not the finite sum" theta y)
+            check (sameBits (sums theta y) [| s1; s2 |]) (fun () -> sprintf "θ %.17g, y %g: not the finite sum" theta y)
         with
         | Some why -> Some why
         | None ->
             recordedCountSums
             |> List.tryPick (fun (t, y, a, b, c) ->
                 let t, y = BitConverter.Int64BitsToDouble t, BitConverter.Int64BitsToDouble y
-                let answers = sums t y
+                let answers = Array.append (sums t y) [| Glm.gammaLnRemainder t y |]
 
                 check (Array.map bits answers = [| a; b; c |]) (fun () ->
                     sprintf "θ %.17g, y %.17g: %A, not the recorded bits" t y answers))

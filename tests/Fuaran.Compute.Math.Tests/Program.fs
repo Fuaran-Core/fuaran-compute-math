@@ -204,7 +204,7 @@ let main argv =
             printfn "%s %.3f" name milliseconds
 
         0
-    // The negative binomial's count sums, ψ(θ+y) − ψ(θ), ψ′(θ) − ψ′(θ+y) and ln Γ(θ+y) − ln Γ(θ), at
+    // The negative binomial's count sums, ψ(θ+y) − ψ(θ), ψ′(θ) − ψ′(θ+y) and the log-gamma remainder, at
     // `<draws>` points (10000 where none is given): `closed` over θ's bracket and the counts from the closed
     // form's threshold to the largest float, a grid and then drawn pairs; `drawn` at drawn pairs only, with full
     // random mantissas, dense where the error is largest; `finite` the finite sums below 2^16 instead:
@@ -218,6 +218,19 @@ let main argv =
             | [] -> "closed", 10000
 
         for line in GlmSolversTests.countSumCases mode draws do
+            printfn "%s" line
+
+        0
+    // Half the negative binomial's unit deviance at `<draws>` points (D1000018.1), for its reference:
+    //   dotnet run --project tests/Fuaran.Compute.Math.Tests -- --half-deviance-cases 200000 > drawn.txt
+    //   python tests/Fuaran.Compute.Math.Tests/fixtures/glm-reference/large_counts_reference.py deviance < drawn.txt
+    | "--half-deviance-cases" :: rest ->
+        let draws =
+            match rest with
+            | n :: _ -> int n
+            | [] -> 10000
+
+        for line in GlmSolversTests.halfDevianceCases draws do
             printfn "%s" line
 
         0

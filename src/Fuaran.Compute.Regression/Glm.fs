@@ -317,6 +317,25 @@ module Glm =
         | GlmFamily.NegativeBinomial(Some theta) -> mu + mu * mu / theta
         | GlmFamily.NegativeBinomial None -> nan
 
+    /// `ab/(a + b)` for `a` and `b` not negative and not both zero, formed from the smaller, so neither the
+    /// product nor the sum can overflow.
+    let private reducedSum (a: float) (b: float) : float =
+        let lo, hi = if a < b then a, b else b, a
+        lo / (1.0 + lo / hi)
+
+    /// The negative binomial's `(dμ/dη)²/V(μ)`. Where a square passes the float range (a mean near
+    /// `1.3·10¹⁵⁴`) it is `((dμ/dη)/μ)²·(μθ/(μ + θ))`, which does not; below that the spelling, and so the
+    /// bits, are every other family's.
+    let private negativeBinomialWeight (theta: float) (dmu: float) (mu: float) : float =
+        let v = variance (GlmFamily.NegativeBinomial(Some theta)) mu
+        let d2 = dmu * dmu
+
+        if finite v && finite d2 then
+            d2 / v
+        else
+            let r = dmu / mu
+            r * r * reducedSum mu theta
+
     /// Whether the family's mean must be positive.
     let private positiveMean (family: GlmFamily) : bool =
         match family with
@@ -430,17 +449,56 @@ module Glm =
         let w = 1.0 + u
         if w = 1.0 then u else Elementary.ln w * u / (w - 1.0)
 
+    /// `ln(1 + u)/u` by the same correction, `1` where `w` rounds to one: a factor for a `u` that may itself
+    /// have underflowed.
+    let private ln1pOver (u: float) : float =
+        let w = 1.0 + u
+        if w = 1.0 then 1.0 else Elementary.ln w / (w - 1.0)
+
     /// `y·ln(y/μ)`, pinned to zero at `y = 0`.
     let private yLogY (y: float) (mu: float) : float =
         if y = 0.0 then 0.0 else y * Elementary.ln (y / mu)
+
+    /// Half the negative binomial's unit deviance at a finite positive `θ` and `μ` (D1000018.1):
+    /// `y·ln q − θ·ln r`, `q = 1 + a` and `r = 1 + b` with `a = θ(y − μ)/(μ(y + θ))` and
+    /// `b = (y − μ)/(μ + θ)`. The textbook form `y·ln(y/μ) − (y + θ)·ln r` subtracts two terms of the size of
+    /// `y − μ` to leave one no larger than about `θ`, and at large counts nothing is left but their
+    /// rounding. Here, near the mean, each term is `(y − μ)/μ` times a number below `θ`: `y·a` is
+    /// `(y − μ)/μ · yθ/(y + θ)` and `θ·b` is `(y − μ)/μ · μθ/(μ + θ)`. A logarithm of a ratio further than one
+    /// half from one is read from the ratio itself, where `1 + t` would lose a ratio near zero (a zero count at
+    /// a large mean). The sums are halved so that neither passes the float range.
+    let private negativeBinomialHalfDeviance (theta: float) (y: float) (mu: float) : float =
+        let d = y - mu
+        let relative = d / mu
+        let yt = 0.5 * y + 0.5 * theta
+        let mt = 0.5 * mu + 0.5 * theta
+        let a = relative * (0.5 * theta / yt)
+        let b = 0.5 * d / mt
+
+        let count =
+            if y = 0.0 then
+                0.0
+            elif abs a < 0.5 then
+                ln1pOver a * (relative * reducedSum y theta)
+            else
+                y * Elementary.ln (y / yt / (mu / mt))
+
+        let shape =
+            if abs b < 0.5 then
+                ln1pOver b * (relative * reducedSum mu theta)
+            else
+                theta * Elementary.ln (yt / mt)
+
+        count - shape
 
     /// One row's unit deviance (D49 item 18; Phase 598, D57; Phase 600, D58): Gaussian `(y − μ)²`;
     /// Poisson and quasi-Poisson `2 (y·ln(y/μ) − (y − μ))`; Gamma `2 (−ln(y/μ) + (y − μ)/μ)`; Tweedie at
     /// `p = 1` Poisson's and at `p = 2` Gamma's, and otherwise `2 (y·(y₁^(1−p) − μ^(1−p))/(1 − p) −
     /// (y^(2−p) − μ^(2−p))/(2 − p))` with `y₁ = y`, or `1` at `y = 0` (R's `statmod::tweedie`); the
     /// binomials `2 (y·ln(y/μ) + (1 − y)·ln((1 − y)/(1 − μ)))`; inverse Gaussian `(y − μ)²/(y·μ²)`; the
-    /// negative binomial `2 (y·ln(y/μ) − (y + θ)·ln(1 + (y − μ)/(μ + θ)))`. Each `y·ln(y/μ)` is pinned to
-    /// zero at `y = 0`, and the binomial's second term to zero at `y = 1`.
+    /// negative binomial `2 (y·ln(y/μ) − (y + θ)·ln((y + θ)/(μ + θ)))`, evaluated as
+    /// `negativeBinomialHalfDeviance` states. Each `y·ln(y/μ)` is pinned to zero at `y = 0`, and the
+    /// binomial's second term to zero at `y = 1`.
     let rec internal unitDeviance (family: GlmFamily) (y: float) (mu: float) : float =
         match family with
         | GlmFamily.Gaussian ->
@@ -472,13 +530,35 @@ module Glm =
         | GlmFamily.InverseGaussian ->
             let r = y - mu
             r * r / (y * mu * mu)
-        | GlmFamily.NegativeBinomial(Some theta) ->
-            // `ln((y + θ)/(μ + θ))` as `ln(1 + (y − μ)/(μ + θ))`, which keeps its precision as θ grows.
-            2.0 * (yLogY y mu - (y + theta) * ln1p ((y - mu) / (mu + theta)))
+        | GlmFamily.NegativeBinomial(Some theta) -> 2.0 * negativeBinomialHalfDeviance theta y mu
         | GlmFamily.NegativeBinomial None -> nan
 
+    /// The mean a zero count starts at under the negative binomial: `1/6`, or `2⁻²³` of the largest count
+    /// of positive weight where that is more, from a count of about `1.4·10⁶` (D1000018.1). At a fixed `1/6`
+    /// the start's `ln μ` falls ever further below the other rows' as the counts grow, and the first solve,
+    /// which weighs that row about as much as any other, throws the coefficients far off.
+    let private zeroCountStart (y: float[]) (w: float[]) : float =
+        let mutable largest = 0.0
+
+        for i in 0 .. y.Length - 1 do
+            if w[i] > 0.0 && y[i] > largest then
+                largest <- y[i]
+
+        max (1.0 / 6.0) (largest * 1.1920928955078125e-07)
+
+    /// The mean from which a negative binomial's zero count is out of range: `2⁵⁴·θ`, times
+    /// `6·zeroCountStart` where the counts are large; infinite for every other family. No estimate is near it:
+    /// a mean there is a step that overshot, and the iteration would come back from it by one in `ln μ` a
+    /// step. The deviance's earlier form was infinite there by its rounding, and so halved such a step; the
+    /// rule is now stated (D1000018.1).
+    let private zeroCountCeiling (family: GlmFamily) (y: float[]) (w: float[]) : float =
+        match family with
+        | GlmFamily.NegativeBinomial(Some theta) -> 18014398509481984.0 * theta * (6.0 * zeroCountStart y w)
+        | _ -> infinity
+
     /// The first row whose mean leaves the pair's range (`validPredictor`, and not positive under the
-    /// log link) or, at a row of positive weight, whose unit deviance is not finite.
+    /// log link) or, at a row of positive weight, whose unit deviance is not finite or whose zero count
+    /// has a mean at `zeroCountCeiling` or above.
     let private firstBad
         (family: GlmFamily)
         (link: GlmLink)
@@ -487,6 +567,7 @@ module Glm =
         (eta: float[])
         (mu: float[])
         : int option =
+        let ceiling = zeroCountCeiling family y w
         let mutable bad = None
         let mutable i = 0
 
@@ -500,7 +581,8 @@ module Glm =
                 || ((family = GlmFamily.Binomial || family = GlmFamily.QuasiBinomial)
                     && not (m > 0.0 && m < 1.0))
                 || ((link = GlmLink.InverseSquare || link = GlmLink.Sqrt) && not (eta[i] > 0.0))
-                || (w[i] > 0.0 && not (finite (unitDeviance family y[i] m)))
+                || (w[i] > 0.0
+                    && (not (finite (unitDeviance family y[i] m)) || (y[i] = 0.0 && m >= ceiling)))
 
             if outside then
                 bad <- Some i
@@ -649,7 +731,7 @@ module Glm =
 
     /// The start of an iteration (D49 item 14; Phase 598; D58 item 6): `μ₀ = y + 0.1` for Poisson and
     /// quasi-Poisson; `y` with `0.1` in place of a zero for Tweedie; `(w·y + 0.5)/(w + 1)` for the
-    /// binomials; `y` with `1/6` in place of a zero for the negative binomial; `y` otherwise; and
+    /// binomials; `y` with `zeroCountStart` in place of a zero for the negative binomial; `y` otherwise; and
     /// `η₀ = g(μ₀)`.
     let private start (family: GlmFamily) (link: GlmLink) (y: float[]) (w: float[]) : float[] * float[] =
         let mu0 =
@@ -659,7 +741,9 @@ module Glm =
             | GlmFamily.Tweedie _ -> y |> Array.map (fun v -> if v = 0.0 then 0.1 else v)
             | GlmFamily.Binomial
             | GlmFamily.QuasiBinomial -> Array.init y.Length (fun i -> (w[i] * y[i] + 0.5) / (w[i] + 1.0))
-            | GlmFamily.NegativeBinomial _ -> y |> Array.map (fun v -> if v = 0.0 then 1.0 / 6.0 else v)
+            | GlmFamily.NegativeBinomial _ ->
+                let zero = zeroCountStart y w
+                y |> Array.map (fun v -> if v = 0.0 then zero else v)
             | _ -> Array.copy y
 
         mu0 |> Array.map (linkFunction link), mu0
@@ -813,6 +897,8 @@ module Glm =
                         Array.init n (fun i -> w[i] * s.Mu[i])
                     | GlmFamily.Tweedie pw, _ -> Array.init n (fun i -> w[i] * Elementary.pow s.Mu[i] (2.0 - pw))
                     | GlmFamily.Gamma, GlmLink.Log -> Array.copy w
+                    | GlmFamily.NegativeBinomial(Some theta), _ ->
+                        Array.init n (fun i -> w[i] * negativeBinomialWeight theta dmu[i] s.Mu[i])
                     | _ -> Array.init n (fun i -> w[i] * (dmu[i] * dmu[i] / variance family s.Mu[i]))
 
                 observe iteration ww
@@ -886,10 +972,10 @@ module Glm =
 
     /// `2¹⁰`: a count below it is summed a term per unit, as it always was, so its answers keep their
     /// bits; from it the sum is its closed form, whose work does not grow with the count. The closed form
-    /// is within 18, 20 and 14 units of `2⁻⁵³` of the three sums (ψ, ψ′, ln Γ), a first-order worst case
-    /// over its roundings; the largest measured, over 2400000 drawn points, are 9.9, 9.8 and 5.2. The
-    /// finite sum's rounding grows with the count (measured at counts in `[2¹⁰, 2¹¹)`: up to 59, 265 and
-    /// 33 units), so the threshold is as low as it can be while every count an answer was recorded at, 829
+    /// is within 18 and 20 units of `2⁻⁵³` of the two sums (ψ, ψ′), a first-order worst case over its
+    /// roundings; the largest measured, over 2400000 drawn points, are 9.9 and 9.8. `gammaLnRemainder`,
+    /// which stands for the third from the threshold, is within 20, measured 6.0 over 300000. The finite
+    /// sum's rounding grows with the count (measured at counts in `[2¹⁰, 2¹¹)`: up to 59 and 265 units), so the threshold is as low as it can be while every count an answer was recorded at, 829
     /// the largest, stays below it.
     let internal countSumClosedFrom = 1024.0
 
@@ -978,19 +1064,6 @@ module Glm =
         q * (1.0 + 0.5 / x + 0.5 / b)
         + (zx * horner trigammaSeries zx / x - zb * horner trigammaSeries zb / b)
 
-    /// `ln Γ(x + d) − ln Γ(x)` for `x ≥ 16` and `d > 0`: `(b − ½)·ln(1 + d/x) + d·(ln x − 1) + J(b) −
-    /// J(x)`, where `(b − ½)·ln b − (x − ½)·ln x` is `(b − ½)·ln(b/x) + d·ln x`, so the two Stirling
-    /// terms are never subtracted; both leading terms are positive, since `ln x > 1`. Infinite once
-    /// the difference itself passes the largest float, near `y = 2.6·10³⁰⁵`.
-    let private gammaLnTail (x: float) (d: float) : float =
-        let b = x + d
-        let zx = inverseSquare x
-        let zb = inverseSquare b
-
-        (b - 0.5) * lnOnePlus (d / x)
-        + d * (Elementary.ln x - 1.0)
-        + (horner gammaLnSeries zb / b - horner gammaLnSeries zx / x)
-
     /// `ψ(θ + y) − ψ(θ) = Σ_{k<y} 1/(θ + k)`.
     let internal digammaCountSum (theta: float) (y: float) : float =
         countSum (fun v -> 1.0 / v) digammaTail theta y
@@ -999,15 +1072,25 @@ module Glm =
     let internal trigammaCountSum (theta: float) (y: float) : float =
         countSum (fun v -> 1.0 / (v * v)) trigammaTail theta y
 
-    /// `ln Γ(θ + y) − ln Γ(θ) = Σ_{k<y} ln(θ + k)`.
-    let internal gammaLnCountSum (theta: float) (y: float) : float =
-        countSum Elementary.ln gammaLnTail theta y
+    /// `ln Γ(θ + y) − ln Γ(θ) + θ·ln θ − (θ + y)·ln(θ + y) + y − 16` for a count `y` from
+    /// `countSumClosedFrom`: what the θ log-likelihood keeps of a large count once the terms that hold only the
+    /// count are left out (D1000018.1). With `x = θ + 16` and `b = θ + y` it is
+    /// `Σ_{k<16} ln((θ + k)/x) − θ·ln(1 + 16/θ) − ½·ln(1 + (y − 16)/x) + J(b) − J(x)`, `J` the series: every
+    /// term is negative, so none is lost to another, and it is below 400 in size at any count, where
+    /// `ln Γ(θ + y) − ln Γ(θ)` grows as `y·ln y`.
+    let internal gammaLnRemainder (theta: float) (y: float) : float =
+        let x = theta + countShift
+        let b = theta + y
+
+        finiteSum (fun v -> Elementary.ln (v / x)) theta countShift
+        - theta * lnOnePlus (countShift / theta)
+        - 0.5 * lnOnePlus ((y - countShift) / x)
+        - (horner gammaLnSeries (inverseSquare x) / x
+           - horner gammaLnSeries (inverseSquare b) / b)
 
     /// The finite sums themselves at any count, for measuring them against the closed form.
-    let internal finiteCountSums (theta: float) (y: float) : float * float * float =
-        finiteSum (fun v -> 1.0 / v) theta y,
-        finiteSum (fun v -> 1.0 / (v * v)) theta y,
-        finiteSum Elementary.ln theta y
+    let internal finiteCountSums (theta: float) (y: float) : float * float =
+        finiteSum (fun v -> 1.0 / v) theta y, finiteSum (fun v -> 1.0 / (v * v)) theta y
 
     /// The θ score `Σ w·(ψ(θ + y) − ψ(θ) + ln θ + 1 − ln(θ + μ) − (y + θ)/(μ + θ))` and the observed
     /// information `Σ w·(ψ′(θ) − ψ′(θ + y) − 1/θ + 2/(μ + θ) − (y + θ)/(μ + θ)²)` over the rows of positive
@@ -1100,9 +1183,11 @@ module Glm =
                 | _ -> Ok(s.State, snd (thetaScoreInfo ya w mu s.State))
             | Error(_: SolverError<float, unit>) -> Error(LinAlgError.ThetaNotConverged alternation)
 
-    /// The negative binomial log-likelihood at θ and the means, without its `−Σ w·ln Γ(y + 1)` term, which
-    /// no comparison between alternations reads: `Σ w·(Σ_{k<y} ln(θ + k) + θ·ln θ + y·ln(μ + [y = 0]) −
-    /// (θ + y)·ln(θ + μ))` over the rows of positive weight, in row order.
+    /// The negative binomial log-likelihood at θ and the means, without the terms that hold only the counts,
+    /// which no comparison between alternations reads: `Σ w·(Σ_{k<y} ln(θ + k) + θ·ln θ + y·ln(μ + [y = 0]) −
+    /// (θ + y)·ln(θ + μ))` over the rows of positive weight, in row order. From `countSumClosedFrom` those
+    /// terms are of size `y·ln y` and their sum's change is lost in their rounding, so a row there is the same
+    /// quantity less `y·ln y − y + 16`: `gammaLnRemainder` less half the unit deviance (D1000018.1).
     let private thetaLogLik (ya: float[]) (w: float[]) (mu: float[]) (theta: float) : float =
         let mutable acc = 0.0
         let lnTheta = Elementary.ln theta
@@ -1110,13 +1195,17 @@ module Glm =
         for i in 0 .. ya.Length - 1 do
             if w[i] > 0.0 then
                 let y = ya[i]
-                let mz = if y = 0.0 then mu[i] + 1.0 else mu[i]
 
-                acc <-
-                    acc
-                    + w[i]
-                      * (gammaLnCountSum theta y + theta * lnTheta + y * Elementary.ln mz
-                         - (theta + y) * Elementary.ln (theta + mu[i]))
+                let row =
+                    if y < countSumClosedFrom then
+                        let mz = if y = 0.0 then mu[i] + 1.0 else mu[i]
+
+                        finiteSum Elementary.ln theta y + theta * lnTheta + y * Elementary.ln mz
+                        - (theta + y) * Elementary.ln (theta + mu[i])
+                    else
+                        gammaLnRemainder theta y - negativeBinomialHalfDeviance theta y mu[i]
+
+                acc <- acc + w[i] * row
 
         acc
 
@@ -1128,8 +1217,8 @@ module Glm =
     /// which the score resolves only to a relative `1e-10` or so at θ in the hundreds), at most `MaxIter`
     /// of them. The coefficients are the last alternation's, fitted at
     /// the θ before its re-estimate; `Theta` is the re-estimate and `ThetaStdError` `1/√I` at it. A
-    /// change that is not finite, as where the log-likelihood passes the float range, is refused
-    /// `ThetaNotConverged` at that alternation rather than read as settled.
+    /// change that is not finite is refused `ThetaNotConverged` at that alternation rather than read as
+    /// settled.
     let private fitNegativeBinomial
         (observe: int -> float[] -> unit)
         (link: GlmLink)
@@ -1162,8 +1251,8 @@ module Glm =
                     let change = abs (lm0 - lm) / d1 + abs step / max 1.0 theta
 
                     if not (finite change) then
-                        // A log-likelihood past the float range (a count near 2.6·10³⁰⁵ or above) has no
-                        // change to read, and a change that is not a number would compare as settled.
+                        // Weights may carry the log-likelihood past the float range; the change is then not
+                        // a number, and would compare as settled.
                         Error(LinAlgError.ThetaNotConverged k)
                     elif not (change > control.Tol) then
                         let se =
@@ -1245,8 +1334,8 @@ module Glm =
     /// `QRAccumulator.addRows` into an empty accumulator and `LeastSquares.ofAccumulator`, byte for byte
     /// — and reports one iteration. Every other admitted pair (`admitted`) iterates from `η₀ = g(μ₀)`
     /// (`μ₀` per family: `y + 0.1` for Poisson, `(w·y + 0.5)/(w + 1)` for the binomials, `y` with `1/6`
-    /// for a zero under the negative binomial, `y` with `0.1` for a zero under Tweedie, `y` otherwise),
-    /// solving for `z = (η − offset) + (y − μ)/(dμ/dη)` under working weights `w·(dμ/dη)²/V(μ)`. Each
+    /// for a zero under the negative binomial, or `2⁻²³` of the largest count where that is more, `y` with
+    /// `0.1` for a zero under Tweedie, `y` otherwise), solving for `z = (η − offset) + (y − μ)/(dμ/dη)` under working weights `w·(dμ/dη)²/V(μ)`. Each
     /// halves a step at most ten times on a mean out of range or a deviance rise the stopping rule
     /// would see (`(dev − dev_prev) / (|dev| + 0.1) ≥ tol`, from the second iteration), and stops when
     /// `|dev − dev_prev| / (|dev| + 0.1) < tol`. `NegativeBinomial None` alternates with θ (D58 item 8).
