@@ -293,90 +293,105 @@ type internal WireMove =
       Doc: string
       What: string }
 
-/// The structural tokens of a canonical document. A member is named by its PATH, and a path
+/// One token of a canonical document. A path is its steps from the root, `.name`, `[]` and `{tag}`, kept
+/// apart so that whether one path lies beneath another is never read from a name.
+type internal WireToken =
+    | Tag of path: string list * tag: string
+    | Member of path: string list
+    | Value of path: string list * rendering: string
+    | Unparsed
+
+/// The tokens of a canonical document. A member is named by its PATH, and a path
 /// passes through every `$type` it meets, so `{project}.columns` and `{project}.cols` are
 /// different members and a rename reads as one removed and one added. Scalars carry their
 /// rendering, so the same structure rendered to different bytes is visible too.
-let internal tokensOf (canonical: string) : Set<string> =
-    let acc = Collections.Generic.HashSet<string>()
-
-    let rec walk (path: string) (v: JVal) =
+let internal tokensOf (canonical: string) : Set<WireToken> =
+    let rec walk (path: string list) (v: JVal) : WireToken list =
         match v with
         | JObj members ->
-            let here =
-                match members |> List.tryFind (fun (k, _) -> k = "$type") with
-                | Some(_, JStr tag) ->
-                    acc.Add(sprintf "tag %s %s" path tag) |> ignore
-                    path + "{" + tag + "}"
-                | _ -> path
+            let tag =
+                members
+                |> List.tryPick (fun (k, v) ->
+                    match v with
+                    | JStr tag when k = "$type" -> Some tag
+                    | _ -> None)
 
-            for k, child in members do
-                if k <> "$type" then
-                    acc.Add(sprintf "member %s.%s" here k) |> ignore
-                    walk (here + "." + k) child
-        | JArr items ->
-            for x in items do
-                walk (path + "[]") x
-        | scalar ->
-            acc.Add(sprintf "value %s %s" path (Canonical.write Rendering.CrossHost scalar))
-            |> ignore
+            let here =
+                match tag with
+                | Some tag -> path @ [ "{" + tag + "}" ]
+                | None -> path
+
+            [ match tag with
+              | Some tag -> yield Tag(path, tag)
+              | None -> ()
+              for k, child in members do
+                  if k <> "$type" then
+                      let at = here @ [ "." + k ]
+                      yield Member at
+                      yield! walk at child ]
+        | JArr items -> items |> List.collect (walk (path @ [ "[]" ]))
+        | scalar -> [ Value(path, Canonical.write Rendering.CrossHost scalar) ]
 
     match Json.parse canonical with
-    | Ok v -> walk "$" v
-    | Error _ -> acc.Add("unparsed") |> ignore
+    | Ok v -> walk [ "$" ] v |> Set.ofList
+    | Error _ -> Set.singleton Unparsed
 
-    Set.ofSeq acc
-
-/// Classify one document that exists on both sides.
+/// Classify one document that exists on both sides. The answer is empty only where nothing differs.
 let internal classifyDoc (before: WireDoc) (after: WireDoc) : WireMove list =
     if before.Hash = after.Hash && before.Canonical = after.Canonical then
         []
     else
         let b = tokensOf before.Canonical
         let a = tokensOf after.Canonical
-        let removed = Set.difference b a
-        let added = Set.difference a b
-
-        let structural (t: string) =
-            t.StartsWith "member " || t.StartsWith "tag "
+        let removed = Set.difference b a |> Set.toList
+        let added = Set.difference a b |> Set.toList
 
         let move cls what =
             { Class = cls
               Doc = after.Name
               What = what }
 
-        let removedStructure = removed |> Set.filter structural |> Set.toList
-        let addedStructure = added |> Set.filter structural |> Set.toList
+        let text = String.concat ""
 
-        let valueMoved =
-            removed |> Set.exists (structural >> not)
-            || added |> Set.exists (structural >> not)
+        let structure cls discriminator name tokens =
+            tokens
+            |> List.choose (function
+                | Tag(path, tag) -> Some(move cls (sprintf "discriminator %s: %s %s" discriminator (text path) tag))
+                | Member path -> Some(move cls (sprintf "member %s: %s" name (text path)))
+                | Value _
+                | Unparsed -> None)
 
-        [ for t in removedStructure do
-              yield
-                  move
-                      Breaking
-                      (if t.StartsWith "tag " then
-                           "discriminator changed: " + t.Substring 4
-                       else
-                           "member removed or renamed: " + t.Substring 7)
-          for t in addedStructure do
-              yield
-                  move
-                      Additive
-                      (if t.StartsWith "tag " then
-                           "discriminator added: " + t.Substring 4
-                       else
-                           "member added: " + t.Substring 7)
-          // A scalar re-rendered, where the structure did NOT explain it. A member that merely
-          // appeared brings its own value token, which is not a second move.
-          if valueMoved && List.isEmpty removedStructure then
-              let unexplained = removed |> Set.filter (structural >> not) |> Set.toList
+        // The values the structure of the same side does not explain: a member that merely appeared brings its own
+        // value token, which is not a second move. A new discriminator needs no reading of its own, because every value
+        // beneath it is beneath a member that is new with it.
+        let unexplained sign tokens =
+            let members =
+                tokens
+                |> List.choose (function
+                    | Member path -> Some path
+                    | _ -> None)
 
-              if not (List.isEmpty unexplained) then
-                  yield move Breaking ("a value renders differently: " + String.concat "; " unexplained)
-          if List.isEmpty removedStructure && List.isEmpty addedStructure && not valueMoved then
-              yield move Breaking "the same structure is emitted as different bytes" ]
+            tokens
+            |> List.choose (function
+                | Value(path, _) when members |> List.exists (fun m -> List.truncate m.Length path = m) -> None
+                | Value(path, rendering) -> Some(sprintf "%s %s %s" sign (text path) rendering)
+                | Unparsed -> Some(sign + " a document that is not JSON")
+                | Tag _
+                | Member _ -> None)
+
+        // A value that is only added is breaking too. The tokens are a set, so where a value that changed still
+        // stands elsewhere in the document only the new one shows, and that cannot be told from an addition.
+        let moves =
+            [ yield! structure Breaking "changed" "removed or renamed" removed
+              yield! structure Additive "added" "added" added
+              match unexplained "-" removed @ unexplained "+" added with
+              | [] -> ()
+              | values -> yield move Breaking ("a value renders differently: " + String.concat "; " values) ]
+
+        if List.isEmpty moves then
+            [ move Breaking "the same structure is emitted as different bytes" ]
+        else
+            moves
 
 /// Classify a package's drift from `before` to `after`.
 ///
@@ -798,4 +813,78 @@ let tests =
                   ))
                   (Some Breaking)
                   "identical structure emitted as different bytes is breaking — the hash sees what canonical form hides"
+          }
+
+          test "a value that is only added is a BREAKING move: an addition cannot be told from a change" {
+              let d canonical =
+                  { Name = "d"
+                    Hash = "sha256:" + canonical
+                    Canonical = canonical }
+
+              let moves before after = classifyDoc (d before) (d after)
+
+              let missed =
+                  [ for before, after, says in
+                        [ "[1]", "[1,2]", "$[] 2"
+                          // The tokens are a set, so the value still there once hides the one that changed.
+                          """[{"a":1},{"a":1}]""", """[{"a":1},{"a":2}]""", "$[].a 2"
+                          // Structure added elsewhere does not explain it, nor a member whose name begins its own.
+                          """[{"a":1},{"a":1}]""", """[{"a":1},{"a":2,"b":3}]""", "$[].a 2"
+                          """[{"a b":1},{"a b":1}]""", """[{"a b":1},{"a b":2,"a":3}]""", "$[].a b 2"
+                          """[{"a.b":1},{"a.b":1}]""", """[{"a.b":1},{"a.b":2,"a":3}]""", "$[].a.b 2" ] do
+                        let breaking =
+                            moves before after
+                            |> List.filter (fun m -> m.Class = Breaking)
+                            |> List.map _.What
+
+                        if not (breaking |> List.exists (fun what -> what.Contains says)) then
+                            yield sprintf "%s to %s: %A" before after breaking ]
+
+              Expect.equal missed [] "each added value is reported, and named"
+
+              for before, after in
+                  [ """{"a":1}""", """{"a":1,"b":2}"""
+                    """{"a":1}""", """{"a":1,"b":{"c":[2,3]}}"""
+                    """[{"$type":"x"}]""", """[{"$type":"x"},{"$type":"y","n":1}]""" ] do
+                  let found = moves before after
+
+                  Expect.isTrue
+                      (not (List.isEmpty found) && found |> List.forall (fun m -> m.Class = Additive))
+                      (sprintf "%s to %s: values that arrive with a new member are explained by it" before after)
+          }
+
+          test "two documents that differ always have a move" {
+              let documents =
+                  [ "!unparsed"
+                    "[]"
+                    "[1]"
+                    "[1,2]"
+                    "[2,1]"
+                    "[1,1]"
+                    "{}"
+                    """{"a":1}"""
+                    """{"a":2}"""
+                    """{"a":1,"b":1}"""
+                    """{"a":{"b":1}}"""
+                    """{"$type":"x","a":1}"""
+                    """[{"a":1}]"""
+                    """[{"a":1},{"a":1}]"""
+                    """[{"a":1},{"a":2}]"""
+                    """[{"a":2,"b":1},{"a":1}]"""
+                    """[{"$type":"x","a":1},{"$type":"y","a":1}]""" ]
+
+              for before in documents do
+                  for after in documents do
+                      for sameHash in [ true; false ] do
+                          if before <> after || not sameHash then
+                              let moves =
+                                  classifyDoc
+                                      { Name = "d"
+                                        Hash = "before"
+                                        Canonical = before }
+                                      { Name = "d"
+                                        Hash = (if sameHash then "before" else "after")
+                                        Canonical = after }
+
+                              Expect.isNonEmpty moves (sprintf "%s to %s" before after)
           } ]
