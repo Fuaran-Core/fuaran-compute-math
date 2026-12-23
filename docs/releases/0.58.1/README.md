@@ -1,4 +1,4 @@
-## 0.58.1 — DRAFT
+## 0.58.1 — released 2026-12-23 as `v0.58.1`
 
 The slot opened by Phase 18, the first change after `v0.58.0`. A negative binomial fit at large counts now answers
 where it was refused by chance ([`D1000018.1`](../../decisions/D1000018.1.md)). A fit of any family now stops only near
