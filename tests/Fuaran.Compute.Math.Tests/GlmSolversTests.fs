@@ -1330,3 +1330,124 @@ let stoppingReferenceTests =
                           let at = (g.Coefficients |> List.map Option.get |> List.head) / sqrt scale
                           Expect.isLessThan (abs (at - 1.3)) 0.2 (sprintf "%A at %g: %g" family scale at)
                       | Error e -> failtestf "%A at %g: refused %A" family scale e ]
+
+// ============================================================================
+//  Pearson's statistic where a square or a variance leaves the float range
+//  and the statistic does not (D1000022.1).
+// ============================================================================
+
+[<Tests>]
+let pearsonStatisticTests =
+    let doubles k = Math.ScaleB(1.0, k)
+
+    // Twelve rows under a design of an intercept and a slope, near enough to every family's mean model.
+    let response = [| 2.0; 3.0; 5.0; 4.0; 7.0; 8.0; 8.0; 11.0; 9.0; 13.0; 12.0; 15.0 |]
+
+    let fitAt (family: GlmFamily) (link: GlmLink) (k: int) =
+        match
+            Glm.fit
+                family
+                link
+                (GlmControl.create 200 1e-12).Value
+                (Matrix.init 12 2 (fun i j -> if j = 0 then 1.0 else float (i + 1)))
+                (Vector.adopt (response |> Array.map ((*) (doubles k))))
+                (Vector.init 12 (fun i -> if i % 3 = 0 then 2.0 else 1.0))
+                (Vector.init 12 (fun _ -> 0.0))
+        with
+        | Ok g -> g
+        | Error e -> failtestf "%A under %A at 2^%d: refused %A" family link k e
+
+    testList
+        "Pearson's statistic at the ends of the float range"
+        [ testCase "a row's term is within its bound of the reference, and keeps its bits where nothing left the range"
+          <| fun () ->
+              let mutable points = 0
+              let mutable rearranged = Set.empty<string>
+
+              for l in File.ReadAllLines(glmReference "pearson-terms.txt") do
+                  if not (l.StartsWith "#") then
+                      let name = (l.Split ' ')[0]
+                      let r = (l.Split ' ')[1..] |> Array.map fromHex
+                      let p, w, y, mu, reference = r[0], r[1], r[2], r[3], r[4]
+
+                      let family, link =
+                          match name with
+                          | "gamma-log" -> GlmFamily.Gamma, GlmLink.Log
+                          | "tweedie" -> GlmFamily.Tweedie p, GlmLink.Log
+                          | name -> family name None, GlmLink.Identity
+
+                      let term = Glm.pearsonTerm family link w y mu
+                      let d = y - mu
+                      let square, variance = d * d, Glm.variance family mu
+
+                      let plain =
+                          if name = "gamma-log" then
+                              w * (d / mu * (d / mu))
+                          else
+                              w * (square / variance)
+
+                      let inside (v: float) = Double.IsNormal v
+
+                      if
+                          name = "gamma-log"
+                          || (inside square && inside variance && inside (square / variance))
+                      then
+                          Expect.equal (hex term) (hex plain) (sprintf "%s: the plain spelling's bits" l)
+                      else
+                          rearranged <- rearranged.Add name
+
+                      Expect.isLessThanOrEqual (abs (term - reference) / reference / unit53) 16.0 l
+                      points <- points + 1
+
+              Expect.equal points 132 "every point is read"
+
+              Expect.equal
+                  rearranged
+                  (Set.ofList [ "gamma"; "quasiPoisson"; "quasiBinomial"; "inverseGaussian"; "tweedie" ])
+                  "every family has points with an intermediate outside the range"
+
+          testCase "the estimated dispersion scales as the family says, however large or small the response"
+          <| fun () ->
+              // With the response in units of 2ᵏ the same fit has the same means in those units, so φ is multiplied by
+              // 2^(k(2 − p)), where V(μ) = μᵖ. The expected value is the panel's own in units of 2 to the first of the
+              // powers, where every square is well inside the range. Before, quasi-Poisson's was infinite at all the
+              // others, and Tweedie's infinite, zero or not a number. Gamma's under the log link never left the range.
+              for family, link, power, first, scales in
+                  [ GlmFamily.QuasiPoisson, GlmLink.Log, 1.0, 100, [ 512; 600; 900; 1000 ]
+                    GlmFamily.QuasiPoisson, GlmLink.Identity, 1.0, 100, [ 520; 600; 900; 1000 ]
+                    GlmFamily.QuasiPoisson, GlmLink.Sqrt, 1.0, 100, [ 520; 600; 900; 1000 ]
+                    GlmFamily.Tweedie 1.5, GlmLink.Log, 1.5, 100, [ 520; 680; 1000 ]
+                    GlmFamily.Tweedie 1.5, GlmLink.Log, 1.5, -300, [ -600; -680; -900 ]
+                    GlmFamily.Tweedie 2.5, GlmLink.Log, 2.5, 100, [ 520 ]
+                    GlmFamily.Tweedie 2.5, GlmLink.Log, 2.5, -300, [ -520; -600 ]
+                    GlmFamily.Gamma, GlmLink.Log, 2.0, 100, [ 600; 1000; -600; -1000 ] ] do
+                  let own = (fitAt family link first).Dispersion.Value
+
+                  for k in scales do
+                      let expected = own * doubles (int (float (k - first) * (2.0 - power)))
+                      let actual = (fitAt family link k).Dispersion.Value
+
+                      Expect.isTrue
+                          (abs (actual / expected - 1.0) <= 1e-10)
+                          (sprintf "%A under %A at 2^%d: %.17g, expected %.17g" family link k actual expected)
+
+          testCase "a statistic past the largest float is divided by its degrees of freedom term by term"
+          <| fun () ->
+              // One count of m and eleven of zero under an intercept: the mean is m/12, Pearson's statistic 11·m and φ
+              // exactly m. At m = 2¹⁰²¹ the statistic, and the first row's term alone, are past the largest float.
+              match
+                  Glm.fit
+                      GlmFamily.QuasiPoisson
+                      GlmLink.Sqrt
+                      (GlmControl.create 200 1e-12).Value
+                      (Matrix.init 12 1 (fun _ _ -> 1.0))
+                      (Vector.init 12 (fun i -> if i = 0 then doubles 1021 else 0.0))
+                      (Vector.init 12 (fun _ -> 1.0))
+                      (Vector.init 12 (fun _ -> 0.0))
+              with
+              | Ok g -> Expect.isLessThan (abs (g.Dispersion.Value / doubles 1021 - 1.0)) 1e-10 "φ"
+              | Error e -> failtestf "refused %A" e
+
+          testCase "a Gaussian dispersion past the largest float is infinite, as its true value is"
+          <| fun () ->
+              Expect.equal (fitAt GlmFamily.Gaussian GlmLink.Identity 600).Dispersion (Some infinity) "φ is near 2^1200" ]

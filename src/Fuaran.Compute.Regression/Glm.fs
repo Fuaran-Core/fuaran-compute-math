@@ -345,6 +345,42 @@ module Glm =
         let v = variance family mu
         if finite d2 then d2 / v else dmu / v * dmu
 
+    /// The smallest float of full precision, `2⁻¹⁰²²`.
+    let private minNormal = 2.2250738585072014e-308
+
+    /// A row's term of Pearson's statistic, `w·(y − μ)²/V(μ)`; under Gamma with the log link the square is that of
+    /// the working residual `(y − μ)/μ`. Where the square, the variance or their quotient passes the largest float,
+    /// or loses digits below `minNormal`, the term need not, and is formed as `(√w·r)²`, `r = (y − μ)/√V(μ)`. The root
+    /// is not taken of `V(μ)` but divided by in parts that all shrink the residual or all grow it, so every quotient on
+    /// the way to `r` is in the range where `r` is. Elsewhere the spelling, and so the bits, are the plain ones.
+    let internal pearsonTerm (family: GlmFamily) (link: GlmLink) (w: float) (y: float) (mu: float) : float =
+        let full (v: float) = finite v && v >= minNormal
+        let d = y - mu
+
+        let square, v =
+            match family, link with
+            | GlmFamily.Gamma, GlmLink.Log -> d / mu * (d / mu), 1.0
+            | _ -> d * d, variance family mu
+
+        let q = square / v
+
+        if full square && full v && full q then
+            w * q
+        else
+            let r =
+                match family with
+                | GlmFamily.Gamma -> d / mu
+                | GlmFamily.QuasiPoisson -> d / sqrt mu
+                | GlmFamily.Tweedie p ->
+                    let fourth = Elementary.pow mu (0.25 * p)
+                    d / fourth / fourth
+                | GlmFamily.QuasiBinomial -> d / sqrt mu / sqrt (1.0 - mu)
+                | GlmFamily.InverseGaussian -> d / mu / sqrt mu
+                | _ -> d / sqrt v
+
+            let root = sqrt w * r
+            root * root
+
     /// Whether the family's mean must be positive.
     let private positiveMean (family: GlmFamily) : bool =
         match family with
@@ -1012,40 +1048,35 @@ module Glm =
         let dispersion (mu: float[]) (dev: float) (ls: LeastSquaresFit) : float option =
             let df = max 0 (ls.Count - ls.Rank)
 
-            // Pearson's statistic over the rows of positive weight, in row order, from `+0`, over
-            // the residual degrees of freedom; null where those are zero.
-            let pearson (term: int -> float) =
-                if df > 0 then
+            // Pearson's statistic over the rows of positive weight, in row order, from `+0`, over the residual
+            // degrees of freedom; null where those are zero. Where the sum passes the largest float the quotient
+            // need not, and is summed with the weights divided instead.
+            let pearson () =
+                let sum (over: float) =
                     let mutable acc = 0.0
 
                     for i in 0 .. n - 1 do
                         if w[i] > 0.0 then
-                            acc <- acc + term i
+                            acc <- acc + pearsonTerm family link (w[i] / over) ya[i] mu[i]
 
-                    Some(acc / float df)
+                    acc
+
+                if df > 0 then
+                    let total = sum 1.0
+                    Some(if finite total then total / float df else sum (float df))
                 else
                     None
-
-            // `w·(y − μ)²/V(μ)`, `V` the variance function.
-            let pearsonTerm (v: float -> float) (i: int) =
-                let d = ya[i] - mu[i]
-                w[i] * (d * d / v mu[i])
 
             match family with
             | GlmFamily.Poisson
             | GlmFamily.Binomial
             | GlmFamily.NegativeBinomial _ -> Some 1.0
             | GlmFamily.Gaussian -> if df > 0 then Some(dev / float df) else None
-            | GlmFamily.Gamma when link = GlmLink.Log ->
-                // Σ w·r², r = (y − μ)/μ the working residual of the log link.
-                pearson (fun i ->
-                    let r = (ya[i] - mu[i]) / mu[i]
-                    w[i] * (r * r))
-            | GlmFamily.Gamma -> pearson (pearsonTerm (fun m -> m * m))
-            | GlmFamily.QuasiPoisson -> pearson (pearsonTerm id)
-            | GlmFamily.Tweedie pw -> pearson (pearsonTerm (fun m -> Elementary.pow m pw))
-            | GlmFamily.QuasiBinomial -> pearson (pearsonTerm (fun m -> m * (1.0 - m)))
-            | GlmFamily.InverseGaussian -> pearson (pearsonTerm (fun m -> m * m * m))
+            | GlmFamily.Gamma
+            | GlmFamily.QuasiPoisson
+            | GlmFamily.Tweedie _
+            | GlmFamily.QuasiBinomial
+            | GlmFamily.InverseGaussian -> pearson ()
 
         let finish (beta: float option[]) (eta: float[]) (mu: float[]) (dev: float) (iterations: int) (ww: float[]) ls =
             let phi = dispersion mu dev ls
