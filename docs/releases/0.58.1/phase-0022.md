@@ -78,6 +78,7 @@ refusal: `authored-negative-binomial-underdispersed` under three iterations is `
 having settled, and was `ThetaNotConverged 0`; under the other controls it is as it was. One card, `GlmControl.create`, changes its text, to say what the tolerance means. The card of `Glm.fit` is in the wire
 record and keeps its bytes. It still offers a looser tolerance as a remedy for `NotConverged`; that now helps only
 where the deviance is what holds the fit back, and a higher cap is the remedy to try first.
+(Note, 2026-12-23: Phase 24, in this same version, corrects that card: [its entry](phase-0024.md).)
 
 **What it still cannot do.** The panel of ten rows that Phase 18 reported is refused at any practical cap: at `10³⁰` it needs
 about 12000 iterations. The panel of thirteen rows answers after 293 to 775. The negative binomial under the identity link

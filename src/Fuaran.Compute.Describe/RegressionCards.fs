@@ -163,7 +163,7 @@ module internal RegressionCards =
           refusal
               "NotConverged"
               "the iteration settles within the control's cap"
-              "raise the cap or loosen the tolerance"
+              "raise the cap; the refusal names the iteration it reached"
           refusal "ThetaNotConverged" "the estimate of theta settles" "state theta rather than estimating it" ]
 
     let private glmFit =
