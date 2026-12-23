@@ -744,7 +744,7 @@ let tests =
 
                   if not (List.isEmpty failures) then
                       failtestf
-                          "the canonical bytes moved and their wire baseline did not:\n%s\n       Remedy: if the move is intended, regenerate with `CORE_APPROVE_WIRE=1 dotnet run --project tests/Fuaran.Compute.Math.Tests`, which writes the class into the baseline's header; stage the baselines BY NAME and state that class in the commit (STABILITY.md, \"The wire surface\")."
+                          "the canonical bytes moved and their wire baseline did not:\n%s\n       Remedy: if the move is intended, regenerate with `CORE_APPROVE_WIRE=1 dotnet run --project tests/Fuaran.Compute.Math.Tests`, which writes the class into the baseline's header; stage the baselines BY NAME and state that class in the commit (STABILITY.md, \"Public-surface baselines\")."
                           (String.concat "\n" failures)
 
                   let orphans =
