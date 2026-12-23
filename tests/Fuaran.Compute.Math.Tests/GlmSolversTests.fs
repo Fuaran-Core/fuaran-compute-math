@@ -1249,6 +1249,27 @@ let stoppingReferenceTests =
                       | Error(LinAlgError.NotConverged k) when k <= cap -> ()
                       | other -> failtestf "%A at %d: %A" family cap (other |> Result.map (fun g -> g.Iterations))
 
+          testCase "a point the iteration cannot leave is no answer where the deviance curves down from it"
+          <| fun () ->
+              // The deviance (5 − eᵇ)² + (5 − e⁻ᵇ)² is even, so the start gives b = 0 and every step is zero there. Its
+              // second derivative at 0 is −12: that is a crest, and the estimates are near b = ±1.6.
+              let fit (y: float) =
+                  Glm.fit
+                      GlmFamily.Gaussian
+                      GlmLink.Log
+                      GlmControl.defaults
+                      (Matrix.init 2 1 (fun i _ -> if i = 0 then 1.0 else -1.0))
+                      (Vector.adopt [| y; y |])
+                      (Vector.adopt [| 1.0; 1.0 |])
+                      (Vector.adopt [| 0.0; 0.0 |])
+
+              Expect.equal (fit 5.0 |> Result.map ignore) (Error(LinAlgError.NotConverged 25)) "the crest"
+
+              match fit 1.5 with
+              | Ok g ->
+                  Expect.isLessThan (abs g.Coefficients[0].Value) 1e-12 "below y = 2 the same point is the estimate"
+              | Error e -> failtestf "refused %A" e
+
           testCase "counts their means nearly reproduce are answered, and with θ estimated refused for θ"
           <| fun () ->
               // Poisson's own deviance lost its difference here, and the fit was refused NotConverged by chance.

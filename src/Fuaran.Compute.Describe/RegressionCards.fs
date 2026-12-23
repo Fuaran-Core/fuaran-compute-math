@@ -162,8 +162,8 @@ module internal RegressionCards =
               "start nearer a solution or choose another link"
           refusal
               "NotConverged"
-              "the iteration comes within a fifth of a standard error of an estimate inside the control's cap"
-              "raise the cap; a fit still refused under a much larger one may have no finite estimate"
+              "the iteration settles within the control's cap"
+              "raise the cap or loosen the tolerance"
           refusal "ThetaNotConverged" "the estimate of theta settles" "state theta rather than estimating it" ]
 
     let private glmFit =
@@ -551,8 +551,7 @@ module internal RegressionCards =
                     Warnings = [ "A fit that stopped near the control's cap may be close to not converging." ] }
                 [ "Gaussian under the identity link is one weighted least-squares solve; every other pair iterates under the control."
                   "An aliased column is reported, never given a coefficient."
-                  "A coefficient is on the linear predictor's scale: its effect on the mean goes through the inverse link."
-                  "Each coefficient is within about a fifth of its standard error of the estimate, by the likelihood's own curvature where the fit stopped, or is as near as the rounding of the linear predictor allows." ]
+                  "A coefficient is on the linear predictor's scale: its effect on the mean goes through the inverse link." ]
                 [ "Under link {link}, the fitted coefficients are in {result}, after {iterations} iterations." ]
                 [ causal
                   "that a coefficient is an effect on the mean's scale under a link that is not the identity" ] with

@@ -1270,27 +1270,30 @@ module Glm =
             let rule =
                 StoppingRule.create control.MaxIter (StoppingTest.RelativeChange(control.Tol, 0.1))
 
-            // Whether the iteration may stop where the deviance test holds (D1000022.1): the last step is at the
-            // rounding of `η`, or it was within `settledWithin` standard errors and began within as many of the
-            // estimate, as Newton's step has the distance. Under the log link no row's `η` may still be moving by one half or more: at
-            // counts with no finite maximum it falls by about one a step for ever, while the standard error grows
-            // and the step shortens against it. The first step from a seed begins at no point of the model and
-            // says nothing. With no residual degrees of freedom an estimated dispersion gives no standard error,
-            // and the deviance alone decides.
+            // Whether the iteration may stop where the deviance test holds (D1000022.1): the last step was within
+            // `settledWithin` standard errors and began within as many of the estimate, as Newton's step has the
+            // distance; or it is at the rounding of `η`, and the likelihood curves down where it began. Under the
+            // log link no row's `η` may still be moving by one half or more: at counts with no finite maximum it
+            // falls by about one a step for ever, while the standard error grows and the step shortens against it.
+            // The first step from a seed begins at no point of the model and says nothing. With no residual degrees
+            // of freedom an estimated dispersion gives no standard error, and the deviance alone decides.
             let settled (s: IrlsState) : bool =
                 match s.Step, s.Ls with
                 | Some step, Some ls when link <> GlmLink.Log || step.Widest <= 0.5 ->
                     let phi = dispersion s.Mu (deviance family ya w s.Mu) ls
 
-                    step.AtRounding
-                    || (match phi with
+                    let within bound =
+                        canonicalLink family link || newtonWithin bound family link xs ya w s.Ww ls step
+
+                    if step.AtRounding then
+                        within infinity
+                    else
+                        match phi with
                         | None -> true
                         | Some _ when seeded && iteration = 1 -> false
                         | Some phi ->
                             let bound = settledWithin * sqrt phi
-
-                            step.Length <= bound
-                            && (canonicalLink family link || newtonWithin bound family link xs ya w s.Ww ls step))
+                            step.Length <= bound && within bound
                 | _ -> false
 
             let seed =
@@ -1730,7 +1733,8 @@ module Glm =
     /// It stops when `|dev − dev_prev| / (|dev| + 0.1) < tol` and the last step was short and began near the
     /// estimate (D1000022.1): both it and the Newton step from where it began within 0.2 of a standard error,
     /// every combination of the coefficients counted; or, whatever the standard error, a step of at most
-    /// sixteen roundings of the linear predictor. Under the log link no fitted `η` may still move by one half or more. A small
+    /// sixteen roundings of the linear predictor. Either way the likelihood must curve down there: a saddle
+    /// is no answer. Under the log link no fitted `η` may still move by one half or more. A small
     /// change of deviance alone does not stop it: at large counts, and along a direction in which the
     /// likelihood is nearly flat, it comes long before the estimate. The negative binomial
     /// under the log link then solves once more, with the observed information of the rows below their
