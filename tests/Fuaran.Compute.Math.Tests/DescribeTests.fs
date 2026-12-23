@@ -569,7 +569,7 @@ module DescribeTests =
 
     // ── the specimen every member of the format is written from ──────────────────────────────────────
 
-    /// A card that reaches every member the encoder writes: both bindings' worth of identity, every
+    /// A card that reaches every member the encoder writes but `exactness`: both bindings' worth of identity, every
     /// check kind, a judgement choice, a default of every type, an admissible set, bounds of both
     /// numeric types, roles with levels, a seed, bands, a base card and an example.
     let internal specimen: MethodCard =
