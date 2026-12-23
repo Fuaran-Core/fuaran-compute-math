@@ -32,7 +32,11 @@ Against `0.58.0`, over 97200 fits to 2700 drawn panels at nine scales, under fif
 more answer and 5 no longer do; with them, 22843 and 40. Those 45 are refused for the iterations, and answer under a
 larger `MaxIter`. None is refused `Separation`. The decision record has the counts by scale.
 
-**What it still cannot do.** A fitted mean past the largest float is refused. About one fit in 250 of the panels without
-zero counts, and one in 37 of those with, needs more than fifty iterations, at large counts as at small ones. A panel
-whose estimate puts a zero count's mean above `2²⁰` times the largest count is refused `NotConverged`. The decision
-record lists these and the narrower limits.
+**What it still cannot do.** A fitted mean past the largest float is refused. About one fit in 250 of the panels
+without zero counts, and one in 37 of those with, needs more than fifty iterations, at large counts as at small ones.
+A panel whose estimate puts a zero count's mean above `2²⁰` times the largest count is refused `NotConverged`. And an
+answer can be wrong: the stopping rule reads the change of the deviance and not the step, so where the deviance is
+nearly flat a fit can stop far from its estimate. Of 63479 answers with θ given, none up to a scale of `10¹²` was more
+than 0.31 of a standard error away; at `10³⁰` and `10²⁰⁰` two panels, each with four or more zero counts in thirteen
+rows or fewer, were answered up to 46 and 8041 standard errors away at `θ = 300`. The decision record lists these and
+the narrower limits.
