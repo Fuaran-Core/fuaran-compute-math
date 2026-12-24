@@ -1665,7 +1665,8 @@ module Glm =
     /// maximum of the likelihood where that is inside the region, and is refused by `countsPath` where it is not. What
     /// `first` answers stands, but for a row without a count under the identity link. The deviance settles towards a
     /// maximum on the edge as it does towards an estimate, and short of an estimate where such a row's mean is still small:
-    /// the one is refused, and the other started again.
+    /// the one is refused. The other is started again, and what that answers stands instead where the two differ by more than
+    /// `settledWithin` standard errors, or their standard errors by a twentieth; if it answers nothing, `first` stands.
     let private countsFit
         (link: GlmLink)
         (cap: int)
@@ -1724,6 +1725,14 @@ module Glm =
                     weightedLength (Array.map2 (fun v e -> sqrt (v / e)) w eta) away
                     <= settledWithin * sqrt phi)
 
+            // Whether the standard errors of two answers are within a twentieth. A row weighs `1/μ`, so one small mean can
+            // decide them, and be far from its value while every coefficient is near.
+            let alike (f: GlmFit) (g: GlmFit) =
+                List.forall2
+                    (fun a b -> Option.map2 (fun a b -> abs (a - b) <= 0.05 * b) a b |> Option.defaultValue true)
+                    f.StdErrors
+                    g.StdErrors
+
             match first with
             | Ok _ when root || Seq.forall (fun k -> k > 0.0) c.Count -> first
             | Ok f ->
@@ -1733,13 +1742,12 @@ module Glm =
                 countsNewton 8 c 0 (kept |> Array.map (fun j -> Option.defaultValue 0.0 beta[j] / unit))
                 |> Option.map Ok
                 |> Option.defaultWith (fun () -> path (max cap 50))
-                |> Result.bind (fun (beta, _) ->
+                |> Result.map (fun (beta, _) ->
                     let beta, eta = caller beta
 
-                    if near f eta then
-                        first
-                    else
-                        again (min f.Iterations (cap - 1)) beta eta)
+                    match again (min f.Iterations (cap - 1)) beta eta with
+                    | Ok there when not (near f eta && alike f there) -> there
+                    | _ -> f)
             | Error _ ->
                 match path cap with
                 | Ok(beta, steps) when steps < cap -> caller beta ||> again steps
@@ -2388,7 +2396,7 @@ module Glm =
     ///
     /// Poisson and quasi-Poisson under `Identity` and `Sqrt` start a second time where that iteration refuses the fit
     /// (D1000027.1): at the maximum of the likelihood, which an interior path finds with no valid start, and whose steps
-    /// count as iterations. Under `Identity` with a response of zero an answer is held to that maximum too. A maximum at
+    /// count as iterations. Under `Identity` with a response of zero an answer is held to that maximum too, its standard errors with it. A maximum at
     /// which such a row's mean is zero is on the edge of the range, and no estimate: `MeanOutOfRange`, the row named.
     ///
     /// The units of the response do not change the answer (D1000026.1). Where the variance is a power of the

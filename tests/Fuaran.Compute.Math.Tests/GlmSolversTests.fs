@@ -1832,13 +1832,26 @@ let zeroCountEdgeTests =
         "Phase 27 - counts of zero under the identity and the square-root link"
         [ testCase "a panel whose maximum has every mean above zero is answered there at the default cap"
           <| fun () ->
-              // 0.58.2 refused 61 of the 112 under the identity and one of the 74 under the square root, in either family.
-              Expect.equal (inside.Force()).Length 186 "every such panel of the reference is compared"
+              // 0.58.2 refused 61 of the 113 under the identity and one of the 74 under the square root, in either family.
+              Expect.equal (inside.Force()).Length 187 "every such panel of the reference is compared"
 
               for c in inside.Force() do
                   for c in [ c; quasi 1.0 c ] do
                       agrees GlmControl.defaults 0.1 0.05 c
                       agrees tight 1e-2 1e-3 c
+
+          testCase "an answer has the standard errors of the maximum, and not only its coefficients"
+          <| fun () ->
+              // 0.58.2 was 0.04 of a standard error out here with a standard error 1.73 times its value: a zero count's mean
+              // had got to 5.0e-4 of 1.7e-4, and its row weighs `1/μ`. It answered at the tenth iteration, and at that cap
+              // a start again has one left to it.
+              let c = inside.Force() |> List.find (fun c -> c.Panel = "a mean short")
+
+              for cap in [ 10; 11; 25; 1000 ] do
+                  for scale in [ 1.0; 1e-14 ] do
+                      agrees (capped cap) 1e-3 1e-3 (quasi scale c)
+
+                  agrees (capped cap) 1e-3 1e-3 c
 
           testCase "a panel whose maximum has a mean of zero is refused at that row, however many iterations are given"
           <| fun () ->
@@ -1862,7 +1875,7 @@ let zeroCountEdgeTests =
 
                           match own, fitStopping GlmControl.defaults c with
                           | Ok _, Ok _ when Double.IsInfinity c.Dispersion -> ()
-                          | Ok _, Ok g -> below 0.2 (standardErrorsAway g c) (label c)
+                          | Ok _, Ok _ -> agrees GlmControl.defaults 0.2 0.0501 c
                           | Error a, Error b ->
                               Expect.equal b a (label c)
                               refusedAt c.AtZero (label c) (Error b)
