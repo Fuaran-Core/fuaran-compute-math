@@ -58,5 +58,6 @@ of 82 such panels, as before.
 - Under quasi-Poisson and the square-root link, where a row's mean is almost nothing beside its count, the standard errors can be
   wrong: 45% off at one panel of 1034, newly answered, with counts of `10⁷` and more, and an offset that cancels a predictor to
   `10⁻⁸` of itself. Its coefficients are near the estimate, and precision is what is lost.
-- The negative binomial under the identity link is unchanged. With θ stated as 2 it refuses 310 of the 600 lines. Its likelihood is not
-  concave there, so the same start would not prove an estimate.
+- The negative binomial under the identity link is unchanged. With θ stated as 2 it refuses 324 of the 600 lines, 204 of them
+  with an estimate, and answers 49 that have none, their maximum being on the edge. Its likelihood is not concave there, so the
+  same start would not prove an estimate (Phase 28).
