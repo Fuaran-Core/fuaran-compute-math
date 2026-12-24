@@ -12,7 +12,7 @@
     <WarnOn>3390;$(WarnOn)</WarnOn>
     <!-- What each version changed, and the class it was cut as, is the release record:
          docs/releases/<version>/, a file per change, indexed by docs/releases/README.md. -->
-    <Version>0.58.1</Version>
+    <Version>0.58.2</Version>
     <Authors>Andrew J. Willshire</Authors>
     <Company>Diametrical Ltd</Company>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>

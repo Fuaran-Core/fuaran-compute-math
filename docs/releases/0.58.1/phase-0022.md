@@ -68,6 +68,7 @@ all at more than a third of a standard error, 3100 of them at more than one. At 
 a rounding of the linear predictor, and an answer is then as near as that rounding allows. 405 drawn fits of
 `fixtures/glm-reference/stopping.json`, against 200 digits, are within 0.062 of a standard error where they answer;
 `0.58.1` was up to 181 away.
+(Note, 2026-12-24: `0.58.2` mends two of the seven, and finds a third at its estimate: [its entry](../0.58.2/phase-0026.md).)
 
 **What moves.** No law vector. In the recorded fits (`glm-bits.txt`), twenty-one lines in their deviance alone, by at most
 `2·10⁻¹⁴` of it: `beetle-logit`, `beetle-probit`, `beetle-cloglog` and `beetle-quasibinomial` (defaults and tight),

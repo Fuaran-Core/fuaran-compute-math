@@ -1078,15 +1078,23 @@ type private StoppingCase =
       Offset: float[]
       Coefficients: float[]
       StandardErrors: float[]
-      Deviance: float }
+      Deviance: float
+      Dispersion: float }
 
-/// The fits of `fixtures/glm-reference/stopping_reference.py`: standard library `decimal` at 200 digits, Newton's
-/// method on the deviance itself, nothing of `Glm`'s.
-let private stoppingCases () : StoppingCase list =
-    use doc = JsonDocument.Parse(File.ReadAllText(glmReference "stopping.json"))
+/// The fits of `stopping_reference.py` and `extreme_reference.py` in `fixtures/glm-reference/`: standard library
+/// `decimal` at 200 digits, Newton's method on the deviance itself, nothing of `Glm`'s.
+let private stoppingCases (file: string) : StoppingCase list =
+    use doc = JsonDocument.Parse(File.ReadAllText(glmReference file))
 
     let floats (e: JsonElement) =
         [| for v in e.EnumerateArray() -> v.GetDouble() |]
+
+    // One past the largest float is recorded as null.
+    let orInfinity (e: JsonElement) =
+        if e.ValueKind = JsonValueKind.Null then
+            infinity
+        else
+            e.GetDouble()
 
     [ for c in doc.RootElement.GetProperty("cases").EnumerateArray() ->
           let text (name: string) = c.GetProperty(name).GetString()
@@ -1106,7 +1114,8 @@ let private stoppingCases () : StoppingCase list =
             Offset = floats (c.GetProperty "offset")
             Coefficients = floats (c.GetProperty "coefficients")
             StandardErrors = floats (c.GetProperty "standardErrors")
-            Deviance = c.GetProperty("deviance").GetDouble() } ]
+            Deviance = orInfinity (c.GetProperty "deviance")
+            Dispersion = orInfinity (c.GetProperty "dispersion") } ]
 
 let private fitStopping (control: GlmControl) (c: StoppingCase) =
     Glm.fit c.Family c.Link control c.Design (Vector.adopt c.Response) (Vector.adopt c.Weights) (Vector.adopt c.Offset)
@@ -1127,7 +1136,7 @@ let private unitDevianceMeasured =
 
 [<Tests>]
 let stoppingReferenceTests =
-    let cases = lazy (stoppingCases ())
+    let cases = lazy (stoppingCases "stopping.json")
     let fifty = (GlmControl.create 50 1e-8).Value
     let flat, drawn = "rows", "drawn"
 
@@ -1409,26 +1418,25 @@ let pearsonStatisticTests =
           testCase "the estimated dispersion scales as the family says, however large or small the response"
           <| fun () ->
               // With the response in units of 2ᵏ the same fit has the same means in those units, so φ is multiplied by
-              // 2^(k(2 − p)), where V(μ) = μᵖ. The expected value is the panel's own in units of 2 to the first of the
-              // powers, where every square is well inside the range. Before, quasi-Poisson's was infinite at all the
-              // others, and Tweedie's infinite, zero or not a number. Gamma's under the log link never left the range.
-              for family, link, power, first, scales in
-                  [ GlmFamily.QuasiPoisson, GlmLink.Log, 1.0, 100, [ 512; 600; 900; 1000 ]
-                    GlmFamily.QuasiPoisson, GlmLink.Identity, 1.0, 100, [ 520; 600; 900; 1000 ]
-                    GlmFamily.QuasiPoisson, GlmLink.Sqrt, 1.0, 100, [ 520; 600; 900; 1000 ]
-                    GlmFamily.Tweedie 1.5, GlmLink.Log, 1.5, 100, [ 520; 680; 1000 ]
-                    GlmFamily.Tweedie 1.5, GlmLink.Log, 1.5, -300, [ -600; -680; -900 ]
-                    GlmFamily.Tweedie 2.5, GlmLink.Log, 2.5, 100, [ 520 ]
-                    GlmFamily.Tweedie 2.5, GlmLink.Log, 2.5, -300, [ -520; -600 ]
-                    GlmFamily.Gamma, GlmLink.Log, 2.0, 100, [ 600; 1000; -600; -1000 ] ] do
-                  let own = (fitAt family link first).Dispersion.Value
+              // 2^(k(2 − p)), where V(μ) = μᵖ. The expected value is the panel's own at scale one. Before 0.58.1
+              // quasi-Poisson's was infinite at all of the large ones, and Tweedie's infinite, zero or not a number.
+              // The bound is what a tolerance of 1e-12 on the deviance leaves in φ: outside 2^±128 a fit is run in
+              // other units (D1000026.1), where quasi-Poisson's start `y + 0.1` is another point.
+              for family, link, power, scales in
+                  [ GlmFamily.QuasiPoisson, GlmLink.Log, 1.0, [ -600; 512; 600; 900; 1000 ]
+                    GlmFamily.QuasiPoisson, GlmLink.Identity, 1.0, [ -600; 520; 600; 900; 1000 ]
+                    GlmFamily.QuasiPoisson, GlmLink.Sqrt, 1.0, [ -600; 520; 600; 900; 1000 ]
+                    GlmFamily.Tweedie 1.5, GlmLink.Log, 1.5, [ -600; -680; -900; 520; 680; 1000 ]
+                    GlmFamily.Tweedie 2.5, GlmLink.Log, 2.5, [ -520; -600; 520; 1000 ]
+                    GlmFamily.Gamma, GlmLink.Log, 2.0, [ 600; 1000; -600; -1000 ] ] do
+                  let own = (fitAt family link 0).Dispersion.Value
 
                   for k in scales do
-                      let expected = own * doubles (int (float (k - first) * (2.0 - power)))
+                      let expected = own * doubles (int (float k * (2.0 - power)))
                       let actual = (fitAt family link k).Dispersion.Value
 
                       Expect.isTrue
-                          (abs (actual / expected - 1.0) <= 1e-10)
+                          (abs (actual / expected - 1.0) <= 1e-8)
                           (sprintf "%A under %A at 2^%d: %.17g, expected %.17g" family link k actual expected)
 
           testCase "a statistic past the largest float is divided by its degrees of freedom term by term"
@@ -1451,3 +1459,214 @@ let pearsonStatisticTests =
           testCase "a Gaussian dispersion past the largest float is infinite, as its true value is"
           <| fun () ->
               Expect.equal (fitAt GlmFamily.Gaussian GlmLink.Identity 600).Dispersion (Some infinity) "φ is near 2^1200" ]
+
+// ============================================================================
+//  A response or a design near an end of the float range (D1000026.1).
+// ============================================================================
+
+[<Tests>]
+let extremeScaleTests =
+    let cases = lazy (stoppingCases "extremes.json")
+
+    let named (name: string) =
+        cases.Force() |> List.filter (fun c -> c.Panel = name)
+
+    let tight = (GlmControl.create 200 1e-13).Value
+
+    let label (c: StoppingCase) =
+        sprintf "%s, %A under %A at %s" c.Panel c.Family c.Link c.Scale
+
+    let near (bound: float) (actual: float) (reference: float) (what: string) =
+        if reference = 0.0 || reference = infinity then
+            Expect.equal actual reference what
+        else
+            Expect.isLessThanOrEqual
+                (abs (actual / reference - 1.0))
+                bound
+                (sprintf "%s: %g for %g" what actual reference)
+
+    /// Every number of a fit against its reference. Halving takes off the digits a deviance below the least normal
+    /// float does not have, which none of these reaches but as zero.
+    let agrees (c: StoppingCase) =
+        for control, away, bound in [ GlmControl.defaults, 0.1, 0.05; tight, 1e-6, 1e-6 ] do
+            match fitStopping control c with
+            | Error e -> failtestf "%s: refused %A" (label c) e
+            | Ok g ->
+                Expect.isEmpty g.LeastSquares.Aliased (sprintf "%s: no column is dropped" (label c))
+                Expect.isTrue (g.StdErrors |> List.forall Option.isSome) (sprintf "%s: the standard errors" (label c))
+                Expect.isLessThanOrEqual (standardErrorsAway g c) away (sprintf "%s: the coefficients" (label c))
+
+                for actual, reference in Seq.zip g.StdErrors c.StandardErrors do
+                    near bound actual.Value reference (sprintf "%s: a standard error" (label c))
+
+                near bound g.Deviance c.Deviance (sprintf "%s: the deviance" (label c))
+                near bound (Option.defaultValue 1.0 g.Dispersion) c.Dispersion (sprintf "%s: the dispersion" (label c))
+
+    let doubles k = Math.ScaleB(1.0, k)
+    let u = [| 0.3; 0.9; 1.4; 0.6; 1.9; 1.1; 0.2; 1.7; 0.8; 1.3 |]
+    let y = [| 2.0; 3.0; 5.0; 3.0; 9.0; 4.0; 1.0; 7.0; 3.0; 6.0 |]
+
+    let units =
+        [ GlmFamily.Gaussian, [ GlmLink.Identity; GlmLink.Log; GlmLink.Inverse ]
+          GlmFamily.Gamma, [ GlmLink.Inverse; GlmLink.Identity; GlmLink.Log ]
+          GlmFamily.InverseGaussian, [ GlmLink.InverseSquare; GlmLink.Inverse; GlmLink.Identity; GlmLink.Log ]
+          GlmFamily.Tweedie 1.5, [ GlmLink.Log ]
+          GlmFamily.QuasiPoisson, [ GlmLink.Log; GlmLink.Identity; GlmLink.Sqrt ] ]
+        |> List.collect (fun (f, links) -> links |> List.map (fun l -> f, l))
+
+    let fitIn family link columns (cell: int -> int -> float) (scale: float) =
+        Glm.fit
+            family
+            link
+            tight
+            (Matrix.init 10 columns cell)
+            (Vector.adopt (y |> Array.map ((*) scale)))
+            (Vector.init 10 (fun _ -> 1.0))
+            (Vector.init 10 (fun _ -> 0.0))
+
+    testList
+        "Phase 26 - a fit at extreme scales answers right or refuses by name"
+        [ testCase "every family with units answers at its reference from 1e-180 to 1e301"
+          <| fun () ->
+              Expect.equal (named "scaled").Length 159 "every fit of the reference is compared"
+              named "scaled" |> List.iter agrees
+
+          testCase "a full-rank design keeps its columns where the working weights leave the float range"
+          <| fun () ->
+              Expect.equal (named "two groups").Length 9 "every fit of the reference is compared"
+              named "two groups" |> List.iter agrees
+
+          testCase "a design column in units of 1e200 or 1e-200 has its standard error"
+          <| fun () ->
+              Expect.equal (named "column").Length 10 "every fit of the reference is compared"
+              named "column" |> List.iter agrees
+
+          testCase "a fit is not answered while a zero count's mean is still rising to its estimate"
+          <| fun () ->
+              Expect.equal (named "zero counts").Length 2 "both scales"
+
+              for c in named "zero counts" do
+                  for cap in [ 25; 50; 1000 ] do
+                      match fitStopping (GlmControl.create cap 1e-8).Value c with
+                      | Ok g -> Expect.isLessThanOrEqual (standardErrorsAway g c) 0.2 (sprintf "%s in %d" (label c) cap)
+                      | Error(LinAlgError.NotConverged k) when k = cap && cap < 1000 -> ()
+                      | Error e -> failtestf "%s in %d: refused %A" (label c) cap e
+
+          testCase "small responses are answered at the default cap, whatever the family starts at"
+          <| fun () ->
+              // Quasi-Poisson starts at the response and 0.1, and a Tweedie below two at 0.1 for a zero: 0.58.1 used all
+              // its iterations on the way down from there.
+              for family, link in
+                  [ GlmFamily.QuasiPoisson, GlmLink.Log
+                    GlmFamily.QuasiPoisson, GlmLink.Sqrt
+                    GlmFamily.QuasiPoisson, GlmLink.Identity
+                    GlmFamily.Tweedie 1.5, GlmLink.Log ] do
+                  let fit (scale: float) =
+                      match
+                          Glm.fit
+                              family
+                              link
+                              GlmControl.defaults
+                              (Matrix.init 10 2 (fun i j -> if j = 0 then 1.0 else u[i]))
+                              (Vector.init 10 (fun i ->
+                                  if family <> GlmFamily.QuasiPoisson && i = 2 then
+                                      0.0
+                                  else
+                                      y[i] * scale))
+                              (Vector.init 10 (fun _ -> 1.0))
+                              (Vector.init 10 (fun _ -> 0.0))
+                      with
+                      | Ok g -> g.Coefficients[1].Value / g.StdErrors[1].Value
+                      | Error e -> failtestf "%A under %A at %g: refused %A" family link scale e
+
+                  let own = fit 1.0
+
+                  for scale in [ 1e-9; 1e-11; 1e-14; 1e-16; 1e-18; 1e-25; 1e-60 ] do
+                      near 0.02 (fit scale) own (sprintf "%A under %A at %g" family link scale)
+
+          testCase "a Gaussian inverse fit is answered at a true minimum and refused where there is none"
+          <| fun () ->
+              let c = (named "offset").Head
+              agrees c
+
+              // The offset stays as the response grows, and past a thousand times its inverse no minimum is left.
+              for scale in [ 1e3; 1e7; 1e10; 1e28; 1e100 ] do
+                  match
+                      fitStopping
+                          (GlmControl.create 200 1e-8).Value
+                          { c with
+                              Response = c.Response |> Array.map ((*) scale) }
+                  with
+                  | Error(LinAlgError.NotConverged _ | LinAlgError.MeanOutOfRange _) -> ()
+                  | other ->
+                      failtestf
+                          "at %g: %A"
+                          scale
+                          (other |> Result.map (fun g -> g.Coefficients, g.LeastSquares.Aliased))
+
+          testCase "a column that is a sum of others is reported at every scale"
+          <| fun () ->
+              let cell i j =
+                  match j with
+                  | 0 -> 1.0
+                  | 1 -> u[i]
+                  | _ -> 1.0 + u[i]
+
+              for family, link in units do
+                  for k in [ -590; -300; -100; 0; 100; 300; 590; 1000 ] do
+                      if not (link = GlmLink.InverseSquare && k = -590) then
+                          match fitIn family link 3 cell (doubles k) with
+                          | Ok g ->
+                              Expect.equal g.LeastSquares.Aliased [ 2 ] (sprintf "%A under %A at 2^%d" family link k)
+                              Expect.equal g.Coefficients[2] None "and has no coefficient"
+                          | Error e -> failtestf "%A under %A at 2^%d: refused %A" family link k e
+
+          testCase "the robust standard errors carry the units of the response as the model's own do"
+          <| fun () ->
+              let cell i j = if j = 0 then 1.0 else u[i]
+
+              for family, link in units do
+                  let x = Matrix.init 10 2 cell
+
+                  let ratios (k: int) =
+                      match fitIn family link 2 cell (doubles k) with
+                      | Error e -> failtestf "%A under %A at 2^%d: refused %A" family link k e
+                      | Ok g ->
+                          match Glm.robustStandardErrors RobustVariant.HC1 x g with
+                          | Error e -> failtestf "%A under %A at 2^%d: robust refused %A" family link k e
+                          | Ok r ->
+                              List.map2 (fun (a: float option) (b: float option) -> a.Value / b.Value) r g.StdErrors
+
+                  let own = ratios 0
+
+                  for k in [ -590; -300; 300; 590; 1000 ] do
+                      if not (link = GlmLink.InverseSquare && k = -590) then
+                          for a, b in List.zip (ratios k) own do
+                              near 1e-6 a b (sprintf "%A under %A at 2^%d" family link k)
+
+          testCase "a value that is no float itself is refused by name, is none, or is its nearest float"
+          <| fun () ->
+              let line i j = if j = 0 then 1.0 else u[i]
+
+              match fitIn GlmFamily.InverseGaussian GlmLink.InverseSquare 2 line 1e-180 with
+              | Error(LinAlgError.MeanOutOfRange _) -> ()
+              | other -> failtestf "a linear predictor near 1e360: %A" (other |> Result.map (fun g -> g.Coefficients))
+
+              // A slope of 0.69 with a standard error of 1.26, over 4.5e-309: the slope is a float, its error is not.
+              let noise = [| 3.0; -2.0; 1.0; -1.0; 2.0; -3.0; -2.0; 1.0; 2.0; -1.0 |]
+
+              match
+                  Glm.fit
+                      GlmFamily.Gaussian
+                      GlmLink.Identity
+                      GlmControl.defaults
+                      (Matrix.init 10 2 (fun i j -> if j = 0 then 1.0 else u[i] * 4.5e-309))
+                      (Vector.adopt noise)
+                      (Vector.init 10 (fun _ -> 1.0))
+                      (Vector.init 10 (fun _ -> 0.0))
+              with
+              | Ok g ->
+                  Expect.isTrue (Double.IsFinite g.Coefficients[1].Value) "the slope"
+                  Expect.equal g.StdErrors[1] None "its standard error, near 2.8e308"
+                  Expect.isTrue g.StdErrors[0].IsSome "the intercept's"
+              | Error e -> failtestf "refused %A" e ]

@@ -21,3 +21,4 @@ record has the counts.
 **What it still cannot do.** A dispersion whose true value is past the largest float is infinite: a Gaussian one is, from
 residuals of about `10¹⁵⁴`. Under the identity link a standard error at such counts is still infinite. The inverse Gaussian is still refused, or answered with its columns dropped, from means of about
 `10¹⁰²`, and Gamma under the identity and inverse links from about `10¹⁵³`: their working weights leave the range there.
+(Note, 2026-12-24: `0.58.2` lifts these limits on the standard errors, the inverse Gaussian and Gamma: [its entry](../0.58.2/phase-0026.md).)

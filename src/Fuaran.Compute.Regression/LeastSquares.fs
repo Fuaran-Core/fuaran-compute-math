@@ -455,22 +455,53 @@ module LeastSquares =
         else
             Error(LinAlgError.RankDeficient fit.Rank)
 
+    /// `R⁻¹` column-major with each row `t` multiplied by `2^s[t]`, which puts its largest entry in `[1, 2)`, and
+    /// `s`: at that scale no square of an entry leaves the float range, and in it the scale rounds nothing.
+    let private scaledInverse (fit: LeastSquaresFit) : float[] * int[] =
+        let inv = Matrix.toColumnMajor fit.RInverse
+        let m = fit.Rank
+
+        let s =
+            Array.init m (fun t -> Binary.unitScale false (Binary.maxAbs (Array.init m (fun k -> inv[k * m + t])) 0 m))
+
+        Array.mapi (fun i v -> Binary.ldexp v s[i % m]) inv, s
+
+    /// `√v · 2ᵉ` as a standard error: a zero where it is below the least float, and `None` past the largest.
+    let private errorAt (v: float) (e: int) : float option =
+        let se = Binary.ldexp (sqrt v) e
+
+        if System.Double.IsInfinity se then
+            None
+        else
+            Some(Kernels.canonical se)
+
     /// The classical standard errors under dispersion `phi`, one per design column: at a kept column,
     /// the `t`-th, `√(phi · Σₖ R⁻¹[t,k]²)` with `k` ascending from `t` (`R⁻¹` is upper triangular, so the
-    /// sum is `diag((RᵀR)⁻¹)[t]`); `None` at an aliased column (DECISIONS.md D53 item 8, Phase 595).
+    /// sum is `diag((RᵀR)⁻¹)[t]`), formed at a power of two that keeps every square in the float range (D1000026.1);
+    /// `None` at an aliased column (DECISIONS.md D53 item 8, Phase 595), and where the error itself passes the
+    /// largest float.
     let standardErrors (phi: float) (fit: LeastSquaresFit) : float option list =
         let kept = fit.Kept |> List.toArray
-        let inv = fit.RInverse
-        let se = Array.create (kept.Length + fit.Aliased.Length) None
+        let m = kept.Length
+        let inv, s = scaledInverse fit
+        let se = Array.create (m + fit.Aliased.Length) None
 
-        for t in 0 .. kept.Length - 1 do
+        let e =
+            if phi > 0.0 && not (System.Double.IsInfinity phi) then
+                Binary.unitScale true phi
+            else
+                0
+
+        let unitPhi = Binary.ldexp phi e
+
+        for t in 0 .. m - 1 do
             let mutable c = 0.0
 
-            for k in t .. kept.Length - 1 do
-                let v = Matrix.item t k inv
+            for k in t .. m - 1 do
+                let v = inv[k * m + t]
                 c <- c + v * v
 
-            se[kept[t]] <- Some(Kernels.canonical (sqrt (phi * c)))
+            se[kept[t]] <- errorAt (unitPhi * c) (-s[t] - e / 2)
 
         List.ofArray se
 
@@ -486,10 +517,11 @@ module LeastSquares =
     /// the hat diagonal `hᵢ = wᵢ · Σₜ u[t]²` (`t` ascending); the score's multiplier `s = wᵢ·rᵢ`, then
     /// `s / √(1 − hᵢ)` under `HC2` and `s / (1 − hᵢ)` under `HC3`; `v[t] = s · Σₖ R⁻¹[t,k]·u[k]` (`k`
     /// ascending from `t`), which is `(RᵀR)⁻¹ψᵢ`; and `v[t]²` added to the `t`-th sum. `HC1` multiplies
-    /// each sum by `n / (n − rank)`, `n` the rows of positive weight. The error is the square root.
+    /// each sum by `n / (n − rank)`, `n` the rows of positive weight. The error is the square root. Row `t` of `R⁻¹`
+    /// is held at `standardErrors`' power of two, so `v[t]²` keeps in range whatever a column's units.
     ///
-    /// `None` at an aliased column; everywhere under `HC1` when `n ≤ rank`, and under `HC2` and `HC3`
-    /// when a row's leverage is one or more (`1 − hᵢ ≤ 0`, where the row's adjusted score is `0 / 0`).
+    /// `None` at an aliased column, and where the error passes the largest float; everywhere under `HC1` when
+    /// `n ≤ rank`, and under `HC2` and `HC3` when a row's leverage is one or more (`1 − hᵢ ≤ 0`, where the row's adjusted score is `0 / 0`).
     /// Refused on a shape mismatch, a negative or non-finite weight (`InvalidWeight`), and a non-finite
     /// design cell or residual at a row of positive weight (`NotFinite (row, column)`, the residual as
     /// column `cols x`).
@@ -528,6 +560,7 @@ module LeastSquares =
             let kept = fit.Kept |> List.toArray
             let m = kept.Length
             let inv = Matrix.toColumnMajor fit.RInverse
+            let unitInv, scales = scaledInverse fit
             let sums = Array.zeroCreate<float> m
             let u = Array.zeroCreate<float> m
             let mutable n = 0
@@ -586,7 +619,7 @@ module LeastSquares =
                             let mutable acc = 0.0
 
                             for k in t .. m - 1 do
-                                acc <- acc + inv[k * m + t] * u[k]
+                                acc <- acc + unitInv[k * m + t] * u[k]
 
                             let v = s * acc
                             sums[t] <- sums[t] + v * v
@@ -612,6 +645,6 @@ module LeastSquares =
                             | RobustVariant.HC1 -> sums[t] * c
                             | _ -> sums[t]
 
-                        se[kept[t]] <- Some(Kernels.canonical (sqrt v))
+                        se[kept[t]] <- errorAt v (-scales[t])
 
                 Ok(List.ofArray se)

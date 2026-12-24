@@ -107,7 +107,8 @@ type GlmFit
         workingResiduals: Vector<float>,
         theta: float option,
         thetaStdError: float option,
-        alternations: int
+        alternations: int,
+        scaled: (GlmFit * int) option
     ) =
 
     /// One coefficient per design column, in column order; `None` at a column the final iteration's
@@ -115,7 +116,8 @@ type GlmFit
     member _.Coefficients: float option list = coefficients
 
     /// One standard error per design column, `√(φ · diag((RᵀR)⁻¹))` over the final iteration's `R`;
-    /// `None` at an aliased column, and everywhere when the dispersion is unknown.
+    /// `None` at an aliased column, everywhere when the dispersion is unknown, and where the error is past the
+    /// largest float. One below the least float is zero.
     member _.StdErrors: float option list = stdErrors
 
     /// The mean `μ` at every row, zero-weight rows included.
@@ -124,7 +126,9 @@ type GlmFit
     /// The linear predictor `η = Xβ + offset` at every row.
     member _.LinearPredictor: Vector<float> = linearPredictor
 
-    /// `Σ w · unit deviance` over the rows of positive weight, in row order.
+    /// `Σ w · unit deviance` over the rows of positive weight, in row order. Like `Dispersion`, `WorkingWeights`,
+    /// `WorkingResiduals` and `LeastSquares`, it is the float nearest its value: an infinity where that is past the
+    /// largest float and a zero where it is below the least, at responses whose mean and coefficients are neither.
     member _.Deviance: float = deviance
 
     /// The dispersion `φ`: one for Poisson, binomial and negative binomial; Pearson's statistic over
@@ -166,6 +170,10 @@ type GlmFit
 
     /// The alternations between the coefficients and θ an estimated θ took; zero otherwise.
     member _.Alternations: int = alternations
+
+    /// The fit at the scale it was run at, and the exponent `e` with which its coefficients are this one's over `2ᵉ`,
+    /// where the response was scaled (D1000026.1).
+    member internal _.Scaled: (GlmFit * int) option = scaled
 
 /// Generalised linear models by iteratively reweighted least squares over the streaming Givens QR
 /// (Phase 595, DECISIONS.md D49 items 14 to 19; Phase 600, D58). Every step is a pinned operation —
@@ -348,13 +356,61 @@ module Glm =
     /// The smallest float of full precision, `2⁻¹⁰²²`.
     let private minNormal = 2.2250738585072014e-308
 
+    /// Whether `v` is a float of full precision, neither past the largest nor below `minNormal`.
+    let private full (v: float) : bool = finite v && abs v >= minNormal
+
+    /// `d/√V(μ)`. The root is not taken of `V(μ)` but divided by in parts that all shrink `d` or all grow it, so
+    /// every quotient on the way is in the range where the answer is.
+    let private overRootVariance (family: GlmFamily) (d: float) (mu: float) : float =
+        match family with
+        | GlmFamily.Gamma -> d / mu
+        | GlmFamily.QuasiPoisson -> d / sqrt mu
+        | GlmFamily.Tweedie p ->
+            let fourth = Elementary.pow mu (0.25 * p)
+            d / fourth / fourth
+        | GlmFamily.QuasiBinomial -> d / sqrt mu / sqrt (1.0 - mu)
+        | GlmFamily.InverseGaussian -> d / mu / sqrt mu
+        | _ -> d / sqrt (variance family mu)
+
+    /// `(dμ/dη)·η/μ` for the links that are powers of the mean, where it is a constant.
+    let private linkPower (link: GlmLink) : float =
+        match link with
+        | GlmLink.Inverse -> -1.0
+        | GlmLink.InverseSquare -> -0.5
+        | GlmLink.Sqrt -> 2.0
+        | _ -> 1.0
+
+    /// The square root of a row's working weight `ww = w·(dμ/dη)²/V(μ)`: its own root where it is a full float, and
+    /// otherwise, for the families a response can take out of range, formed in parts, whose range is twice as wide.
+    let private rootWeight (family: GlmFamily) (link: GlmLink) (w: float) (eta: float) (mu: float) (ww: float) =
+        match family with
+        | _ when full ww || w = 0.0 -> sqrt ww
+        | GlmFamily.Gaussian
+        | GlmFamily.Gamma
+        | GlmFamily.QuasiPoisson
+        | GlmFamily.InverseGaussian
+        | GlmFamily.Tweedie _ ->
+            let r = overRootVariance family mu mu
+
+            sqrt w
+            * (match link with
+               | GlmLink.Log -> r
+               | GlmLink.Identity -> r / mu
+               | _ -> abs (linkPower link) * (r / abs eta))
+        | _ -> sqrt ww
+
+    /// The working residual `(y − μ)/(dμ/dη)`, formed from `y/μ − 1` where `dmu` is not a full float.
+    let private workingResidual (link: GlmLink) (y: float) (eta: float) (mu: float) (dmu: float) : float =
+        if full dmu then
+            (y - mu) / dmu
+        else
+            (y / mu - 1.0) * eta / linkPower link
+
     /// A row's term of Pearson's statistic, `w·(y − μ)²/V(μ)`; under Gamma with the log link the square is that of
     /// the working residual `(y − μ)/μ`. Where the square, the variance or their quotient passes the largest float,
-    /// or loses digits below `minNormal`, the term need not, and is formed as `(√w·r)²`, `r = (y − μ)/√V(μ)`. The root
-    /// is not taken of `V(μ)` but divided by in parts that all shrink the residual or all grow it, so every quotient on
-    /// the way to `r` is in the range where `r` is. Elsewhere the spelling, and so the bits, are the plain ones.
+    /// or loses digits below `minNormal`, the term need not, and is formed as `(√w·r)²`, `r = (y − μ)/√V(μ)` by
+    /// `overRootVariance`. Elsewhere the spelling, and so the bits, are the plain ones.
     let internal pearsonTerm (family: GlmFamily) (link: GlmLink) (w: float) (y: float) (mu: float) : float =
-        let full (v: float) = finite v && v >= minNormal
         let d = y - mu
 
         let square, v =
@@ -367,18 +423,7 @@ module Glm =
         if full square && full v && full q then
             w * q
         else
-            let r =
-                match family with
-                | GlmFamily.Gamma -> d / mu
-                | GlmFamily.QuasiPoisson -> d / sqrt mu
-                | GlmFamily.Tweedie p ->
-                    let fourth = Elementary.pow mu (0.25 * p)
-                    d / fourth / fourth
-                | GlmFamily.QuasiBinomial -> d / sqrt mu / sqrt (1.0 - mu)
-                | GlmFamily.InverseGaussian -> d / mu / sqrt mu
-                | _ -> d / sqrt v
-
-            let root = sqrt w * r
+            let root = sqrt w * overRootVariance family d mu
             root * root
 
     /// Whether the family's mean must be positive.
@@ -625,7 +670,12 @@ module Glm =
                 2.0 * (yLogY y mu + yLogY failures missed)
         | GlmFamily.InverseGaussian ->
             let r = y - mu
-            r * r / (y * mu * mu)
+            let square, cube = r * r, y * mu * mu
+
+            if full square && full cube then
+                square / cube
+            else
+                r / mu * (r / mu) / y
         | GlmFamily.NegativeBinomial(Some theta) -> 2.0 * negativeBinomialHalfDeviance theta y mu
         | GlmFamily.NegativeBinomial None -> nan
 
@@ -725,14 +775,33 @@ module Glm =
             acc + offset[i])
 
     /// One weighted least-squares solve of `z` on the columns of `x` under working weights `ww`,
-    /// through a fresh accumulator. A scaled row that overflowed is the separation refusal at that row.
-    let private solve (x: Matrix) (z: float[]) (ww: float[]) : Result<LeastSquaresFit, LinAlgError> =
+    /// through a fresh accumulator. Where a weight is no full float and its root is, the rows are scaled by their
+    /// roots here instead, so that a row is not lost, nor a column with it, for a weight below the least float. A
+    /// scaled row that overflowed is a mean out of range at that row.
+    let private solve
+        (family: GlmFamily)
+        (link: GlmLink)
+        (x: Matrix)
+        (z: float[])
+        (ww: float[])
+        (root: float[])
+        : Result<LeastSquaresFit, LinAlgError> =
+        let x, z, ww =
+            if Array.forall2 (fun v r -> full v || r = 0.0) ww root then
+                x, z, ww
+            else
+                let xs = Matrix.toColumnMajor x
+
+                Matrix(x.Rows, x.Cols, Kernels.adopt (Array.mapi (fun k v -> v * root[k % x.Rows]) xs)),
+                Array.map2 (*) z root,
+                Array.map (fun r -> if r > 0.0 then 1.0 else 0.0) root
+
         QRAccumulator.empty x.Cols
         |> QRAccumulator.addRows x (Vector.adopt z) (Vector.adopt ww)
         |> Result.mapError (fun e ->
             match e with
             | LinAlgError.NotFinite(r, _)
-            | LinAlgError.InvalidWeight r -> LinAlgError.Separation r
+            | LinAlgError.InvalidWeight r -> outOfRange family link r
             | other -> other)
         |> Result.bind LeastSquares.ofAccumulator
 
@@ -868,14 +937,15 @@ module Glm =
         }
 
     /// What an IRLS iteration stands on: the coefficients (none at the seed), the linear predictor and
-    /// means they give, why they are inadmissible where they are, and the working weights, solve and step
-    /// that proposed them (none at the seed).
+    /// means they give, why they are inadmissible where they are, and the working weights, their roots, and the
+    /// solve and step that proposed them (none at the seed).
     type private IrlsState =
         { Beta: float option[]
           Eta: float[]
           Mu: float[]
           Bad: LinAlgError option
           Ww: float[]
+          Root: float[]
           Ls: LeastSquaresFit option
           Step: IrlsStep option }
 
@@ -889,9 +959,9 @@ module Glm =
 
         large
 
-    /// `√Σ ww·v²`, by the norm that no square takes past the float range.
-    let private weightedLength (ww: float[]) (v: float[]) : float =
-        Kernels.norm2 (Array.map2 (fun w v -> if w > 0.0 then sqrt w * v else 0.0) ww v) 0 v.Length
+    /// `√Σ ww·v²` from the roots of the weights, by the norm that no square takes past the float range.
+    let private weightedLength (root: float[]) (v: float[]) : float =
+        Kernels.norm2 (Array.map2 (fun r v -> if r > 0.0 then r * v else 0.0) root v) 0 v.Length
 
     /// Whether the link is the family's canonical one, where the observed information is the expected.
     let private canonicalLink (family: GlmFamily) (link: GlmLink) : bool =
@@ -916,7 +986,7 @@ module Glm =
             | GlmLink.InverseSquare -> -1.5 / eta
             | GlmLink.Sqrt -> 1.0 / eta
 
-        let relative = dmu / mu
+        let relative = if full dmu then dmu / mu else linkPower link / eta
 
         let spread =
             match family with
@@ -940,15 +1010,18 @@ module Glm =
     /// the orthonormal rows of the solve that proposed the step, `c = Qᵀ√ww·Δη` and `H = I − Qᵀ·diag(t)·Q`,
     /// `t` the part of each row's observed information its expected lacks, the step is `H⁻¹c`. A zero count whose
     /// deviance is within `bound²` has `t = 0`: its likelihood rises all the way to a mean of zero, under the
-    /// identity link without curvature, and has no more than that left to give.
+    /// identity link without curvature, and has no more than that left to give. With `rising` set that holds only of
+    /// one whose mean the step still lowers: where the step raises it, the other rows ask for more than its expected
+    /// information, vast at a small mean, lets one step give, and the estimate may be far (D1000026.1).
     let private newtonWithin
+        (rising: bool)
         (bound: float)
         (family: GlmFamily)
         (link: GlmLink)
         (xs: float[])
         (y: float[])
         (w: float[])
-        (ww: float[])
+        (root: float[])
         (ls: LeastSquaresFit)
         (step: IrlsStep)
         : bool =
@@ -961,16 +1034,19 @@ module Glm =
         let q = Array.zeroCreate<float> p
 
         for i in 0 .. n - 1 do
-            if ww[i] > 0.0 then
-                let root = sqrt ww[i]
+            if root[i] > 0.0 then
                 let eta, mu = step.FromEta[i], step.FromMu[i]
                 let dmu = meanDerivative link eta
 
                 let t =
-                    if y[i] = 0.0 && w[i] * unitDeviance family 0.0 mu <= bound * bound then
+                    if
+                        y[i] = 0.0
+                        && (not rising || step.Move[i] <= 0.0)
+                        && w[i] * unitDeviance family 0.0 mu <= bound * bound
+                    then
                         0.0
                     else
-                        (y[i] - mu) / dmu * scoreCurvature family link eta mu dmu
+                        workingResidual link y[i] eta mu dmu * scoreCurvature family link eta mu dmu
 
                 for j in 0 .. p - 1 do
                     let mutable acc = 0.0
@@ -978,8 +1054,8 @@ module Glm =
                     for k in 0..j do
                         acc <- acc + xs[kept[k] * n + i] * inverse[j * p + k]
 
-                    q[j] <- root * acc
-                    c[j] <- c[j] + q[j] * (root * step.Move[i])
+                    q[j] <- root[i] * acc
+                    c[j] <- c[j] + q[j] * (root[i] * step.Move[i])
 
                     for k in 0..j do
                         h[j * p + k] <- h[j * p + k] - q[k] * (t * q[j])
@@ -1027,8 +1103,10 @@ module Glm =
 
     /// IRLS from `(η₀, μ₀)` under a family whose variance is known (every family but an estimated
     /// negative binomial), with `observe iteration workingWeights` called once per iteration before its
-    /// solve. `beta0` holds the coefficients that give `(η₀, μ₀)`, and is empty where none do.
+    /// solve. `beta0` holds the coefficients that give `(η₀, μ₀)`, and is empty where none do. `final` is false where
+    /// the answer only starts another iteration, which needs it no closer.
     let private irls
+        (final: bool)
         (observe: int -> float[] -> unit)
         (family: GlmFamily)
         (link: GlmLink)
@@ -1085,7 +1163,7 @@ module Glm =
                 match link with
                 | GlmLink.Identity -> Array.init n (fun i -> ya[i] - mu[i])
                 | GlmLink.Log -> Array.init n (fun i -> (ya[i] - mu[i]) / mu[i])
-                | _ -> Array.init n (fun i -> (ya[i] - mu[i]) / meanDerivative link eta[i])
+                | _ -> Array.init n (fun i -> workingResidual link ya[i] eta[i] mu[i] (meanDerivative link eta[i]))
 
             let theta =
                 match family with
@@ -1105,7 +1183,8 @@ module Glm =
                 Kernels.adopt residuals,
                 theta,
                 None,
-                0
+                0,
+                None
             )
 
         match family, link with
@@ -1115,7 +1194,7 @@ module Glm =
             observe 1 w
             let z = Array.init n (fun i -> ya[i] - o[i])
 
-            solve x z w
+            solve family link x z w (Array.map sqrt w)
             |> Result.map (fun ls ->
                 let beta = ls.Coefficients |> List.toArray
                 let eta = predictor xs n beta o
@@ -1170,7 +1249,8 @@ module Glm =
                     | GlmLink.Log -> s.Mu
                     | _ -> s.Eta |> Array.map (meanDerivative link)
 
-                let z = Array.init n (fun i -> (s.Eta[i] - o[i]) + (ya[i] - s.Mu[i]) / dmu[i])
+                let z =
+                    Array.init n (fun i -> (s.Eta[i] - o[i]) + workingResidual link ya[i] s.Eta[i] s.Mu[i] dmu[i])
 
                 let ww =
                     match family, link with
@@ -1182,11 +1262,21 @@ module Glm =
                         Array.init n (fun i -> w[i] * negativeBinomialWeight theta dmu[i] s.Mu[i])
                     | _ -> Array.init n (fun i -> w[i] * workingWeight family dmu[i] s.Mu[i])
 
+                let root =
+                    Array.init n (fun i -> rootWeight family link w[i] s.Eta[i] s.Mu[i] ww[i])
+
                 observe iteration ww
 
-                solve x z ww
+                solve family link x z ww root
                 |> Result.map (fun ls ->
-                    let next = evaluate (List.toArray ls.Coefficients) { s with Ww = ww; Ls = Some ls }
+                    let next =
+                        evaluate
+                            (List.toArray ls.Coefficients)
+                            { s with
+                                Ww = ww
+                                Root = root
+                                Ls = Some ls }
+
                     let move = Array.init n (fun i -> next.Eta[i] - s.Eta[i])
 
                     // Sixteen roundings: a coefficient, and so `η`, is known to a rounding of the terms its row
@@ -1200,9 +1290,18 @@ module Glm =
                     let sixteen =
                         64.0
                         * eps
-                        * weightedLength ww (Array.init n (fun i -> size[i] + quarter (s.Mu[i] / dmu[i])))
+                        * weightedLength
+                            root
+                            (Array.init n (fun i ->
+                                size[i]
+                                + quarter (
+                                    if full dmu[i] then
+                                        s.Mu[i] / dmu[i]
+                                    else
+                                        s.Eta[i] / linkPower link
+                                )))
 
-                    let length = weightedLength ww move
+                    let length = weightedLength root move
 
                     { next with
                         Step =
@@ -1242,7 +1341,7 @@ module Glm =
                         else
                             scoring.Ww[i])
 
-                match solve x z ww with
+                match solve family link x z ww (Array.map sqrt ww) with
                 | Ok ls -> Some(evaluate (List.toArray ls.Coefficients) scoring)
                 | Error _ -> None
 
@@ -1309,13 +1408,44 @@ module Glm =
             // falls by about one a step for ever, while the standard error grows and the step shortens against it.
             // The first step from a seed begins at no point of the model and says nothing. With no residual degrees
             // of freedom an estimated dispersion gives no standard error, and the deviance alone decides.
+            // Nor under Gaussian and Inverse may the last step have moved a row's `η` by two fifths of itself: a mean
+            // running to zero there is an `η` running to infinity, along which the deviance flattens towards a limit
+            // that no estimate has, and the steps, however many times `η` they are, are no part of a standard error.
+            let running (step: IrlsStep) : bool =
+                family = GlmFamily.Gaussian
+                && link = GlmLink.Inverse
+                && Seq.exists
+                    (fun i -> w[i] > 0.0 && not (abs step.Move[i] < 0.4 * abs step.FromEta[i]))
+                    (seq { 0 .. n - 1 })
+
+            // Nor may it stop where the last solve aliased a column that the design, under the caller's weights, does
+            // not: means that have run far apart leave some rows no weight beside the others (D1000026.1).
+            let determined (ls: LeastSquaresFit) : bool =
+                List.isEmpty ls.Aliased
+                || (match solve family link x (Array.zeroCreate n) w (Array.map sqrt w) with
+                    | Ok design -> design.Rank = ls.Rank
+                    | Error _ -> false)
+
+            // The negative binomial's likelihood is not concave under the identity link, and has a maximum at a zero
+            // count's mean of zero that such a step does not leave.
+            let rising =
+                final
+                && (match family with
+                    | GlmFamily.NegativeBinomial _ -> false
+                    | _ -> true)
+
             let settled (s: IrlsState) : bool =
                 match s.Step, s.Ls with
-                | Some step, Some ls when link <> GlmLink.Log || step.Widest <= 0.5 ->
+                | Some step, Some ls when
+                    (link <> GlmLink.Log || step.Widest <= 0.5)
+                    && not (running step)
+                    && determined ls
+                    ->
                     let phi = dispersion s.Mu (deviance family ya w s.Mu) ls
 
                     let within bound =
-                        canonicalLink family link || newtonWithin bound family link xs ya w s.Ww ls step
+                        canonicalLink family link
+                        || newtonWithin rising bound family link xs ya w s.Root ls step
 
                     if step.AtRounding then
                         within infinity
@@ -1334,6 +1464,7 @@ module Glm =
                   Mu = mu0
                   Bad = None
                   Ww = Array.empty
+                  Root = Array.empty
                   Ls = None
                   Step = None }
 
@@ -1651,7 +1782,7 @@ module Glm =
 
         // Quasi-Poisson, whose iteration is Poisson's: θ starts from its means, and the counts, more dispersed
         // than Poisson's, tell them no closer than its own standard errors.
-        irls observe GlmFamily.QuasiPoisson link control x ya w o Array.empty eta0 mu0
+        irls false observe GlmFamily.QuasiPoisson link control x ya w o Array.empty eta0 mu0
         |> Result.bind (fun poisson ->
             let mu = Vector.toArray poisson.Fitted
 
@@ -1696,7 +1827,8 @@ module Glm =
                                 fit.WorkingResiduals,
                                 Some(Kernels.canonical theta),
                                 se,
-                                k
+                                k,
+                                None
                             )
                         )
                     elif k >= control.MaxIter then
@@ -1707,7 +1839,7 @@ module Glm =
                         let eta = Vector.toArray fit.LinearPredictor
                         let mu = Vector.toArray fit.Fitted
 
-                        irls observe family link control x ya w o beta eta mu
+                        irls true observe family link control x ya w o beta eta mu
                         |> Result.bind (fun next ->
                             let muN = Vector.toArray next.Fitted
 
@@ -1724,8 +1856,166 @@ module Glm =
 
                 alternate 0 poisson theta info (lm + 2.0 * d1) lm 1.0))
 
-    /// The fit, with `observe iteration workingWeights` called once per iteration before its solve —
-    /// the seam `LinearAlgebraLaws` reads the working weights through.
+    /// The exponent `k`, even, of the units `2ᵏ` a fit is run in: the responses are fitted over `2ᵏ` and the answer is
+    /// carried back (D1000026.1). Zero, so that nothing changes, unless a response of positive weight lies outside
+    /// `[2⁻¹²⁸, 2¹²⁸]`; then the middle of the exponents, or under Gaussian and Identity, which reads no small
+    /// response's inverse or logarithm, the largest. Quasi-Poisson starts at the response and `0.1`, and a Tweedie below
+    /// power two at `0.1` for a zero, which is too far from very small responses: units in which every one is below
+    /// `2⁻³⁰`, under the identity link `2⁻⁵⁶`, are left too. Only a family whose variance is a power of the mean and
+    /// whose dispersion is estimated has such units. Gamma with the log link reads the response over its mean and never
+    /// needs them. The offset is in the linear predictor's units and limits `k` to what leaves it a float.
+    let private unitExponent (family: GlmFamily) (link: GlmLink) (y: float[]) (w: float[]) (o: float[]) : int =
+        let mutable lo, hi = System.Int32.MaxValue, System.Int32.MinValue
+
+        for i in 0 .. y.Length - 1 do
+            if w[i] > 0.0 && y[i] <> 0.0 then
+                let e = Binary.exponent y[i]
+                lo <- min lo e
+                hi <- max hi e
+
+        let farFromStart =
+            match family with
+            | GlmFamily.QuasiPoisson -> hi < (if link = GlmLink.Identity then -56 else -30)
+            | GlmFamily.Tweedie p -> p < 2.0 && hi < -30
+            | _ -> false
+
+        let wanted =
+            match family, link with
+            | _ when hi < lo -> 0
+            | GlmFamily.Gaussian, GlmLink.Identity -> if abs hi > 128 then hi else 0
+            | GlmFamily.Gamma, GlmLink.Log -> 0
+            | (GlmFamily.Gaussian | GlmFamily.Gamma | GlmFamily.QuasiPoisson | GlmFamily.InverseGaussian | GlmFamily.Tweedie _),
+              _ ->
+                if hi > 128 || lo < -128 || farFromStart then
+                    // The largest stays a float.
+                    max (hi - 1000) ((lo + hi) / 2)
+                else
+                    0
+            | _ -> 0
+
+        let largest = Binary.maxAbs o 0 o.Length
+
+        let room =
+            if largest = 0.0 then
+                10000
+            else
+                500 - Binary.exponent largest
+
+        let even (v: int) = v - v % 2
+
+        match link with
+        | GlmLink.Inverse -> even (min wanted room)
+        | GlmLink.InverseSquare -> even (min wanted (room / 2))
+        | GlmLink.Identity
+        | GlmLink.Sqrt -> even (max wanted -room)
+        | _ -> even wanted
+
+    /// `ln 2`, the nearest float.
+    let private ln2 = 0.6931471805599453
+
+    /// The exponent the linear predictor, and so an offset, a coefficient and its standard error, takes when the
+    /// response takes `k`: zero under the log link, which adds `k·ln 2` to the predictor instead.
+    let private predictorExponent (link: GlmLink) (k: int) : int =
+        match link with
+        | GlmLink.Identity -> k
+        | GlmLink.Inverse -> -k
+        | GlmLink.InverseSquare -> -2 * k
+        | GlmLink.Sqrt -> k / 2
+        | _ -> 0
+
+    /// The power of the response's units in its deviance and its dispersion, `2 − p` where the variance is `μᵖ`.
+    let private deviancePower (family: GlmFamily) : float =
+        match family with
+        | GlmFamily.Gaussian -> 2.0
+        | GlmFamily.QuasiPoisson -> 1.0
+        | GlmFamily.InverseGaussian -> -1.0
+        | GlmFamily.Tweedie p -> 2.0 - p
+        | _ -> 0.0
+
+    /// Standard errors times `2ᵉ`, `None` past the largest float.
+    let private errorsTimes (e: int) (errors: float option list) : float option list =
+        errors
+        |> List.map (Option.map (fun v -> Binary.ldexp v e) >> Option.filter finite)
+
+    /// The fit of the responses over `2ᵏ` carried back to the caller's units, each value rounded once: the variance
+    /// is `μᵖ`, so the deviance and the dispersion take the units to `deviancePower`. A mean, a linear predictor or a
+    /// coefficient that is no float there, where it was one in the fit's units, gives a mean out of range, and is refused
+    /// at the first such row, as `firstBad` does.
+    let private carriedBack
+        (family: GlmFamily)
+        (link: GlmLink)
+        (x: Matrix)
+        (k: int)
+        (f: GlmFit)
+        : Result<GlmFit, LinAlgError> =
+        let e = predictorExponent link k
+
+        // `v · 2ᵗ` for a `t` that a Tweedie power need not make whole.
+        let times (t: float) (v: float) =
+            let whole = t - t % 1.0
+            Kernels.canonical (Binary.ldexp (v * Elementary.pow 2.0 (t - whole)) (int whole))
+
+        let spread = deviancePower family * float k
+        let half = 0.5 * spread - float e
+
+        let each (g: float -> float) (v: Vector<float>) =
+            Kernels.adopt (Array.map g (Vector.toArray v))
+
+        let mapped (g: float -> float) (m: Matrix) =
+            Matrix(m.Rows, m.Cols, each g m.Storage)
+
+        let scaled (t: int) (v: float) = Binary.ldexp v t
+        let coefficients = f.Coefficients |> List.map (Option.map (scaled e))
+        let mu = f.Fitted |> each (scaled k)
+
+        let eta =
+            match link with
+            | GlmLink.Log -> f.LinearPredictor |> each (fun v -> v + float k * ln2)
+            | _ -> f.LinearPredictor |> each (scaled e)
+
+        let lost = coefficients |> List.map (Option.exists (finite >> not)) |> List.toArray
+
+        let outside (i: int) =
+            not (finite mu[i])
+            || not (finite eta[i])
+            || (link <> GlmLink.Identity || positiveMean family) && mu[i] = 0.0
+            || Seq.exists (fun j -> lost[j] && Matrix.item i j x <> 0.0) (seq { 0 .. x.Cols - 1 })
+
+        match Seq.tryFind outside (seq { 0 .. x.Rows - 1 }) with
+        | Some row -> Error(outOfRange family link row)
+        | None ->
+            let ls = f.LeastSquares
+
+            Ok(
+                GlmFit(
+                    coefficients,
+                    errorsTimes e f.StdErrors,
+                    mu,
+                    eta,
+                    times spread f.Deviance,
+                    f.Dispersion |> Option.map (times spread),
+                    f.Iterations,
+                    LeastSquaresFit(
+                        coefficients,
+                        ls.Kept,
+                        ls.Aliased,
+                        times spread ls.Rss,
+                        ls.Count,
+                        UpperTriangular(mapped (times half) ls.R.Matrix),
+                        mapped (times -half) ls.RInverse,
+                        each (times (0.5 * spread)) ls.Qty
+                    ),
+                    each (times (2.0 * half)) f.WorkingWeights,
+                    each (scaled e) f.WorkingResiduals,
+                    f.Theta,
+                    f.ThetaStdError,
+                    f.Alternations,
+                    Some(f, e)
+                )
+            )
+
+    /// The fit, with `observe iteration workingWeights` called once per iteration before its solve, in the units
+    /// it is run in (`unitExponent`) — the seam `LinearAlgebraLaws` reads the working weights through.
     let internal fitObserved
         (observe: int -> float[] -> unit)
         (family: GlmFamily)
@@ -1745,8 +2035,23 @@ module Glm =
             match family with
             | GlmFamily.NegativeBinomial None -> fitNegativeBinomial observe link control x ya w o
             | _ ->
-                let eta0, mu0 = start family link ya w
-                irls observe family link control x ya w o Array.empty eta0 mu0)
+                let run ya o =
+                    let eta0, mu0 = start family link ya w
+                    irls true observe family link control x ya w o Array.empty eta0 mu0
+
+                match unitExponent family link ya w o with
+                | 0 -> run ya o
+                | k ->
+                    let e = predictorExponent link k
+
+                    let moved v =
+                        if link = GlmLink.Log then
+                            v - float k * ln2
+                        else
+                            Binary.ldexp v -e
+
+                    run (Array.map (fun v -> Binary.ldexp v -k) ya) (Array.map moved o)
+                    |> Result.bind (carriedBack family link x k))
 
     /// The generalised linear model of `y` on the columns of `x` under `family` and `link`, with prior
     /// `weights` and an `offset` added to the linear predictor (Phase 595, D49 items 14 to 19; Phase
@@ -1766,19 +2071,29 @@ module Glm =
     /// estimate (D1000022.1): both it and the Newton step from where it began within 0.2 of a standard error,
     /// every combination of the coefficients counted; or, whatever the standard error, a step of at most
     /// sixteen roundings of the linear predictor. Either way the likelihood must curve down there: a saddle
-    /// is no answer. Under the log link no fitted `η` may still move by one half or more. A small
+    /// is no answer. Under the log link no fitted `η` may still move by one half or more; under Gaussian and
+    /// `Inverse` by two fifths of itself; and a zero count whose mean the last step still raised counts as
+    /// moving. A column the last solve aliased must be one the design itself does. A small
     /// change of deviance alone does not stop it: at large counts, and along a direction in which the
     /// likelihood is nearly flat, it comes long before the estimate. The negative binomial
     /// under the log link then solves once more, with the observed information of the rows below their
     /// counts, and halves that step at most nine times. `NegativeBinomial None` alternates with θ (D58
     /// item 8).
     ///
+    /// The units of the response do not change the answer (D1000026.1). Where the variance is a power of the
+    /// mean and the dispersion is estimated, a response outside `[2⁻¹²⁸, 2¹²⁸]` is fitted over a power of two, some
+    /// small ones sooner, and the answer carried back. A standard error past the largest float is `None`; a
+    /// deviance, dispersion, working weight, residual or least-squares member is its nearest float, so infinity or
+    /// zero where its own value is outside the range. Poisson, the binomials and the negative binomial have no
+    /// units, and are fitted as they stand.
+    ///
     /// Refused before any iteration, each naming the first offending row: a shape mismatch, a pairing
     /// not admitted (`UnsupportedModel`), a Tweedie power strictly between zero and one or not finite
     /// (`InvalidPower`), a θ not finite and positive (`InvalidTheta`), a negative or non-finite weight
     /// (`InvalidWeight`), a response outside the pair (`InvalidResponse`), a non-finite design cell
     /// (`NotFinite (row, column)`) or offset (`NotFinite (row, cols x)`). Refused while iterating: a
-    /// mean no halving brings into range (`Separation` under the log link, its overflow; `MeanOutOfRange`
+    /// mean no halving brings into range, or an estimate whose mean, linear predictor or coefficient is no float
+    /// and so gives none in range (`Separation` under the log link, its overflow; `MeanOutOfRange`
     /// otherwise), a binomial fitted probability within `2⁻²⁰` of zero or one where the iteration ends
     /// (`Separation`), a deviance no halving brings down, a negative binomial's zero count whose mean no
     /// halving brings back from an overshoot, or no stop by `MaxIter` (`NotConverged`, naming the
@@ -1862,4 +2177,8 @@ module Glm =
         (x: Matrix)
         (fit: GlmFit)
         : Result<float option list, LinAlgError> =
-        LeastSquares.robustStandardErrors variant x fit.WorkingWeights fit.WorkingResiduals fit.LeastSquares
+        // From the units the fit was run in, where its weights and residuals are floats.
+        let f, e = fit.Scaled |> Option.defaultValue (fit, 0)
+
+        LeastSquares.robustStandardErrors variant x f.WorkingWeights f.WorkingResiduals f.LeastSquares
+        |> Result.map (errorsTimes e)
