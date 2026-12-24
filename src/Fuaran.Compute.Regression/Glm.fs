@@ -1537,7 +1537,11 @@ module Glm =
         match solve GlmFamily.Poisson GlmLink.Identity c.Design zeros h (Array.map sqrt h) with
         | Ok ls when ls.Rank = p ->
             let inverse = Matrix.toColumnMajor ls.RInverse
-            let sum terms (term: int -> float) = Seq.sumBy term (seq { 0 .. terms - 1 })
+
+            // `Seq.sumBy` and `Array.sum` would each leave a public member in a Debug build.
+            let sum terms (term: int -> float) =
+                Seq.fold (fun acc i -> acc + term i) 0.0 (seq { 0 .. terms - 1 })
+
             let score = Array.init p (fun j -> sum n (fun i -> c.Cells[j * n + i] * g[i]))
             let along = Array.init p (fun j -> sum p (fun k -> inverse[j * p + k] * score[k]))
             let d = Array.init p (fun j -> sum p (fun k -> inverse[k * p + j] * along[k]))
@@ -1673,7 +1677,7 @@ module Glm =
         (again: int -> float option[] -> float[] -> Result<GlmFit, LinAlgError>)
         : Result<GlmFit, LinAlgError> =
         let n = x.Rows
-        let weight = Array.sum w / float n
+        let weight = Array.fold (+) 0.0 w / float n
         let relative = Array.map (fun v -> v / weight) w
         let rate = Array.fold2 (fun acc v u -> acc + v * (u / float n)) 0.0 relative y
 
