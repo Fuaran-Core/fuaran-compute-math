@@ -558,7 +558,8 @@ module internal RegressionCards =
                   "Counts have no units. Poisson refuses responses that are all far below one: under the log link from about 1e-12 in 25 iterations and 1e-23 in 50, under the identity link from about 1e-18 in any number. The negative binomial does under the log link near 1e-200."
                   "Under quasi-Poisson and the identity link with zero responses, some panels are refused in one unit and answered in another."
                   "An answer is within a fifth of a standard error of a maximum of the likelihood, or sixteen roundings of the linear predictor. Under a link that is not canonical there can be more than one maximum, and it need not be the highest. Under Gaussian and the log link, where the likelihood is nearly level short of its maximum, one drawn panel stops 0.4 and 1.3 standard errors away."
-                  "The standard errors are those at the answer. Where one is thousands of times its coefficient, as with groups of responses a million times apart under the inverse link, it can be off by a factor of two or three." ]
+                  "The standard errors are those at the answer. Where one is thousands of times its coefficient, as with groups of responses a million times apart under the inverse link, it can be off by a factor of two or three."
+                  "One solve has the precision of one float. Responses about 1e13 times apart in one design can leave a coefficient or its standard error without a correct digit, and prior weights more than about 1e30 times apart can report a column of a full-rank design as aliased." ]
                 [ "Under link {link}, the fitted coefficients are in {result}, after {iterations} iterations." ]
                 [ causal
                   "that a coefficient is an effect on the mean's scale under a link that is not the identity" ] with
