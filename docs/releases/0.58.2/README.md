@@ -1,4 +1,4 @@
-## 0.58.2 — DRAFT
+## 0.58.2 — released 2026-12-24 as `v0.58.2`
 
 The slot opened by Phase 26, the first change after `v0.58.1`. A fit of a generalised linear model no longer depends on
 the units of its response: at very large and very small scales it answers right, or is refused by name
