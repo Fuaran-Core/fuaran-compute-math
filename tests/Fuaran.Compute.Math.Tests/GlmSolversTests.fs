@@ -1124,6 +1124,8 @@ let private fitStopping (control: GlmControl) (c: StoppingCase) =
 let private standardErrorsAway (g: GlmFit) (c: StoppingCase) : float =
     Seq.zip3 g.Coefficients c.Coefficients c.StandardErrors
     |> Seq.map (fun (a, b, s) -> abs (a.Value - b) / s)
+    // Expecto's bounds accept a NaN.
+    |> Seq.map (fun d -> if Double.IsNaN d then infinity else d)
     |> Seq.max
 
 /// The derived bounds of Poisson's half deviance, in units of `2⁻⁵³` of itself, where the mean is within a fifth of
@@ -1477,13 +1479,11 @@ let extremeScaleTests =
         sprintf "%s, %A under %A at %s" c.Panel c.Family c.Link c.Scale
 
     let near (bound: float) (actual: float) (reference: float) (what: string) =
+        // Not `Expect.isLessThanOrEqual`, which accepts a NaN: two zeros over two zeros agree with nothing.
         if reference = 0.0 || reference = infinity then
             Expect.equal actual reference what
         else
-            Expect.isLessThanOrEqual
-                (abs (actual / reference - 1.0))
-                bound
-                (sprintf "%s: %g for %g" what actual reference)
+            Expect.isTrue (abs (actual / reference - 1.0) <= bound) (sprintf "%s: %g for %g" what actual reference)
 
     /// Every number of a fit against its reference. Halving takes off the digits a deviance below the least normal
     /// float does not have, which none of these reaches but as zero.
@@ -1528,7 +1528,7 @@ let extremeScaleTests =
         "Phase 26 - a fit at extreme scales answers right or refuses by name"
         [ testCase "every family with units answers at its reference from 1e-180 to 1e301"
           <| fun () ->
-              Expect.equal (named "scaled").Length 159 "every fit of the reference is compared"
+              Expect.equal (named "scaled").Length 157 "every fit of the reference is compared"
               named "scaled" |> List.iter agrees
 
           testCase "a full-rank design keeps its columns where the working weights leave the float range"
@@ -1604,6 +1604,88 @@ let extremeScaleTests =
                           scale
                           (other |> Result.map (fun g -> g.Coefficients, g.LeastSquares.Aliased))
 
+          testCase "a linear predictor below the least normal float is refused, and not answered as zero"
+          <| fun () ->
+              // Under the inverse square link a response of `s` has a predictor of `s⁻²`. Rounded, every
+              // coefficient, error and predictor is zero from 1e162, and they lose their digits from 1e154.
+              let line i j = if j = 0 then 1.0 else u[i]
+
+              let ratio (g: GlmFit) =
+                  g.Coefficients[1].Value / g.StdErrors[1].Value
+
+              for family, link in units do
+                  let fit = fitIn family link 2 line
+
+                  let own =
+                      match fit 1.0 with
+                      | Ok g -> ratio g
+                      | Error e -> failtestf "%A under %A at one: refused %A" family link e
+
+                  // The scales that are answered, and those whose predictor has no digits left or is no float at all.
+                  let answered, refused =
+                      match link with
+                      | GlmLink.InverseSquare ->
+                          [ 1e-153; 1e-150; 1e150; 1e153 ], [ 1e-180; 1e-155; 1e155; 1e160; 1e162; 1e180; 1e301 ]
+                      | GlmLink.Inverse -> [ 1e-307; 1e-300; 1e301; 1e307 ], [ 1e-310 ]
+                      | GlmLink.Identity when family = GlmFamily.Gaussian ->
+                          [ 1e-312; 1e-307; 1e-300; 1e301 ], [ 1e-317; 1e-320; 1e-322 ]
+                      | GlmLink.Identity -> [ 1e-307; 1e-300; 1e301 ], [ 1e-311; 1e-316; 1e-320 ]
+                      | _ -> [ 1e-312; 1e-307; 1e-300; 1e301; 1e307 ], []
+
+                  for scale in answered do
+                      match fit scale with
+                      | Ok g -> near 1e-6 (ratio g) own (sprintf "%A under %A at %g" family link scale)
+                      | Error e -> failtestf "%A under %A at %g: refused %A" family link scale e
+
+                  for scale in refused do
+                      match fit scale with
+                      | Error(LinAlgError.MeanOutOfRange _) -> ()
+                      | other ->
+                          failtestf
+                              "%A under %A at %g: %A"
+                              family
+                              link
+                              scale
+                              (other |> Result.map (fun g -> g.Coefficients, g.StdErrors))
+
+          testCase "a coefficient below the least normal float is refused only where a predictor loses by it"
+          <| fun () ->
+              let fit family link (unit: float) (response: float[]) =
+                  Glm.fit
+                      family
+                      link
+                      tight
+                      (Matrix.init 10 2 (fun i j -> if j = 0 then 1.0 else u[i] * unit))
+                      (Vector.adopt response)
+                      (Vector.init 10 (fun _ -> 1.0))
+                      (Vector.init 10 (fun _ -> 0.0))
+
+              // A slope of 1e-310, 1e-320 and 1e-325 that carries a predictor of an ordinary size. The last two have no digits.
+              for unit, response, held in [ 1e300, 1e-10, true; 1e300, 1e-20, false; 1e300, 1e-25, false ] do
+                  match fit GlmFamily.Gaussian GlmLink.Identity unit (y |> Array.map ((*) response)), held with
+                  | Ok g, true ->
+                      let own =
+                          match fit GlmFamily.Gaussian GlmLink.Identity 1.0 y with
+                          | Ok g -> g.Coefficients[1].Value / g.StdErrors[1].Value
+                          | Error e -> failtestf "refused %A" e
+
+                      near 1e-6 (g.Coefficients[1].Value / g.StdErrors[1].Value) own "the slope"
+                  | Error(LinAlgError.MeanOutOfRange _), false -> ()
+                  | other, _ ->
+                      failtestf "a response of %g: %A" response (other |> Result.map (fun g -> g.Coefficients))
+
+              // A slope that is rounding, 1e-17 of the intercept over 1e300, and one whose standard error is 1e-300 beside it.
+              let level = y |> Array.mapi (fun i _ -> 3.0 + (if i % 2 = 0 then 1e-9 else -1e-9))
+
+              for family, link, unit, response in
+                  [ GlmFamily.Gaussian, GlmLink.Identity, 1e300, level
+                    GlmFamily.Gamma, GlmLink.Inverse, 1e300, level
+                    GlmFamily.Poisson, GlmLink.Sqrt, 1e304, y |> Array.map ((*) 1e-20)
+                    GlmFamily.Gaussian, GlmLink.Identity, 1.0, Array.create 10 0.0 ] do
+                  match fit family link unit response with
+                  | Ok g -> Expect.isEmpty g.LeastSquares.Aliased (sprintf "%A under %A" family link)
+                  | Error e -> failtestf "%A under %A: refused %A" family link e
+
           testCase "a column that is a sum of others is reported at every scale"
           <| fun () ->
               let cell i j =
@@ -1614,7 +1696,8 @@ let extremeScaleTests =
 
               for family, link in units do
                   for k in [ -590; -300; -100; 0; 100; 300; 590; 1000 ] do
-                      if not (link = GlmLink.InverseSquare && k = -590) then
+                      // The inverse square link is refused past 2^±511 or so, where its predictor is no float.
+                      if not (link = GlmLink.InverseSquare && abs k > 511) then
                           match fitIn family link 3 cell (doubles k) with
                           | Ok g ->
                               Expect.equal g.LeastSquares.Aliased [ 2 ] (sprintf "%A under %A at 2^%d" family link k)
@@ -1640,18 +1723,12 @@ let extremeScaleTests =
                   let own = ratios 0
 
                   for k in [ -590; -300; 300; 590; 1000 ] do
-                      if not (link = GlmLink.InverseSquare && k = -590) then
+                      if not (link = GlmLink.InverseSquare && abs k > 511) then
                           for a, b in List.zip (ratios k) own do
                               near 1e-6 a b (sprintf "%A under %A at 2^%d" family link k)
 
-          testCase "a value that is no float itself is refused by name, is none, or is its nearest float"
+          testCase "a standard error that is no float itself is none"
           <| fun () ->
-              let line i j = if j = 0 then 1.0 else u[i]
-
-              match fitIn GlmFamily.InverseGaussian GlmLink.InverseSquare 2 line 1e-180 with
-              | Error(LinAlgError.MeanOutOfRange _) -> ()
-              | other -> failtestf "a linear predictor near 1e360: %A" (other |> Result.map (fun g -> g.Coefficients))
-
               // A slope of 0.69 with a standard error of 1.26, over 4.5e-309: the slope is a float, its error is not.
               let noise = [| 3.0; -2.0; 1.0; -1.0; 2.0; -3.0; -2.0; 1.0; 2.0; -1.0 |]
 

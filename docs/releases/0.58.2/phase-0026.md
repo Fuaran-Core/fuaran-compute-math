@@ -7,6 +7,10 @@ working weights are powers of the mean, and they left the range long before the 
 - **Any units.** Under the Gaussian, Gamma, inverse Gaussian, Tweedie and quasi-Poisson families a response outside
   `[2⁻¹²⁸, 2¹²⁸]` is fitted over a power of two and the answer is carried back. Under quasi-Poisson, and Tweedie below power
   two, small responses are from `2⁻³⁰` (`2⁻⁵⁶` under the identity link).
+- **Past the floats, a refusal.** A fit whose mean, linear predictor or coefficient is past the largest float, or has lost its
+  digits below the least normal one, is refused `MeanOutOfRange`, or `Separation` under the log link. None is answered as
+  zero. Under the inverse square link that is a response above about `10¹⁵⁴` or below `10⁻¹⁵⁴`, whose predictor is `10⁻³⁰⁸` or
+  `10³⁰⁸`; under the others the range is the response's own, from about `10⁻³⁰⁸` (Gaussian, identity `10⁻³¹⁴`).
 - **Standard errors** of `Glm.fit`, `Glm.robustStandardErrors` and `LeastSquares` are formed at the scale of their own
   column, so a design column in units of `10²⁰⁰` or `10⁻²⁰⁰` has its true one. One that is past the largest float is
   `None`, as an aliased column's is; it was infinity.
@@ -32,7 +36,7 @@ of them in the linear predictor's units, and zero counts where the family has th
 | Gamma, inverse | 636, 1000 | 304, 0 | 0, 0 | 0, 0 | 60, 0 |
 | Gamma, identity | 760, 1000 | 140, 0 | 0, 0 | 0, 0 | 100, 0 |
 | Gamma, log | 1000, 1000 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
-| inverse Gaussian, inverse square | 440, 960 | 440, 20 | 40, 0 | 0, 0 | 60, 0 |
+| inverse Gaussian, inverse square | 440, 760 | 440, 220 | 40, 0 | 0, 0 | 60, 0 |
 | inverse Gaussian, inverse | 555, 1000 | 385, 0 | 0, 0 | 0, 0 | 60, 0 |
 | inverse Gaussian, identity | 600, 1000 | 360, 0 | 0, 0 | 0, 0 | 40, 0 |
 | inverse Gaussian, log | 600, 1000 | 400, 0 | 0, 0 | 0, 0 | 0, 0 |
@@ -49,8 +53,9 @@ of them in the linear predictor's units, and zero counts where the family has th
 | negative binomial 2, identity | 491, 511 | 409, 489 | 0, 0 | 0, 0 | 100, 0 |
 | negative binomial 2, square root | 347, 347 | 653, 653 | 0, 0 | 0, 0 | 0, 0 |
 
-No answer is more than 0.074 of a standard error from the same panel's at scale one. The 20 inverse Gaussian refusals are
-at `10⁻¹⁸⁰`, where the linear predictor, near `10³⁶⁰`, is no float: `MeanOutOfRange`.
+No answer of a family with units is more than 0.074 of a standard error from the same panel's at scale one, and none has a
+coefficient of zero. The 220 inverse Gaussian refusals are `MeanOutOfRange` and have no answer: 20 at `10⁻¹⁸⁰`, where the
+linear predictor is near `10³⁶⁰`, and 200 from `10¹⁸⁰` up, where it is near `10⁻³⁶⁰` and below.
 
 **Ordinary data.** 424800 drawn fits, under every pair but probit, at scales from `10⁻⁶` to `10³⁰`, at 25 and at 50 iterations,
 one by one against `0.58.1`: 370351 answers have the same bits and 54391 refusals are the same. 33 answers are now refused, 18
@@ -72,6 +77,10 @@ of them another cause. No recorded fit (`glm-bits.txt`) and no law vector moves.
 
 **What it still cannot do.**
 
+- An answer whose predictor or coefficients are no floats is not given in other units: the fit is refused, and the response is
+  to be stated in others. A design column in units of `10²⁷⁰` has a coefficient that small, and moves the lower end up: a
+  Gaussian fit under the identity link is then answered from about `10⁻⁴⁶`. `0.58.1` answered some of these, with few digits
+  of the coefficient or none.
 - Counts have no units. In at most 25 iterations Poisson under the log link refuses responses that are all below about `10⁻¹²`,
   in 50 below `10⁻²³`; under the identity link below about `10⁻¹⁸` in any number.
 - Quasi-Poisson under the identity link with zero responses is refused in some units and answered in others, as the start is the

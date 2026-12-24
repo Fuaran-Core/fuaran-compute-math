@@ -1862,8 +1862,8 @@ module Glm =
     /// response's inverse or logarithm, the largest. Quasi-Poisson starts at the response and `0.1`, and a Tweedie below
     /// power two at `0.1` for a zero, which is too far from very small responses: units in which every one is below
     /// `2⁻³⁰`, under the identity link `2⁻⁵⁶`, are left too. Only a family whose variance is a power of the mean and
-    /// whose dispersion is estimated has such units. Gamma with the log link reads the response over its mean and never
-    /// needs them. The offset is in the linear predictor's units and limits `k` to what leaves it a float.
+    /// whose dispersion is estimated has such units. Gamma with the log link reads the response over its mean, and
+    /// needs them only below `2⁻¹⁰¹⁰`. The offset is in the linear predictor's units and limits `k` to what leaves it a float.
     let private unitExponent (family: GlmFamily) (link: GlmLink) (y: float[]) (w: float[]) (o: float[]) : int =
         let mutable lo, hi = System.Int32.MaxValue, System.Int32.MinValue
 
@@ -1883,7 +1883,7 @@ module Glm =
             match family, link with
             | _ when hi < lo -> 0
             | GlmFamily.Gaussian, GlmLink.Identity -> if abs hi > 128 then hi else 0
-            | GlmFamily.Gamma, GlmLink.Log -> 0
+            | GlmFamily.Gamma, GlmLink.Log when lo > -1010 -> 0
             | (GlmFamily.Gaussian | GlmFamily.Gamma | GlmFamily.QuasiPoisson | GlmFamily.InverseGaussian | GlmFamily.Tweedie _),
               _ ->
                 if hi > 128 || lo < -128 || farFromStart then
@@ -2014,6 +2014,58 @@ module Glm =
                 )
             )
 
+    /// The first row whose linear predictor loses its digits below `minNormal` in the caller's units (D1000026.1). There a
+    /// float is within `2⁻¹⁰⁷⁵` of its value and no nearer. So may the predictor be out, and each coefficient times its cell but
+    /// for one whose standard error is a million times that. The row has lost its digits where the sum of these is more than
+    /// sixteen roundings, `2⁻⁴⁹`, of the terms it adds up, so a coefficient that is small beside the others passes. A Gaussian
+    /// mean under the identity link has no edge at zero: there it is `2⁻³³`, ten digits, of the largest term or response
+    /// of any row, and a fit of zeros to zeros passes. The links left out read a predictor's distance from zero,
+    /// which loses nothing there.
+    let private predictorLost
+        (family: GlmFamily)
+        (link: GlmLink)
+        (x: Matrix)
+        (y: float[])
+        (o: float[])
+        (f: GlmFit)
+        : int option =
+        let below v = abs v < minNormal
+        let b = f.Coefficients |> List.map (Option.defaultValue nan) |> List.toArray
+        let columns = Array.init b.Length id
+        let kept = columns |> Array.filter (fun j -> finite b[j])
+        let errors = List.toArray f.StdErrors
+
+        let vague j =
+            Option.forall (fun e -> e >= Binary.ldexp 1.0 -1055) errors[j]
+
+        let small = columns |> Array.filter (fun j -> below b[j] && not (vague j))
+
+        let sum (cell: int -> float) (first: float) (over: int[]) =
+            Array.fold (fun acc j -> acc + cell j) first over
+
+        let size i =
+            sum (fun j -> abs (Matrix.item i j x * b[j])) (abs o[i]) kept
+
+        // `2⁻¹⁰⁷⁵` over `2⁻⁴⁹`, for the predictor and for each such coefficient times its cell.
+        let loss i =
+            let at = Binary.ldexp 1.0 -1026
+            let own = if below (Vector.item i f.LinearPredictor) then at else 0.0
+            sum (fun j -> at * abs (Matrix.item i j x)) own small
+
+        let rows = seq { 0 .. y.Length - 1 }
+
+        match link with
+        | GlmLink.Identity
+        | GlmLink.Inverse
+        | GlmLink.InverseSquare
+        | GlmLink.Sqrt when small.Length > 0 || Array.exists below (Vector.toArray f.LinearPredictor) ->
+            if family = GlmFamily.Gaussian && link = GlmLink.Identity then
+                let largest = Seq.fold (fun acc i -> max acc (max (abs y[i]) (size i))) 0.0 rows
+                rows |> Seq.tryFind (fun i -> largest > 0.0 && loss i > Binary.ldexp largest 16)
+            else
+                rows |> Seq.tryFind (fun i -> loss i > size i)
+        | _ -> None
+
     /// The fit, with `observe iteration workingWeights` called once per iteration before its solve, in the units
     /// it is run in (`unitExponent`) — the seam `LinearAlgebraLaws` reads the working weights through.
     let internal fitObserved
@@ -2051,7 +2103,11 @@ module Glm =
                             Binary.ldexp v -e
 
                     run (Array.map (fun v -> Binary.ldexp v -k) ya) (Array.map moved o)
-                    |> Result.bind (carriedBack family link x k))
+                    |> Result.bind (carriedBack family link x k)
+            |> Result.bind (fun f ->
+                match predictorLost family link x ya o f with
+                | Some row -> Error(outOfRange family link row)
+                | None -> Ok f))
 
     /// The generalised linear model of `y` on the columns of `x` under `family` and `link`, with prior
     /// `weights` and an `offset` added to the linear predictor (Phase 595, D49 items 14 to 19; Phase
@@ -2082,7 +2138,8 @@ module Glm =
     ///
     /// The units of the response do not change the answer (D1000026.1). Where the variance is a power of the
     /// mean and the dispersion is estimated, a response outside `[2⁻¹²⁸, 2¹²⁸]` is fitted over a power of two, some
-    /// small ones sooner, and the answer carried back. A standard error past the largest float is `None`; a
+    /// small ones sooner, and the answer carried back. Where a float does not hold the means, the linear predictor
+    /// or the coefficients the fit is refused (below). A standard error past the largest float is `None`; a
     /// deviance, dispersion, working weight, residual or least-squares member is its nearest float, so infinity or
     /// zero where its own value is outside the range. Poisson, the binomials and the negative binomial have no
     /// units, and are fitted as they stand.
@@ -2092,9 +2149,9 @@ module Glm =
     /// (`InvalidPower`), a θ not finite and positive (`InvalidTheta`), a negative or non-finite weight
     /// (`InvalidWeight`), a response outside the pair (`InvalidResponse`), a non-finite design cell
     /// (`NotFinite (row, column)`) or offset (`NotFinite (row, cols x)`). Refused while iterating: a
-    /// mean no halving brings into range, or an estimate whose mean, linear predictor or coefficient is no float
-    /// and so gives none in range (`Separation` under the log link, its overflow; `MeanOutOfRange`
-    /// otherwise), a binomial fitted probability within `2⁻²⁰` of zero or one where the iteration ends
+    /// mean no halving brings into range, or an estimate whose mean, linear predictor or coefficient is no float,
+    /// or below the least normal one has lost the digits of a row's predictor, and so gives none in range
+    /// (`Separation` under the log link, its overflow; `MeanOutOfRange` otherwise), a binomial fitted probability within `2⁻²⁰` of zero or one where the iteration ends
     /// (`Separation`), a deviance no halving brings down, a negative binomial's zero count whose mean no
     /// halving brings back from an overshoot, or no stop by `MaxIter` (`NotConverged`, naming the
     /// iteration), which is also how a fit with no finite estimate ends, and a θ that does not converge (`ThetaNotConverged`).

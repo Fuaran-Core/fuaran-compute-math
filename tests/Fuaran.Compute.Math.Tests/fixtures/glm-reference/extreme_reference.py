@@ -11,7 +11,7 @@ float is written as null.
 
 - `scaled`: a panel for every family and link whose response has units, zero counts where the family has them, unequal
   weights and an offset in the linear predictor's units, from 1e-180 to 1e301. Inverse Gaussian under the inverse square
-  link has none at 1e-180, where the linear predictor is past the largest float.
+  link has none at 1e-180, 1e180 and 1e301, where the linear predictor is past one end of the floats or the other.
 - `two groups`: an intercept and one group's indicator, at scales where 0.58.1 answered with one of the two dropped.
 - `column`: a design column in units of 1e-200 or 1e200, under families with units and without.
 - `zero counts`: two zero counts beside large ones under quasi-Poisson and the identity link, where 0.58.1 stopped 0.29
@@ -61,7 +61,7 @@ def scaled():
         rate = [0.0 if zeros and i == 4 else fits.short(m * e, 6) for i, (m, e) in enumerate(zip(rate, noise))]
         for scale in SCALES:
             s = D(scale)
-            if link == "inverseSquare" and scale == "1e-180":
+            if link == "inverseSquare" and scale in ("1e-180", "1e180", "1e301"):
                 continue
             y = [float(D(v) * s) for v in rate]
             shift = [float(D(v) * to_units(link, s)) for v in o]

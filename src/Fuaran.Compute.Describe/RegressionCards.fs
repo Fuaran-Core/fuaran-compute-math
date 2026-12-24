@@ -161,7 +161,7 @@ module internal RegressionCards =
           refusal
               "MeanOutOfRange"
               "every fitted mean stays inside the family's range"
-              "choose another link; where the linear predictor is no float, state the response in other units"
+              "choose another link; where the linear predictor is past either end of the floats, state the response in other units"
           refusal
               "NotConverged"
               "the iteration settles within the control's cap"
@@ -554,7 +554,7 @@ module internal RegressionCards =
                 [ "Gaussian under the identity link is one weighted least-squares solve; every other pair iterates under the control."
                   "An aliased column is reported, never given a coefficient."
                   "A coefficient is on the linear predictor's scale: its effect on the mean goes through the inverse link."
-                  "The units of the response change no answer under Gaussian, gamma, inverse Gaussian, Tweedie and quasi-Poisson: measured from 1e-180 to 1e301. A fit whose mean, linear predictor or coefficient is no float is refused MeanOutOfRange, or Separation under the log link."
+                  "The units of the response change no answer under Gaussian, gamma, inverse Gaussian, Tweedie and quasi-Poisson: measured from 1e-180 to 1e301, and under the inverse square link from 1e-154 to 1e154, where its linear predictor is a float. A fit whose mean, linear predictor or coefficient is past the largest float, or has lost its digits below the least normal one, is refused MeanOutOfRange, or Separation under the log link. It is not answered as zero."
                   "Counts have no units. Poisson refuses responses that are all far below one: under the log link from about 1e-12 in 25 iterations and 1e-23 in 50, under the identity link from about 1e-18 in any number. The negative binomial does under the log link near 1e-200."
                   "Under quasi-Poisson and the identity link with zero responses, some panels are refused in one unit and answered in another."
                   "An answer is within a fifth of a standard error of a maximum of the likelihood, or sixteen roundings of the linear predictor. Under a link that is not canonical there can be more than one maximum, and it need not be the highest. Under Gaussian and the log link, where the likelihood is nearly level short of its maximum, one drawn panel stops 0.4 and 1.3 standard errors away."
