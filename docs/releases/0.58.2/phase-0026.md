@@ -85,6 +85,7 @@ of them another cause. No recorded fit (`glm-bits.txt`) and no law vector moves.
   in 50 below `10⁻²³`; under the identity link below about `10⁻¹⁸` in any number.
 - Quasi-Poisson under the identity link with zero responses is refused in some units and answered in others, as the start is the
   response and `0.1`: 37 to 60 of 60 drawn panels.
+  (Note, 2026-12-24: `0.58.3` lifts this limit, and the one above under the identity link: [its entry](../0.58.3/phase-0027.md).)
 - Responses about `10¹³` times apart in one panel can leave a coefficient that is the difference of two groups, or its
   standard error, without a correct digit. Under the inverse link groups a million times apart are refused, or answered
   with a standard error up to 2.5 times off, where it is thousands of times the coefficient. That is precision, not range.

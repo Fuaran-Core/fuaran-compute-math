@@ -1068,28 +1068,32 @@ let unitDevianceCases (draws: int) : seq<string> =
     }
 
 type private StoppingCase =
-    { Panel: string
-      Family: GlmFamily
-      Link: GlmLink
-      Scale: string
-      Design: Matrix
-      Response: float[]
-      Weights: float[]
-      Offset: float[]
-      Coefficients: float[]
-      StandardErrors: float[]
-      Deviance: float
-      Dispersion: float }
+    {
+        Panel: string
+        Family: GlmFamily
+        Link: GlmLink
+        Scale: string
+        Design: Matrix
+        Response: float[]
+        Weights: float[]
+        Offset: float[]
+        Coefficients: float[]
+        StandardErrors: float[]
+        Deviance: float
+        Dispersion: float
+        /// The rows whose mean is zero at the maximum, where that is on the edge; it is then no estimate, and no figure is given.
+        AtZero: int list
+    }
 
-/// The fits of `stopping_reference.py` and `extreme_reference.py` in `fixtures/glm-reference/`: standard library
-/// `decimal` at 200 digits, Newton's method on the deviance itself, nothing of `Glm`'s.
+/// The fits of `stopping_reference.py`, `extreme_reference.py` and `identity_zeros_reference.py` in
+/// `fixtures/glm-reference/`: standard library `decimal` at 110 digits or more, on the deviance itself, nothing of `Glm`'s.
 let private stoppingCases (file: string) : StoppingCase list =
     use doc = JsonDocument.Parse(File.ReadAllText(glmReference file))
 
     let floats (e: JsonElement) =
         [| for v in e.EnumerateArray() -> v.GetDouble() |]
 
-    // One past the largest float is recorded as null.
+    // One past the largest float is recorded as null, and so is one there is not.
     let orInfinity (e: JsonElement) =
         if e.ValueKind = JsonValueKind.Null then
             infinity
@@ -1115,7 +1119,11 @@ let private stoppingCases (file: string) : StoppingCase list =
             Coefficients = floats (c.GetProperty "coefficients")
             StandardErrors = floats (c.GetProperty "standardErrors")
             Deviance = orInfinity (c.GetProperty "deviance")
-            Dispersion = orInfinity (c.GetProperty "dispersion") } ]
+            Dispersion = orInfinity (c.GetProperty "dispersion")
+            AtZero =
+              match c.TryGetProperty "atZero" with
+              | true, rows -> [ for r in rows.EnumerateArray() -> r.GetInt32() ]
+              | _ -> [] } ]
 
 let private fitStopping (control: GlmControl) (c: StoppingCase) =
     Glm.fit c.Family c.Link control c.Design (Vector.adopt c.Response) (Vector.adopt c.Weights) (Vector.adopt c.Offset)
@@ -1189,7 +1197,8 @@ let stoppingReferenceTests =
           testCase "every answered fit of the drawn panels is within a tenth of a standard error of its estimate"
           <| fun () ->
               // The largest is 0.0615, Poisson under the square root at 10⁹. The largest of 0.58.1 was 181, Poisson under
-              // the identity at 10¹², and it refused 47 where 27 are.
+              // the identity at 10¹², and it refused 47. 0.58.2 refused 27, of which 16 were Poisson and quasi-Poisson
+              // panels whose first step left the range (D1000027.1).
               let mutable refused = 0
 
               for c in panels drawn do
@@ -1202,7 +1211,7 @@ let stoppingReferenceTests =
                   | Error _ -> refused <- refused + 1
 
               Expect.equal (panels drawn).Length 405 "every fit of the reference is compared"
-              Expect.equal refused 27 "the refused"
+              Expect.equal refused 11 "the refused"
 
           testCase "a fit along a flat direction is refused at fifty iterations, and answered once it is near"
           <| fun () ->
@@ -1747,3 +1756,204 @@ let extremeScaleTests =
                   Expect.equal g.StdErrors[1] None "its standard error, near 2.8e308"
                   Expect.isTrue g.StdErrors[0].IsSome "the intercept's"
               | Error e -> failtestf "refused %A" e ]
+
+// ============================================================================
+//  Counts of zero under the identity and the square-root link: a fit is answered
+//  where the maximum has every mean above zero, and refused where it has a mean
+//  of zero (D1000027.1).
+// ============================================================================
+
+[<Tests>]
+let zeroCountEdgeTests =
+    let cases = lazy (stoppingCases "identity-zeros.json")
+
+    let inside, edge =
+        lazy (cases.Force() |> List.filter (fun c -> List.isEmpty c.AtZero)),
+        lazy (cases.Force() |> List.filter (fun c -> not (List.isEmpty c.AtZero)))
+
+    /// The panel under quasi-Poisson with its response in units of `s`: the estimate and its standard errors move with it.
+    let quasi (s: float) (c: StoppingCase) =
+        let u = if c.Link = GlmLink.Sqrt then sqrt s else s
+
+        { c with
+            Family = GlmFamily.QuasiPoisson
+            Scale = string s
+            Response = Array.map ((*) s) c.Response
+            Offset = Array.map ((*) u) c.Offset
+            Coefficients = Array.map ((*) u) c.Coefficients
+            StandardErrors = Array.map ((*) (u * sqrt c.Dispersion)) c.StandardErrors }
+
+    let label (c: StoppingCase) =
+        sprintf "%s, %A under %A at %s" c.Panel c.Family c.Link c.Scale
+
+    let below (bound: float) (v: float) (what: string) =
+        // Expecto's bounds accept a NaN.
+        Expect.isTrue (Double.IsFinite v && v <= bound) (sprintf "%s: %g, not within %g" what v bound)
+
+    /// Answered within `away` standard errors, each of them within `off` of itself; none where the dispersion has none.
+    let agrees (control: GlmControl) (away: float) (off: float) (c: StoppingCase) =
+        match fitStopping control c with
+        | Error e -> failtestf "%s: refused %A" (label c) e
+        | Ok g when Double.IsInfinity c.StandardErrors[0] ->
+            Expect.isTrue (List.forall Option.isNone g.StdErrors) (sprintf "%s: no dispersion" (label c))
+        | Ok g ->
+            Expect.isLessThanOrEqual g.Iterations control.MaxIter (sprintf "%s: the cap" (label c))
+            below away (standardErrorsAway g c) (label c)
+
+            for actual, reference in Seq.zip g.StdErrors c.StandardErrors do
+                below off (abs (actual.Value / reference - 1.0)) (sprintf "%s: a standard error" (label c))
+
+    let tight = (GlmControl.create 200 1e-13).Value
+    let capped cap = (GlmControl.create cap 1e-8).Value
+
+    let refusedAt (rows: int list) (what: string) (r: Result<GlmFit, LinAlgError>) =
+        match r with
+        | Error(LinAlgError.MeanOutOfRange row) -> Expect.contains rows row (sprintf "%s: the row named" what)
+        | other ->
+            failtestf "%s: %A" what (other |> Result.map (fun g -> g.Coefficients, Seq.min (Vector.toArray g.Fitted)))
+
+    // The ends 0.58.2 states, and units of no power of two between.
+    let units =
+        [ 1e-280
+          1e-100
+          1e-18
+          1e-14
+          1e-8
+          1e-3
+          0.037
+          7.3
+          1e3
+          1e8
+          1e14
+          1e40
+          1e290 ]
+
+    testList
+        "Phase 27 - counts of zero under the identity and the square-root link"
+        [ testCase "a panel whose maximum has every mean above zero is answered there at the default cap"
+          <| fun () ->
+              // 0.58.2 refused 61 of the 112 under the identity and one of the 74 under the square root, in either family.
+              Expect.equal (inside.Force()).Length 186 "every such panel of the reference is compared"
+
+              for c in inside.Force() do
+                  for c in [ c; quasi 1.0 c ] do
+                      agrees GlmControl.defaults 0.1 0.05 c
+                      agrees tight 1e-2 1e-3 c
+
+          testCase "a panel whose maximum has a mean of zero is refused at that row, however many iterations are given"
+          <| fun () ->
+              // 46 under the identity, of which 0.58.2 answered nine in 25 iterations, and 11 under the square root.
+              Expect.equal (edge.Force()).Length 57 "every such panel of the reference is compared"
+
+              for e in edge.Force() do
+                  for c in [ e; quasi 1.0 e; quasi 1e6 e ] do
+                      for cap in [ 25; 50; 1000 ] do
+                          fitStopping (capped cap) c
+                          |> refusedAt e.AtZero (sprintf "%s in %d" (label c) cap)
+
+          testCase "a quasi-Poisson fit under the identity link has the same outcome in every unit"
+          <| fun () ->
+              for c in cases.Force() do
+                  if c.Link = GlmLink.Identity then
+                      let own = fitStopping GlmControl.defaults (quasi 1.0 c)
+
+                      for s in units do
+                          let c = quasi s c
+
+                          match own, fitStopping GlmControl.defaults c with
+                          | Ok _, Ok _ when Double.IsInfinity c.Dispersion -> ()
+                          | Ok _, Ok g -> below 0.2 (standardErrorsAway g c) (label c)
+                          | Error a, Error b ->
+                              Expect.equal b a (label c)
+                              refusedAt c.AtZero (label c) (Error b)
+                          | _, r -> failtestf "%s: %A" (label c) (Result.map (fun (g: GlmFit) -> g.Coefficients) r)
+
+          testCase "a panel of no valid mean at all is refused at a row that has none"
+          <| fun () ->
+              // No intercept, and a column of both signs: a mean above zero at the one row is below it at the other.
+              for family in [ GlmFamily.Poisson; GlmFamily.QuasiPoisson ] do
+                  for link in [ GlmLink.Identity; GlmLink.Sqrt ] do
+                      for scale in [ 1e-6; 1.0; 1e6 ] do
+                          Glm.fit
+                              family
+                              link
+                              GlmControl.defaults
+                              (Matrix.init 4 1 (fun i _ -> if i < 2 then 1.0 else -1.0))
+                              (Vector.adopt [| 3.0 * scale; 0.0; 2.0 * scale; 0.0 |])
+                              (Vector.init 4 (fun _ -> 1.0))
+                              (Vector.init 4 (fun _ -> 0.0))
+                          |> refusedAt [ 0; 1; 2; 3 ] (sprintf "%A under %A at %g" family link scale)
+
+          testCase "a maximum that is not the only one is no estimate"
+          <| fun () ->
+              // Every line through 3 at the middle rows has the same likelihood while its ends are above zero. 0.58.2
+              // answered with the level one.
+              for family in [ GlmFamily.Poisson; GlmFamily.QuasiPoisson ] do
+                  for middle in [ 1.0; 1.25 ] do
+                      match
+                          Glm.fit
+                              family
+                              GlmLink.Identity
+                              GlmControl.defaults
+                              (Matrix.init 4 2 (fun i j ->
+                                  if j = 0 then
+                                      1.0
+                                  else
+                                      [| 0.0; middle; middle; 2.0 * middle |][i]))
+                              (Vector.adopt [| 0.0; 5.0; 7.0; 0.0 |])
+                              (Vector.init 4 (fun _ -> 1.0))
+                              (Vector.init 4 (fun _ -> 0.0))
+                      with
+                      | Error(LinAlgError.NotConverged _) -> ()
+                      | other -> failtestf "%A: %A" family (other |> Result.map (fun g -> g.Coefficients))
+
+          testCase "a column that is a sum of others is still reported, and the rest answered as without it"
+          <| fun () ->
+              for c in inside.Force() |> List.filter (fun c -> c.Panel.StartsWith "1 to 4") do
+                  let n = c.Design.Rows
+
+                  let wider =
+                      { c with
+                          Design =
+                              Matrix.init n 3 (fun i j ->
+                                  if j < 2 then
+                                      Matrix.item i j c.Design
+                                  else
+                                      Matrix.item i 0 c.Design + 2.0 * Matrix.item i 1 c.Design) }
+
+                  match fitStopping tight wider with
+                  | Ok g ->
+                      Expect.equal g.LeastSquares.Aliased [ 2 ] (label c)
+                      Expect.equal g.Coefficients[2] None (label c)
+
+                      for a, b, s in
+                          List.zip3
+                              (List.take 2 g.Coefficients)
+                              (List.ofArray c.Coefficients)
+                              (List.ofArray c.StandardErrors) do
+                          below 1e-6 (abs (a.Value - b) / s) (label c)
+                  | Error e -> failtestf "%s: refused %A" (label c) e
+
+          testCase "a cap the path does not end within is reported as reached, and never passed"
+          <| fun () ->
+              // The first panel the counts give no valid start.
+              let c =
+                  inside.Force()
+                  |> List.find (fun c -> c.Panel.StartsWith "1 to 4" && c.Response[0] = 0.0)
+
+              let mutable least = 0
+
+              for cap in 1..25 do
+                  match fitStopping (capped cap) c with
+                  | Ok g ->
+                      Expect.isLessThanOrEqual g.Iterations cap "the cap"
+
+                      if least = 0 then
+                          least <- cap
+                  | Error(LinAlgError.NotConverged k) ->
+                      Expect.equal k cap "the iteration named"
+                      Expect.equal least 0 "answered at a smaller cap"
+                  | Error(LinAlgError.MeanOutOfRange _) -> Expect.equal least 0 "answered at a smaller cap"
+                  | Error e -> failtestf "at %d: %A" cap e
+
+              Expect.isGreaterThan least 1 "answered within the default cap" ]

@@ -1104,9 +1104,11 @@ module Glm =
     /// IRLS from `(η₀, μ₀)` under a family whose variance is known (every family but an estimated
     /// negative binomial), with `observe iteration workingWeights` called once per iteration before its
     /// solve. `beta0` holds the coefficients that give `(η₀, μ₀)`, and is empty where none do. `final` is false where
-    /// the answer only starts another iteration, which needs it no closer.
+    /// the answer only starts another iteration, which needs it no closer. `taken` is what finding the start has used of
+    /// the cap, and is counted with the iterations.
     let private irls
         (final: bool)
+        (taken: int)
         (observe: int -> float[] -> unit)
         (family: GlmFamily)
         (link: GlmLink)
@@ -1215,7 +1217,7 @@ module Glm =
             let ceiling = zeroCountCeiling family ya w
             let sizes = Array.map abs xs
             let seeded = Array.isEmpty beta0
-            let mutable iteration = 0
+            let mutable iteration = taken
             let mutable halvings = 0
 
             let evaluate (beta: float option[]) (from: IrlsState) : IrlsState =
@@ -1506,6 +1508,242 @@ module Glm =
             | Error SolverError.BracketInvalid
             | Error(SolverError.NotFinite _) -> Error(LinAlgError.NotConverged 0)
 
+    // ---- counts whose mean has an edge at zero (D1000027.1) ---------------------------------------
+
+    /// A Poisson likelihood under the identity or the square-root link, as a sum over the rows of
+    /// `cost·η + curve·η²/2 − count·ln η` to be made least over `η > 0`: half the deviance but for a constant. It is
+    /// convex, so a least point inside is the least of all, and quasi-Poisson has the same. The units are those in which the
+    /// mean weight and the mean response are one, so that nothing below turns on the caller's.
+    type private Counts =
+        {
+            /// The columns the design has under the caller's weights, and their cells.
+            Design: Matrix
+            Cells: float[]
+            Offset: float[]
+            Cost: float[]
+            Curve: float[]
+            Count: float[]
+        }
+
+    let private countsPredictor (c: Counts) (beta: float[]) : float[] =
+        predictor c.Cells c.Count.Length (Array.map Some beta) c.Offset
+
+    /// `d = (XᵀhX)⁻¹Xᵀg`, by the factor of the rows under the weights `h`, and `X·d`; none where the weights leave a
+    /// column undetermined.
+    let private countsStep (c: Counts) (h: float[]) (g: float[]) : (float[] * float[]) option =
+        let n, p = c.Count.Length, c.Design.Cols
+        let zeros = Array.zeroCreate<float> n
+
+        match solve GlmFamily.Poisson GlmLink.Identity c.Design zeros h (Array.map sqrt h) with
+        | Ok ls when ls.Rank = p ->
+            let inverse = Matrix.toColumnMajor ls.RInverse
+            let sum terms (term: int -> float) = Seq.sumBy term (seq { 0 .. terms - 1 })
+            let score = Array.init p (fun j -> sum n (fun i -> c.Cells[j * n + i] * g[i]))
+            let along = Array.init p (fun j -> sum p (fun k -> inverse[j * p + k] * score[k]))
+            let d = Array.init p (fun j -> sum p (fun k -> inverse[k * p + j] * along[k]))
+            Some(d, predictor c.Cells n (Array.map Some d) zeros)
+        | _ -> None
+
+    /// Newton's method on the sum itself from `η > 0`: its least point and the steps to it, counted from `steps` and at
+    /// most `cap`. None where an `η` ends at zero, below it, or within sixteen roundings of what it is a difference of; or where the
+    /// rows with a count leave a column undetermined.
+    let private countsNewton (cap: int) (c: Counts) (steps: int) (beta: float[]) : (float[] * int) option =
+        let rows = seq { 0 .. c.Count.Length - 1 }
+        let sizes = Array.map abs c.Cells
+
+        let rec follow (k: int) (beta: float[]) =
+            let eta = countsPredictor c beta
+
+            let curve i =
+                c.Curve[i] + c.Count[i] / eta[i] / eta[i]
+
+            let slope i =
+                c.Cost[i] + c.Curve[i] * eta[i] - c.Count[i] / eta[i]
+
+            match countsStep c (Array.init eta.Length curve) (Array.init eta.Length (fun i -> -(slope i))) with
+            | None -> None
+            | Some(d, move) ->
+                let next = Array.map2 (+) beta d
+                let there = countsPredictor c next
+
+                let size =
+                    predictor sizes eta.Length (Array.map (abs >> Some) next) (Array.map abs c.Offset)
+
+                // The step after one of `10⁻⁸` of `η` is at its rounding.
+                let still i =
+                    abs move[i] <= 1e-8 * eta[i]
+                    || c.Count[i] = 0.0 && abs move[i] <= 1e-12 * size[i]
+
+                if Seq.exists (fun i -> not (there[i] > 16.0 * eps * (size[i] + eta[i]))) rows then
+                    None
+                elif Seq.forall still rows then
+                    Some(next, k + 1)
+                elif k + 1 >= cap then
+                    None
+                else
+                    follow (k + 1) next
+
+        follow steps beta
+
+    /// The least point from no start at all, and the steps to it, at most `cap`; or why there is none inside. Newton's
+    /// method on `η` and the multipliers `λ` together, where `λ = count/η` and `Xᵀ(cost + curve·η − λ) = 0`: a primal-dual
+    /// path. `response` is where `η` begins, above zero and no point of the model; it is one from the first whole step on, and
+    /// where that never comes the design gives no valid mean. Every count has `τ` added, which keeps `η` above zero, and
+    /// `τ` goes to zero. Then `countsNewton` finds the least point if there is one inside. If not, a row without a count that
+    /// has kept its `λ` has an `η` of zero at every least point; and where none has, the least point is not the only one.
+    let private countsPath (cap: int) (c: Counts) (response: float[]) : Result<float[] * int, LinAlgError> =
+        let rows = seq { 0 .. response.Length - 1 }
+        let least = 1e-10
+
+        // The longest step, to one, that leaves a twentieth of every value.
+        let reach (v: float[]) (d: float[]) =
+            Seq.fold (fun t i -> if d[i] < 0.0 then min t (-0.95 * v[i] / d[i]) else t) 1.0 rows
+
+        let rec follow (k: int) (tau: float) (valid: bool) (beta: float[]) (eta: float[]) (lambda: float[]) =
+            let gap = Array.map2 (-) (countsPredictor c beta) eta
+            let held = Array.map2 (/) lambda eta
+            let want = Array.map2 (fun count e -> (count + tau) / e) c.Count eta
+            let h = Array.map2 (+) c.Curve held
+
+            let g =
+                Array.init eta.Length (fun i -> want[i] - c.Cost[i] - c.Curve[i] * eta[i] - h[i] * gap[i])
+
+            match countsStep c h g with
+            | None -> Error(LinAlgError.NotConverged k)
+            | Some(d, move) ->
+                let dEta = Array.map2 (+) gap move
+
+                let dLambda =
+                    Array.init eta.Length (fun i -> want[i] - lambda[i] - held[i] * dEta[i])
+
+                let a, b = reach eta dEta, reach lambda dLambda
+                let along (t: float) = Array.map2 (fun v dv -> v + t * dv)
+                let beta, eta, lambda = along a beta d, along a eta dEta, along b lambda dLambda
+                let valid = valid || a = 1.0
+
+                let central i =
+                    let r = lambda[i] * eta[i] / (c.Count[i] + tau)
+                    r > 0.5 && r < 2.0
+
+                if valid && tau <= least && Seq.forall central rows then
+                    let most = min cap (k + 8)
+
+                    match (if k < most then countsNewton most c k beta else None) with
+                    | Some inside -> Ok inside
+                    | None ->
+                        match Seq.tryFind (fun i -> c.Count[i] = 0.0 && lambda[i] > 1e-4 * eta[i]) rows with
+                        | Some row -> Error(LinAlgError.MeanOutOfRange row)
+                        | None -> Error(LinAlgError.NotConverged most)
+                elif k >= cap then
+                    let own = countsPredictor c beta
+
+                    match Seq.tryFind (fun i -> not (own[i] > 0.0)) rows with
+                    | Some row -> Error(LinAlgError.MeanOutOfRange row)
+                    | None -> Error(LinAlgError.NotConverged k)
+                else
+                    let step = min a b
+
+                    let factor =
+                        if tau <= least then 1.0
+                        elif step > 0.9 then 0.01
+                        elif step > 0.5 then 0.1
+                        elif step > 0.2 then 0.5
+                        else 1.0
+
+                    follow (k + 1) (factor * tau) valid beta eta lambda
+
+        Array.map2 (fun count e -> (count + 1.0) / e) c.Count response
+        |> follow 1 1.0 false (Array.zeroCreate c.Design.Cols) response
+
+    /// A Poisson or quasi-Poisson fit under the identity or the square-root link, from the outcome `first` of its
+    /// iteration from the counts. The first proposal from there is a weighted line held near the zero counts; it crosses
+    /// zero at many a panel, and has nothing valid to be halved towards. So what `first` refuses is started `again` at the
+    /// maximum of the likelihood where that is inside the region, and is refused by `countsPath` where it is not. What
+    /// `first` answers stands, but for a row without a count under the identity link. The deviance settles towards a
+    /// maximum on the edge as it does towards an estimate, and short of an estimate where such a row's mean is still small:
+    /// the one is refused, and the other started again.
+    let private countsFit
+        (link: GlmLink)
+        (cap: int)
+        (x: Matrix)
+        (y: float[])
+        (w: float[])
+        (o: float[])
+        (first: Result<GlmFit, LinAlgError>)
+        (again: int -> float option[] -> float[] -> Result<GlmFit, LinAlgError>)
+        : Result<GlmFit, LinAlgError> =
+        let n = x.Rows
+        let weight = Array.sum w / float n
+        let relative = Array.map (fun v -> v / weight) w
+        let rate = Array.fold2 (fun acc v u -> acc + v * (u / float n)) 0.0 relative y
+
+        let kept =
+            match solve GlmFamily.Poisson GlmLink.Identity x (Array.zeroCreate n) w (Array.map sqrt w) with
+            | Ok ls -> List.toArray ls.Kept
+            | Error _ -> [||]
+
+        if kept.Length = 0 || not (rate > 0.0 && finite rate) then
+            first
+        else
+            let root = link = GlmLink.Sqrt
+            let unit = if root then sqrt rate else rate
+            let design = Matrix.init n kept.Length (fun i j -> Matrix.item i kept[j] x)
+            let twice = Array.map ((*) 2.0) relative
+            let zeros = Array.zeroCreate<float> n
+
+            let c =
+                { Design = design
+                  Cells = Matrix.toColumnMajor design
+                  Offset = Array.map (fun v -> v / unit) o
+                  Cost = if root then zeros else relative
+                  Curve = if root then twice else zeros
+                  Count = Array.map2 (fun v u -> v * (u / rate)) (if root then twice else relative) y }
+
+            let path cap =
+                y
+                |> Array.map (fun u -> if root then sqrt (u / rate + 1.0) else u / rate + 1.0)
+                |> countsPath cap c
+
+            // The coefficients in the caller's units, and the linear predictor they give.
+            let caller (beta: float[]) =
+                let all = Array.create x.Cols None
+                kept |> Array.iteri (fun k j -> all[j] <- Some(beta[k] * unit))
+                all, predictor (Matrix.toColumnMajor x) n all o
+
+            // Whether an answer is within `settledWithin` standard errors of the maximum, as they are at the maximum,
+            // every combination of its coefficients counted.
+            let near (f: GlmFit) (eta: float[]) =
+                let away = Array.map2 (-) (Vector.toArray f.LinearPredictor) eta
+
+                f.Dispersion
+                |> Option.forall (fun phi ->
+                    weightedLength (Array.map2 (fun v e -> sqrt (v / e)) w eta) away
+                    <= settledWithin * sqrt phi)
+
+            match first with
+            | Ok _ when root || Seq.forall (fun k -> k > 0.0) c.Count -> first
+            | Ok f ->
+                let beta = List.toArray f.Coefficients
+
+                // Not the fit's own iteration, and not held to its cap.
+                countsNewton 8 c 0 (kept |> Array.map (fun j -> Option.defaultValue 0.0 beta[j] / unit))
+                |> Option.map Ok
+                |> Option.defaultWith (fun () -> path (max cap 50))
+                |> Result.bind (fun (beta, _) ->
+                    let beta, eta = caller beta
+
+                    if near f eta then
+                        first
+                    else
+                        again (min f.Iterations (cap - 1)) beta eta)
+            | Error _ ->
+                match path cap with
+                | Ok(beta, steps) when steps < cap -> caller beta ||> again steps
+                | Ok _ -> first
+                // Not settled within the cap, so that nothing better is known than what refused the fit.
+                | Error(LinAlgError.NotConverged k) when k >= cap -> first
+                | Error e -> Error e
+
     // ---- the negative binomial's θ (D58 item 8, after MASS's glm.nb and theta.ml) -----------------
 
     /// `Σ_{k<n} f(θ + k)`, `k` ascending from `+0`, over a whole `n`.
@@ -1782,7 +2020,7 @@ module Glm =
 
         // Quasi-Poisson, whose iteration is Poisson's: θ starts from its means, and the counts, more dispersed
         // than Poisson's, tell them no closer than its own standard errors.
-        irls false observe GlmFamily.QuasiPoisson link control x ya w o Array.empty eta0 mu0
+        irls false 0 observe GlmFamily.QuasiPoisson link control x ya w o Array.empty eta0 mu0
         |> Result.bind (fun poisson ->
             let mu = Vector.toArray poisson.Fitted
 
@@ -1839,7 +2077,7 @@ module Glm =
                         let eta = Vector.toArray fit.LinearPredictor
                         let mu = Vector.toArray fit.Fitted
 
-                        irls true observe family link control x ya w o beta eta mu
+                        irls true 0 observe family link control x ya w o beta eta mu
                         |> Result.bind (fun next ->
                             let muN = Vector.toArray next.Fitted
 
@@ -2088,8 +2326,16 @@ module Glm =
             | GlmFamily.NegativeBinomial None -> fitNegativeBinomial observe link control x ya w o
             | _ ->
                 let run ya o =
-                    let eta0, mu0 = start family link ya w
-                    irls true observe family link control x ya w o Array.empty eta0 mu0
+                    let iterate taken beta eta mu =
+                        irls true taken observe family link control x ya w o beta eta mu
+
+                    let first = start family link ya w ||> iterate 0 Array.empty
+
+                    match family, link with
+                    | (GlmFamily.Poisson | GlmFamily.QuasiPoisson), (GlmLink.Identity | GlmLink.Sqrt) ->
+                        countsFit link control.MaxIter x ya w o first (fun taken beta eta ->
+                            iterate taken beta eta (Array.map (inverseLink link) eta))
+                    | _ -> first
 
                 match unitExponent family link ya w o with
                 | 0 -> run ya o
@@ -2136,6 +2382,11 @@ module Glm =
     /// counts, and halves that step at most nine times. `NegativeBinomial None` alternates with θ (D58
     /// item 8).
     ///
+    /// Poisson and quasi-Poisson under `Identity` and `Sqrt` start a second time where that iteration refuses the fit
+    /// (D1000027.1): at the maximum of the likelihood, which an interior path finds with no valid start, and whose steps
+    /// count as iterations. Under `Identity` with a response of zero an answer is held to that maximum too. A maximum at
+    /// which such a row's mean is zero is on the edge of the range, and no estimate: `MeanOutOfRange`, the row named.
+    ///
     /// The units of the response do not change the answer (D1000026.1). Where the variance is a power of the
     /// mean and the dispersion is estimated, a response outside `[2⁻¹²⁸, 2¹²⁸]` is fitted over a power of two, some
     /// small ones sooner, and the answer carried back. Where a float does not hold the means, the linear predictor
@@ -2149,7 +2400,7 @@ module Glm =
     /// (`InvalidPower`), a θ not finite and positive (`InvalidTheta`), a negative or non-finite weight
     /// (`InvalidWeight`), a response outside the pair (`InvalidResponse`), a non-finite design cell
     /// (`NotFinite (row, column)`) or offset (`NotFinite (row, cols x)`). Refused while iterating: a
-    /// mean no halving brings into range, or an estimate whose mean, linear predictor or coefficient is no float,
+    /// mean no halving brings into range, a maximum with a mean of zero, or an estimate whose mean, linear predictor or coefficient is no float,
     /// or below the least normal one has lost the digits of a row's predictor, and so gives none in range
     /// (`Separation` under the log link, its overflow; `MeanOutOfRange` otherwise), a binomial fitted probability within `2⁻²⁰` of zero or one where the iteration ends
     /// (`Separation`), a deviance no halving brings down, a negative binomial's zero count whose mean no
